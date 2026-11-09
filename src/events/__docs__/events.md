@@ -240,6 +240,24 @@ await app.init({
 app.renderer.events.features.globalMove = false;
 ```
 
+## Multiple canvases
+
+When one renderer draws to several canvases (see {@link Application#addView}), each canvas gets its own pointer, wheel, and `contextmenu` events. Hit testing runs against the scene last rendered to that canvas (a view's `stage` when you use an `Application`), and `event.global` is in that canvas's coordinate space. A drag that starts on one canvas keeps receiving moves over another, and releasing it there fires `pointerupoutside` on the first.
+
+Each canvas can override the renderer's event features, or opt out with `events: false`:
+
+```ts
+const minimap = app.addView({
+    canvas: minimapCanvas,
+    eventFeatures: { move: false }, // no move events on the minimap
+});
+
+// applies to every canvas that didn't set globalMove itself
+app.renderer.events.features.globalMove = false;
+```
+
+`app.renderer.events.pointer`, `mapPositionToPoint()`, and `setCursor()` always use the main canvas. An object's `cursor` still applies to whichever canvas it's hovered on.
+
 ## Cursor management
 
 Set a CSS cursor on interactive objects:

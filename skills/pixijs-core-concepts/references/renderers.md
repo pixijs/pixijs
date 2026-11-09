@@ -154,6 +154,24 @@ renderer.renderTarget.copyDepthTexture(target, depthCopy, { x: 0, y: 0 }, { widt
 - `copyDepthTexture` needs WebGL2 or WebGPU and a depth-format destination. The next render into the destination target must clear color only (`clear: CLEAR.COLOR`), or the copied depth is lost.
 - Destroy a target you constructed with `target.destroy()`; the renderer releases the GPU objects it built for it. An antialiased texture you passed in keeps its multisample memory until you destroy or unload the texture.
 
+### Multiple canvases (multiView)
+
+```ts
+const renderer = await autoDetectRenderer({ multiView: true }); // WebGL needs it; WebGPU ignores it
+const view = renderer.addView({ canvas: secondCanvas });
+
+renderer.render({ container: sceneA }); // main canvas, renderer.views[0]
+renderer.render({ container: sceneB, target: secondCanvas });
+
+view.source.resize(400, 300); // renderer.resize() only resizes the main canvas
+renderer.removeView(view); // the canvas itself is not destroyed
+```
+
+- Passing a canvas as `target` is enough to draw to it. `addView` also gives it its own events, accessibility, and DOM elements, scoped to the container last rendered to that canvas.
+- A canvas target clears to the renderer's background by default, like the main canvas. `renderer.clear({ target: secondCanvas })` works outside a render.
+- Per-view `antialias` and `transparent` only apply on WebGPU. WebGL multiView draws every canvas through one shared context, so they use the renderer's settings.
+- With an `Application`, use `app.addView`, which adds a `stage`, `clearColor`, `resizeTo`, and `enabled` per view. See `pixijs-application`.
+
 ### Resizing, texture generation, and interop
 
 ```ts

@@ -3,14 +3,9 @@ import { Culler } from './Culler';
 
 import type { ExtensionMetadata } from '../extensions/Extensions';
 import type { Rectangle } from '../maths/shapes/Rectangle';
-import type { Renderer } from '../rendering/renderers/types';
 import type { Container } from '../scene/container/Container';
 
-/**
- * The structural shape of a render view the {@link CullerPlugin} culls and renders. Declared
- * locally (rather than importing {@link RenderView}) so the culling module avoids a dependency
- * cycle with the app module.
- */
+/** The parts of a {@link RenderView} the {@link CullerPlugin} uses, declared here to avoid an import cycle with app */
 interface CullerView
 {
     /** Whether {@link Application#render} renders this view. */
@@ -21,16 +16,6 @@ interface CullerView
     screen: Rectangle;
     /** Renders this view's stage to its canvas. */
     render(): void;
-}
-
-/**
- * The structural shape of the {@link Application} the {@link CullerPlugin} drives. Declared locally
- * to keep the culling module free of an app import cycle.
- */
-interface CullerApp
-{
-    /** All render views driven each frame; `views[0]` is the primary view. */
-    views: ReadonlyArray<CullerView>;
 }
 
 /**
@@ -88,6 +73,8 @@ export interface CullerPluginOptions
 /**
  * An {@link Application} plugin that automatically culls (hides) display objects that are outside
  * the visible screen area. This improves performance by not rendering objects that aren't visible.
+ *
+ * Each enabled view in {@link Application#views} has its stage culled against its own `screen`.
  *
  * Key Features:
  * - Automatic culling based on screen boundaries
@@ -153,9 +140,7 @@ export class CullerPlugin
     };
 
     /** @internal */
-    public static renderer: Renderer;
-    /** @internal */
-    public static stage: Container;
+    public static views: ReadonlyArray<CullerView>;
     /** @internal */
     public static render: () => void;
     private static _renderRef: () => void;
@@ -173,11 +158,9 @@ export class CullerPlugin
         {
             // default to true for updateTransform, unless specified otherwise
             const updateTransform = options?.culler?.updateTransform !== true;
-            const views = (this as unknown as CullerApp).views;
+            const views = this.views;
 
-            // cull + render added views first and the primary view last, so the renderer's
-            // lastObjectRendered ends on the primary stage (the main view's hit-test root)
-            for (let i = 1; i < views.length; i++)
+            for (let i = 0; i < views.length; i++)
             {
                 const view = views[i];
 
@@ -185,14 +168,6 @@ export class CullerPlugin
 
                 Culler.shared.cull(view.stage, view.screen, updateTransform);
                 view.render();
-            }
-
-            const primary = views[0];
-
-            if (primary?.enabled)
-            {
-                Culler.shared.cull(primary.stage, primary.screen, updateTransform);
-                primary.render();
             }
         };
     }

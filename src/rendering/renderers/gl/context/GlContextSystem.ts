@@ -62,21 +62,19 @@ export interface ContextSystemOptions
     preferWebGLVersion?: 1 | 2;
 
     /**
-     * Whether to enable multi-view rendering, where one renderer drives multiple canvases.
-     * Set to true when rendering to multiple canvases on the dom.
+     * Whether one renderer can draw to several canvases
      *
-     * Pass each extra canvas as the `target` of a render call to draw to it:
-     * ```js
+     * The context draws to a hidden canvas, and each render is copied to its target canvas. Because
+     * every canvas shares that one context, per-view `antialias` and `transparent` are ignored. Can't be
+     * combined with a `context` you pass in. WebGPU always supports several canvases and ignores this
+     * option. To give a canvas its own events, register it with {@link AbstractRenderer#addView}.
+     * @example
+     * ```ts
+     * await renderer.init({ multiView: true });
+     *
      * renderer.render({ container: sceneA, target: canvasA });
      * renderer.render({ container: sceneB, target: canvasB });
      * ```
-     * Rendering to a `target` only draws to that canvas. To also give a secondary
-     * canvas its own interaction, accessibility, and DOM overlays, register it with
-     * `renderer.addView({ canvas })` (or `app.addView(...)` at the application layer).
-     * Each registered canvas then hit-tests against the container last rendered to it.
-     *
-     * This option only exists on the WebGL renderer; the WebGPU renderer can always
-     * render to multiple canvases and ignores this option.
      * @default false
      */
     multiView: boolean;
@@ -172,8 +170,8 @@ export class GlContextSystem implements System<ContextSystemOptions>
     public webGLVersion: 1 | 2;
 
     /**
-     * Whether to enable multi-view rendering. Set to true when rendering to multiple
-     * canvases on the dom.
+     * Whether multi-view rendering is active. False when a `context` was passed, even if
+     * `multiView` was requested.
      * @default false
      */
     public multiView: boolean;
@@ -283,8 +281,8 @@ export class GlContextSystem implements System<ContextSystemOptions>
 
         const { canvas } = this;
 
-        // grow-only: the shared context canvas must fit the largest target on each axis,
-        // and resizing a WebGL canvas clears its drawing buffer, so never shrink it
+        // grow-only, to fit the largest target on each axis: resizing reallocates the drawing buffer,
+        // so shrinking would resize again every time rendering switches canvases
         if (canvas.width < targetCanvas.width || canvas.height < targetCanvas.height)
         {
             canvas.width = Math.max(canvas.width, targetCanvas.width);

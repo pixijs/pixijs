@@ -72,11 +72,14 @@ describe('ViewSystem destroy-listener leak (multiView)', () =>
         // one full cycle establishes the steady-state listener count
         renderer.removeView(renderer.addView({ canvas }));
         const afterOne = source.listenerCount('destroy');
+        const resizeAfterOne = source.listenerCount('resize');
 
         for (let i = 0; i < 10; i++)
         {
             renderer.removeView(renderer.addView({ canvas }));
         }
+
+        expect(source.listenerCount('resize')).toBe(resizeAfterOne);
 
         // both the ViewSystem handler and the RenderTargetSystem _initRenderTarget handler are detached on
         // removeView, so churn does not accumulate listeners. Before the RenderTargetSystem fix this grew

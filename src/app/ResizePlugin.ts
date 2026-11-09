@@ -23,7 +23,10 @@ type ResizeableRenderer = Pick<Renderer, 'resize'>;
 export interface ResizePluginOptions
 {
     /**
-     * Element to automatically resize the renderer to.
+     * Element to automatically resize the renderer to
+     *
+     * The window is followed on `resize` events. An element is watched with a `ResizeObserver`, so the
+     * renderer also follows layout changes that don't resize the window.
      * @example
      * ```ts
      * const app = new Application();

@@ -92,44 +92,44 @@ app.cancelResize();
 
 ### Multiple canvases (multiView)
 
-One {@link Application} can drive several canvases from a single renderer. Initialize with `multiView: true`
-(required for WebGL; the WebGPU renderer ignores it), then add a {@link RenderView} per extra canvas with
-{@link Application#addView}. Every view has its own `stage`, optional `clearColor`, optional `resizeTo`, and
-an `enabled` flag, and is rendered automatically each frame alongside the primary view. Events, DOM
-containers, and accessibility all work independently per canvas.
+One {@link Application} can draw to several canvases with a single renderer and ticker. Initialize with
+`multiView: true` (required on WebGL, and it can't be turned on later; WebGPU doesn't need it), then call
+{@link Application#addView} once per extra canvas. Each {@link RenderView} has its own `stage`, and
+`app.render()` draws every enabled view each frame. Events, accessibility and `DOMContainer` elements work
+on each canvas separately.
 
-The application's main canvas is wrapped automatically as {@link Application#primaryView}, which is always
-`app.views[0]` and whose `stage` is the same container as `app.stage`. Views you add follow it in `app.views`.
+The main canvas is {@link Application#primaryView}, always `app.views[0]`. Its stage is `app.stage`.
 
 ```ts
 const app = new Application();
 
 await app.init({ multiView: true });
-document.body.appendChild(app.canvas); // the primary view renders app.stage here
+document.body.appendChild(app.canvas); // the primary view draws app.stage here
 
-// add a second canvas with its own scene
-const minimapCanvas = document.querySelector('#minimap');
-const minimap = app.addView({ canvas: minimapCanvas, clearColor: 0x222222 });
+const minimap = app.addView({
+  canvas: document.querySelector<HTMLCanvasElement>('#minimap'),
+  clearColor: 0x222222,
+  resizeTo: document.querySelector<HTMLElement>('#minimap-panel'),
+});
 
 minimap.stage.addChild(mapSprite);
 
-// app.views // [app.primaryView, minimap]
-// app.removeView(minimap) // stop rendering it (the primary view cannot be removed)
+minimap.enabled = false; // pause it
+app.removeView(minimap); // or minimap.destroy(); the primary view can't be removed
 ```
 
-If you omit `canvas`, a fresh one is created but not attached to the DOM; append `view.canvas` yourself so
-events, DOM overlays, and accessibility work. Toggle `view.enabled` to cheaply pause a view without removing it.
+If you omit `canvas`, the view creates one but doesn't attach it; append `view.canvas` to the page before
+events, accessibility or DOM elements can work on it.
 
-`app.addView` wraps the renderer's lower-level {@link AbstractRenderer#addView | renderer.addView} primitive,
-which registers a canvas with the renderer for per-canvas events, accessibility, and DOM, and exposes
-`renderer.views`. The application layer adds the scene-level concerns on top: `stage`, `clearColor`,
-`resizeTo`, and `enabled`. Reach for `renderer.addView` directly only when working with a bare renderer (no
-`Application`).
+Limits:
 
-Views also accept per-view `antialias`, `transparent` (canvas alpha), and `roundPixels`. On WebGPU,
-`antialias` and `transparent` configure each secondary canvas surface independently (MSAA and alphaMode);
-on WebGL they're context-global, fixed when the renderer is created, so secondary views share the
-renderer's settings.
+- `antialias` and `transparent` can be set per view on WebGPU only. WebGL multiView draws every canvas through
+  one shared context, so its views use the renderer's settings.
+- Don't rely on `clear: false` to keep an added view's previous frame. WebGL multiView copies each frame from a
+  shared context canvas, and on WebGPU it depends on antialias and the GPU.
+
+Without an `Application`, register extra canvases with {@link AbstractRenderer#addView | renderer.addView} and
+draw each one with `renderer.render({ container, target: canvas })`.
 
 ---
 
@@ -140,7 +140,7 @@ The `.init()` method accepts a `Partial<ApplicationOptions>` object:
 | Option                   | Type                                | Default     | Description                                                                                                        |
 | ------------------------ | ----------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------ |
 | `autoStart`              | `boolean`                           | `true`      | Start rendering after initialization. Setting to `false` won't stop the shared ticker if it's running. |
-| `resizeTo`               | `Window \| HTMLElement`             | -           | Element to auto-resize the renderer to match.                                                                      |
+| `resizeTo`               | `Window \| HTMLElement`             | -           | Window or element to auto-resize the renderer to match. An element is watched with a `ResizeObserver`.             |
 | `sharedTicker`           | `boolean`                           | `false`     | Use the shared ticker instance if `true`; otherwise a private ticker is created.                                   |
 | `preference`             | `RendererPreference \| RendererPreference[]` | `webgl` | Preferred renderer type(s). Pass an array to restrict to specific renderers.                                        |
 | `useBackBuffer`          | `boolean`                           | `false`     | _(WebGL only)_ Use the back buffer when required.                                                                  |
@@ -160,7 +160,7 @@ The `.init()` method accepts a `Partial<ApplicationOptions>` object:
 | `height`                 | `number`                            | `600`       | Height of the renderer in pixels.                                                                                  |
 | `width`                  | `number`                            | `800`       | Width of the renderer in pixels.                                                                                   |
 | `hello`                  | `boolean`                           | `false`     | Log renderer info and version to the console.                                                                      |
-| `multiView`              | `boolean`                           | `false`     | Enable rendering to multiple canvases from one renderer (WebGL; WebGPU needs no option). Events work per canvas.   |
+| `multiView`              | `boolean`                           | `false`     | _(WebGL only)_ Let one renderer draw to several canvases, such as {@link Application#addView} views. WebGPU needs no option. |
 | `premultipliedAlpha`     | `boolean`                           | `true`      | Assume alpha is premultiplied in color buffers.                                                                    |
 | `preserveDrawingBuffer`  | `boolean`                           | `false`     | Preserve buffer between frames. Needed for `toDataURL`.                                                            |
 | `resolution`             | `number`                            | `1`         | Pixel ratio for rendering. Set to `window.devicePixelRatio` for crisp output on high-DPI screens. Use with `autoDensity: true`. |

@@ -1,6 +1,6 @@
 ---
 name: pixijs-scene-dom-container
-description: "Use this skill when overlaying HTML elements on the PixiJS v8 canvas. Covers DOMContainer with element, anchor, and scene-graph-driven CSS transforms, the pixi.js/dom side-effect import, DOMPipe registration, visibility sync, pointer-events handling. Triggers on: DOMContainer, pixi.js/dom, DOMPipe, HTML overlay, input on canvas, iframe overlay, DOMContainerOptions, element, anchor, constructor options."
+description: "Use this skill when overlaying HTML elements on the PixiJS v8 canvas. Covers DOMContainer with element, anchor, and scene-graph-driven CSS transforms, the pixi.js/dom side-effect import, DOMPipe registration, visibility sync, pointer-events handling, per-canvas overlays under multiView. Triggers on: DOMContainer, pixi.js/dom, DOMPipe, HTML overlay, input on canvas, iframe overlay, DOMContainerOptions, element, anchor, constructor options, domContainerRoot."
 license: MIT
 ---
 
@@ -91,7 +91,7 @@ dom.position.set(50, 50);
 app.stage.addChild(dom);
 ```
 
-PixiJS does not interfere with CSS styling on the element. The shared root `<div>` is set to `pointer-events: none`, and each attached element defaults to `pointer-events: auto`. Override to `none` on purely decorative overlays so the canvas still receives clicks underneath them.
+PixiJS does not interfere with CSS styling on the element. The overlay `<div>` is set to `pointer-events: none`, and each attached element defaults to `pointer-events: auto`. Override to `none` on purely decorative overlays so the canvas still receives clicks underneath them.
 
 ### Visibility and cleanup
 
@@ -112,7 +112,7 @@ document.body.appendChild(element);
 
 ### The DOM container root
 
-The DOMPipe uses a shared root `<div>` with `z-index: 1000` that hosts every attached element. It's exposed as `app.domContainerRoot` (an `HTMLDivElement`). All `DOMContainer` elements render above canvas content; you can't interleave DOM elements between PixiJS draw calls.
+The DOMPipe uses a shared root `<div>` with `z-index: 1000` that hosts the main canvas's attached elements. It's exposed as `app.domContainerRoot` (an `HTMLDivElement`). All `DOMContainer` elements render above canvas content; you can't interleave DOM elements between PixiJS draw calls.
 
 On the first render that has an attached `DOMContainer`, the pipe automatically appends the root to the canvas's parent node. Append it yourself next to `app.canvas` if you need explicit, stable placement in the DOM tree (for example, when the canvas shares a wrapper with other layered content):
 
@@ -122,6 +122,14 @@ document.body.appendChild(app.domContainerRoot);
 ```
 
 The root uses absolute positioning and its transform is recomputed from the canvas `getBoundingClientRect()` via a `ResizeObserver`, so CSS-scaled canvases stay aligned without extra work.
+
+### Multiple canvases (multiView)
+
+`app.domContainerRoot` holds only the primary canvas's elements. Each canvas added with `app.addView` or `renderer.addView` gets its own overlay, appended to that canvas's parent on the first render that has a `DOMContainer`. An element sits in the overlay of the canvas its stage renders to. Reparent it into another view's stage and it moves to that canvas on the view's next render. Pass `dom: false` to keep a canvas's `DOMContainer`s off the page:
+
+```ts
+const preview = app.addView({ canvas: previewCanvas, dom: false });
+```
 
 ## Common Mistakes
 

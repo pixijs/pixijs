@@ -113,7 +113,7 @@ export class CanvasRenderTargetAdaptor implements RenderTargetAdaptor<CanvasRend
      * @param renderTarget - Target to clear.
      * @param _clear - Clear mode (unused).
      * @param clearColor - Optional clear color.
-     * @param _standalone - Whether the clear is outside a render pass (unused; canvas draws directly).
+     * @param _standalone - Whether no render is in progress (unused; canvas draws directly).
      * @param viewport - Optional viewport rectangle.
      * @advanced
      */

@@ -138,34 +138,33 @@ Custom render code can bind a layer the same way with `renderer.renderTarget.pus
 
 ## Rendering to multiple canvases (multiView)
 
-A single renderer can present to more than one canvas. The renderer's own canvas is registered
-automatically as the main view at `renderer.views[0]`. Register extra canvases with
-{@link AbstractRenderer#addView | renderer.addView}, then target them in `render()`:
+One renderer can draw to several canvases. Its own canvas is the main view at `renderer.views[0]`.
+Register another canvas with {@link AbstractRenderer#addView | renderer.addView}, then pass it as the
+`target` of `render()`. The WebGL renderer needs `multiView: true` at init; WebGPU ignores the option.
 
 ```ts
+const renderer = await autoDetectRenderer({ multiView: true });
 const view = renderer.addView({ canvas: secondCanvas });
 
 renderer.render({ container: sceneA }); // draws to the main canvas
-renderer.render({ container: sceneB, target: secondCanvas }); // draws to secondCanvas
+renderer.render({ container: sceneB, target: secondCanvas });
 
-renderer.removeView(view); // stop tracking it (does not destroy your canvas)
+view.source.resize(400, 300); // renderer.resize() only resizes the main canvas
+renderer.removeView(view); // stops tracking it; your canvas isn't destroyed
 ```
 
-`addView` accepts a canvas plus per-view participation flags: `resolution`, `autoDensity`, `events`,
-`accessibility`, `dom`, and `eventFeatures`. Each defaults to the renderer's init setting (events and dom
-default to `true`), so secondary canvases can be retina and get their own events, DOM overlays, and
-accessibility.
+Rendering to a canvas only needs `target`. Registering it also gives the canvas its own events,
+accessibility, and DOM elements, each scoped to the container last rendered to that canvas.
+Like the main canvas, every canvas target clears to the renderer's background by default; pass `clear` or
+`clearColor` to change that. `renderer.clear({ target: secondCanvas })` clears a canvas outside a render.
 
-Views also accept per-view `antialias` (defaults to the renderer's `antialias`), `transparent` (canvas
-alpha; defaults to the renderer's background alpha being less than 1), and `roundPixels` (defaults to the
-renderer's `roundPixels`). On WebGPU, `antialias` and `transparent` configure each secondary canvas surface
-independently (MSAA and alphaMode); on WebGL they're context-global, fixed when the renderer is created, so
-secondary views share the renderer's settings.
+In the `addView` options, `resolution` and `autoDensity` default to the renderer's settings, and `events`,
+`accessibility`, and `dom` default to `true`. Per-view `antialias` and `transparent` only apply on WebGPU;
+WebGL multiView draws every canvas through one shared context, so every canvas uses the renderer's settings.
 
 > [!NOTE]
-> `renderer.addView` is the low-level primitive. When using an {@link Application}, prefer
-> {@link Application#addView}, which wraps it and adds `stage`, `clearColor`, `resizeTo`, and `enabled`.
-> WebGL requires `multiView: true` at init for additional views; the WebGPU renderer needs no such option.
+> With an {@link Application}, use {@link Application#addView} instead. It wraps `renderer.addView` and adds
+> a `stage`, `clearColor`, `resizeTo`, and `enabled` per view.
 
 ## Flipping the output (advanced)
 

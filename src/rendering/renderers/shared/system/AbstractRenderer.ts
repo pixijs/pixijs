@@ -94,16 +94,27 @@ export interface RenderOptions extends ClearOptions
 export interface ClearOptions
 {
     /**
-     * The render target to render to. This can be a canvas, a texture, or a render target.
+     * The render target to render to: a canvas, a texture, or a render target
      *
-     * When targeting a canvas other than the renderer's own, set `multiView: true` in the
-     * renderer options if you are using the WebGL renderer. The WebGPU renderer supports
-     * rendering to multiple canvases without any extra options.
+     * To target a canvas other than the renderer's own, the WebGL renderer needs `multiView: true`;
+     * WebGPU needs no option. On WebGPU, a canvas not registered with {@link AbstractRenderer#addView}
+     * is transparent when the background alpha is below 1. Pass a {@link CanvasSource} to set
+     * `transparent` yourself.
      */
     target?: RenderSurface;
-    /** The color to clear with. */
+    /**
+     * The color to clear with
+     *
+     * When rendering to a canvas, and always for {@link AbstractRenderer#clear}, defaults to the
+     * renderer's background color.
+     */
     clearColor?: ColorSource;
-    /** The clear mode to use. */
+    /**
+     * The clear mode to use
+     *
+     * When rendering to a canvas, defaults to the background's `clearBeforeRender`.
+     * {@link AbstractRenderer#clear} defaults to clearing everything.
+     */
     clear?: CLEAR_OR_BOOL
 
     /**
@@ -373,8 +384,7 @@ export class AbstractRenderer<
 
         if (options.target === this.view.renderTarget)
         {
-            // main view fast path: skip the per-frame getRenderTarget lookup. The main view's
-            // color texture is always a canvas, so it always takes the screen-like defaults.
+            // skips the getRenderTarget lookup; the main view is always a canvas
             // TODO get rid of this
             this._lastObjectRendered = options.container;
             options.clearColor ??= this.background.colorRgba;
@@ -391,8 +401,7 @@ export class AbstractRenderer<
                 this._lastObjectRendered = options.container;
             }
 
-            // canvas-backed targets behave like screens, so they get the background defaults;
-            // texture targets keep their explicit clear semantics
+            // canvases clear to the background like the main view; textures keep their explicit clear
             if (renderTarget.colorTexture instanceof CanvasSource)
             {
                 options.clearColor ??= this.background.colorRgba;
@@ -449,7 +458,9 @@ export class AbstractRenderer<
     }
 
     /**
-     * Clears the render target.
+     * Clears a render target, by default the one currently bound
+     *
+     * Works outside a render too, e.g. to clear a secondary canvas.
      * @param options - The options to use when clearing the render target.
      * @param options.target - The render target to clear.
      * @param options.clearColor - The color to clear with.
@@ -462,8 +473,7 @@ export class AbstractRenderer<
         const renderer = this as unknown as Renderer;
 
         options.target ||= renderer.renderTarget.renderTarget;
-        // ??= (not ||=) so an explicit clearColor of 0 (opaque black) is honored, matching render()'s
-        // guard; ||= would treat the falsy 0 as absent and clear to the background instead.
+        // ??= so a clearColor of 0 (black) is honored
         options.clearColor ??= this.background.colorRgba;
         options.clear ??= CLEAR.ALL;
 
@@ -473,8 +483,7 @@ export class AbstractRenderer<
 
         renderer.renderTarget.clear(target, clear, Color.shared.toArray() as RgbaArray, mipLevel ?? 0, layer ?? 0);
 
-        // when rendering goes through an intermediate surface (WebGL multiView), the result
-        // still needs presenting to the target canvas - same hook the render loop uses
+        // WebGL multiView clears the shared context canvas, which then has to be copied to the target
         renderer.renderTarget.presentRenderSurface(target);
     }
 
@@ -552,7 +561,7 @@ export class AbstractRenderer<
     }
 
     /**
-     * The views the renderer presents to. The main view is always at index 0.
+     * The canvases the renderer draws to, with the main view at index 0
      * @advanced
      */
     get views(): readonly CanvasView[]
@@ -561,7 +570,17 @@ export class AbstractRenderer<
     }
 
     /**
-     * Registers an additional canvas with the renderer so it can be presented to (multiView).
+     * Registers an additional canvas with the renderer (multiView)
+     *
+     * Rendering to a canvas only needs `target`; registering it also gives the canvas its own events,
+     * accessibility and DOM elements, each scoped to the container last rendered to it.
+     * WebGL needs `multiView: true` at init. With an {@link Application}, use {@link Application#addView}.
+     * @example
+     * ```ts
+     * const view = renderer.addView({ canvas: secondCanvas });
+     *
+     * renderer.render({ container: sceneB, target: secondCanvas });
+     * ```
      * @param options - The options describing the view to register.
      * @returns The registered view.
      * @advanced
@@ -572,7 +591,9 @@ export class AbstractRenderer<
     }
 
     /**
-     * Removes a previously registered view. Does nothing if the view is not registered.
+     * Removes a view registered with {@link AbstractRenderer#addView}
+     *
+     * Leaves the canvas intact. Does nothing for an unregistered view or the main view.
      * @param view - The view to remove.
      * @advanced
      */

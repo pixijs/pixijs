@@ -4,71 +4,64 @@ import type { Renderer } from '../../types';
 import type { CanvasView } from './CanvasView';
 
 /**
- * The minimum shape every per-canvas data object tracked by a {@link ViewTracker} must satisfy.
- * The tracker only reads/writes `rootContainer`; everything else (overlays, boundaries, observers)
- * lives on the system-specific extension of this interface.
+ * The minimum shape of the per-canvas data a {@link ViewTracker} stores
+ *
+ * The tracker only touches `rootContainer`; each system extends this with its own per-canvas state.
  * @internal
  */
 export interface TrackedViewData
 {
-    /** The container last rendered to this view's canvas, captured in {@link ViewTracker#setActive}. */
+    /** The container last rendered to this view's canvas, recorded by {@link ViewTracker#setActive} */
     rootContainer: Container | null;
 }
 
 /**
- * Configuration for a {@link ViewTracker}. Each per-canvas system (events, accessibility, DOM)
- * supplies the participation gate and the create/destroy closures for its own data object; the
- * tracker owns all the map, pointer, prerender, root-resolution and teardown bookkeeping.
+ * Configuration for a {@link ViewTracker}
+ *
+ * Each per-canvas system (events, accessibility, DOM) supplies which views it participates in and how
+ * to create and destroy its data; the tracker does the bookkeeping.
  * @internal
  */
 export interface ViewTrackerOptions<TData extends TrackedViewData>
 {
-    /** The renderer whose view registry this tracker mirrors. */
+    /** The renderer whose views this tracker mirrors */
     renderer: Renderer;
-    /** Whether a given canvas view participates in this system (e.g. `v => v.events`). */
+    /** Whether a view participates in this system, e.g. `v => v.events` */
     participates: (view: CanvasView) => boolean;
-    /** Builds the per-canvas data object for a newly added view. */
+    /** Builds the per-canvas data for a newly added view */
     create: (view: CanvasView) => TData;
-    /** Tears down a per-canvas data object that is being removed. */
+    /** Tears down per-canvas data that is being removed */
     destroy: (data: TData) => void;
-    /** Called after any add or remove, so callers can rebuild derived state (snapshots, feature unions). */
+    /** Called after any add or remove, so callers can rebuild derived state (snapshots, feature unions) */
     onChange?: () => void;
 }
 
 /**
- * Shared per-canvas view bookkeeping for the renderer's multi-view systems. One renderer drives
- * several canvases; {@link EventSystem}, {@link AccessibilitySystem} and {@link DOMPipe} each keep
- * one of these to map a render target to its per-canvas state.
+ * Tracks one system's per-canvas state across the renderer's views
  *
- * {@link ViewSystem} owns resolving which on-screen view a frame targets; the tracker records that
- * view's container in {@link ViewTracker#setActive} and maps it to per-canvas data. It also
- * centralizes the main-view replacement rule and the root-resolution special case (the main view
- * follows {@link AbstractRenderer#lastObjectRendered}).
+ * {@link EventSystem}, {@link AccessibilitySystem} and {@link DOMPipe} each keep one to map a canvas
+ * to their state for it. {@link ViewSystem} resolves which view a frame targets; the tracker records
+ * the container rendered to it and resolves each view's root container.
  * @internal
  */
 export class ViewTracker<TData extends TrackedViewData>
 {
-    /** The data for the main canvas ({@link CanvasView#isMain}) or a custom element via {@link ViewTracker#register}. */
+    /** The data for the main canvas, or for a custom element registered as main via {@link ViewTracker#register} */
     public mainView: TData | null = null;
 
-    /** The data the current frame renders to, resolved in {@link ViewTracker#setActive}. */
+    /** The data the current frame renders to, set by {@link ViewTracker#setActive} */
     private _activeView: TData | null = null;
 
-    /** Per-canvas data keyed by the canvas/element object it belongs to. */
+    /** Per-canvas data keyed by its canvas or element */
     private readonly _views: Map<ICanvas | EventTarget, TData> = new Map();
-    /** The renderer whose view registry this tracker mirrors. */
     private readonly _renderer: Renderer;
-    /** Whether a given canvas view participates in this system. */
     private readonly _participates: (view: CanvasView) => boolean;
-    /** Builds the per-canvas data object for a newly added view. */
     private readonly _create: (view: CanvasView) => TData;
-    /** Tears down a per-canvas data object that is being removed. */
     private readonly _destroy: (data: TData) => void;
-    /** Called after any add or remove. */
     private readonly _onChange?: () => void;
 
     /**
-     * @param options - the participation gate and create/destroy closures for this system
+     * @param options - the participation check and create/destroy callbacks for this system
      */
     constructor(options: ViewTrackerOptions<TData>)
     {
@@ -79,24 +72,18 @@ export class ViewTracker<TData extends TrackedViewData>
         this._onChange = options.onChange;
     }
 
-    /** The number of tracked views. */
+    /** The number of tracked views */
     public get size(): number
     {
         return this._views.size;
     }
 
-    /** The data the current frame renders to, or `null` between frames. Set via {@link ViewTracker#setActive}. */
-    public get activeView(): TData | null
-    {
-        return this._activeView;
-    }
-
     /**
-     * A snapshot of the tracked data, safe to iterate while views are added or removed.
+     * A snapshot of the tracked data, safe to iterate while views are added or removed
      *
-     * Allocates a fresh array on every call, so it must not be used on a per-frame or per-event hot
-     * path - cache the result (as {@link EventSystem} does for its pointer fan-out) instead.
-     * @returns a fresh array of the tracked data objects
+     * Allocates a new array on every call. Cache it rather than calling it per frame or per event,
+     * as {@link EventSystem} does for its pointer fan-out.
+     * @returns a new array of the tracked data
      */
     public values(): TData[]
     {
@@ -104,7 +91,7 @@ export class ViewTracker<TData extends TrackedViewData>
     }
 
     /**
-     * Looks up the data for a canvas/element.
+     * Looks up the data for a canvas or element
      * @param key - the canvas (from a view) or the native event target the data was keyed by
      * @returns the tracked data, or `undefined` when nothing is registered for the key
      */
@@ -114,19 +101,10 @@ export class ViewTracker<TData extends TrackedViewData>
     }
 
     /**
-     * Whether any data is registered for a canvas/element.
-     * @param key - the canvas (from a view) or the native event target the data was keyed by
-     * @returns `true` when a view is registered for the key
-     */
-    public has(key: ICanvas | EventTarget): boolean
-    {
-        return this._views.has(key);
-    }
-
-    /**
-     * Adds a view from the `viewAdded` runner. Participation-gated; keyed by `view.canvas`. A
-     * secondary view already tracked for the canvas is reused (the runner can fire more than once);
-     * a main view added while another main is registered replaces it, destroying the old one first.
+     * Adds a view from the `viewAdded` runner, keyed by `view.canvas`
+     *
+     * Skips views that don't participate. A secondary view already tracked for the canvas is reused
+     * (the runner can fire more than once). A main view replaces the current main, destroying it first.
      * @param view - the canvas view that was added
      * @returns the data for the view, or `null` when the view does not participate
      */
@@ -148,14 +126,13 @@ export class ViewTracker<TData extends TrackedViewData>
     }
 
     /**
-     * Stores pre-built data under a key, low-level path for a custom element with no
-     * {@link CanvasView} (see {@link EventSystem#setTargetElement}). Sets {@link ViewTracker#mainView}
-     * when `isMain` and fires `onChange`. Does NOT call the create/destroy closures.
+     * Stores pre-built data under a key, for a custom element with no {@link CanvasView}
      *
-     * Unlike {@link ViewTracker#addFromView}, this does not destroy an existing main view when
-     * `isMain` is set, so a caller replacing the main view must remove the old one first (as
-     * {@link EventSystem#setTargetElement} does via {@link ViewTracker#removeByKey}).
-     * @param key - the canvas/element to key the data by
+     * Used by {@link EventSystem#setTargetElement}. Sets {@link ViewTracker#mainView} when `isMain` and
+     * fires `onChange`, but doesn't call `create`. Unlike {@link ViewTracker#addFromView}, it doesn't
+     * destroy an existing main view, so a caller replacing the main view must remove the old one first
+     * with {@link ViewTracker#removeByKey}.
+     * @param key - the canvas or element to key the data by
      * @param isMain - whether this data is the main view
      * @param data - the pre-built data object to store
      */
@@ -172,8 +149,7 @@ export class ViewTracker<TData extends TrackedViewData>
     }
 
     /**
-     * Removes a view from the `viewRemoved` runner: destroys and unregisters the data keyed by
-     * `view.canvas`.
+     * Removes a view from the `viewRemoved` runner, destroying the data keyed by `view.canvas`
      * @param view - the canvas view that was removed
      */
     public removeView(view: CanvasView): void
@@ -182,10 +158,11 @@ export class ViewTracker<TData extends TrackedViewData>
     }
 
     /**
-     * Removes the data for a key: destroys it, unregisters it, nulls {@link ViewTracker#activeView}
-     * and {@link ViewTracker#mainView} when they matched, then fires `onChange`. A no-op when nothing
-     * is registered for the key.
-     * @param key - the canvas/element whose data should be removed
+     * Destroys and unregisters the data for a key, then fires `onChange`
+     *
+     * Clears the active view and {@link ViewTracker#mainView} if they pointed at it. Does nothing when
+     * the key isn't registered.
+     * @param key - the canvas or element whose data should be removed
      */
     public removeByKey(key: ICanvas | EventTarget): void
     {
@@ -210,13 +187,11 @@ export class ViewTracker<TData extends TrackedViewData>
     }
 
     /**
-     * Records the per-canvas data for the frame's active view and the container being rendered to it.
+     * Records the frame's active view and the container being rendered to it
      *
-     * The active view is resolved once per frame by {@link ViewSystem#prerender} and passed in here.
-     * Callers must invoke this from a `prerender` hook, before the back buffer swaps `options.target`
-     * in `renderStart`; {@link ViewSystem} runs first (higher extension priority; the per-canvas
-     * systems append themselves to the `prerender` runner during their own init), so its resolved
-     * view is already available.
+     * Call it from a `prerender` hook, before the back buffer swaps `options.target` in `renderStart`.
+     * {@link ViewSystem#prerender} has already resolved the view: ViewSystem (priority 0) joins the runner
+     * before EventSystem (-1), and DOMPipe and AccessibilitySystem add themselves after init.
      * @param view - the on-screen view this frame targets, from {@link ViewSystem#activeView}
      * @param container - the container being rendered to the view
      * @returns the resolved data, or `null` for an unregistered (offscreen / texture) target
@@ -236,7 +211,7 @@ export class ViewTracker<TData extends TrackedViewData>
     }
 
     /**
-     * Returns the active view and clears it, for a `postrender` hook that consumes it once per frame.
+     * Returns the active view and clears it, for a `postrender` hook that consumes it once per frame
      * @returns the data resolved by the last {@link ViewTracker#setActive}, or `null`
      */
     public consumeActive(): TData | null
@@ -248,16 +223,17 @@ export class ViewTracker<TData extends TrackedViewData>
         return data;
     }
 
-    /** Clears the active view without consuming it (e.g. when a system deactivates). */
+    /** Clears the active view without consuming it, e.g. when a system deactivates */
     public clearActive(): void
     {
         this._activeView = null;
     }
 
     /**
-     * The hit-test / scene root for a view. The main view keeps the historical
-     * {@link AbstractRenderer#lastObjectRendered} semantics; other views use the container last
-     * rendered to their canvas.
+     * The hit-test / scene root for a view
+     *
+     * The main view uses {@link AbstractRenderer#lastObjectRendered}; other views use the container
+     * last rendered to their canvas.
      * @param data - the tracked data to resolve the root for
      * @returns the root container, or `null` when nothing has been rendered to the view yet
      */
@@ -268,7 +244,7 @@ export class ViewTracker<TData extends TrackedViewData>
             : data.rootContainer;
     }
 
-    /** Destroys every tracked data object, clears the map and nulls the main/active pointers. */
+    /** Destroys all tracked data and clears the main and active views */
     public destroyAll(): void
     {
         for (const data of this._views.values())
@@ -282,9 +258,8 @@ export class ViewTracker<TData extends TrackedViewData>
     }
 
     /**
-     * Removes a data object found by identity, used for the main-view replacement where the key is
-     * not at hand. A no-op when the data is not tracked.
-     * @param data - the data object to remove
+     * Removes data found by identity, for replacing the main view when its key isn't at hand
+     * @param data - the data to remove
      */
     private _removeData(data: TData): void
     {

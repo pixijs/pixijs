@@ -1,6 +1,6 @@
 ---
 name: pixijs-events
-description: "Use this skill when handling pointer, mouse, touch, or wheel input in PixiJS v8. Covers eventMode (none, passive, auto, static, dynamic), FederatedEvent types, propagation and capture phase, hitArea, interactiveChildren, cursor and cursorStyles, global move events for drag, eventFeatures config. Triggers on: eventMode, FederatedPointerEvent, pointerdown, click, tap, globalpointermove, drag, hitArea, cursor, stopPropagation, persistentDeviceId, contextmenu, rightclick."
+description: "Use this skill when handling pointer, mouse, touch, or wheel input in PixiJS v8. Covers eventMode (none, passive, auto, static, dynamic), FederatedEvent types, propagation and capture phase, hitArea, interactiveChildren, cursor and cursorStyles, global move events for drag, eventFeatures config, per-canvas events with multiView. Triggers on: eventMode, FederatedPointerEvent, pointerdown, click, tap, globalpointermove, drag, hitArea, cursor, stopPropagation, persistentDeviceId, contextmenu, rightclick, addView eventFeatures."
 license: MIT
 ---
 
@@ -282,6 +282,19 @@ await app.init({
 // or configure after init
 app.renderer.events.features.globalMove = false;
 ```
+
+### Multiple canvases
+
+With multiView (`app.addView()`), every canvas gets its own pointer, wheel, and `contextmenu` events, hit-tested against the scene last rendered to it, with `event.global` in that canvas's space. Override features per canvas, or pass `events: false` to opt it out:
+
+```ts
+const minimap = app.addView({
+  canvas: minimapCanvas,
+  eventFeatures: { move: false },
+});
+```
+
+A renderer-wide `features` change reaches every canvas that didn't set that key itself. `app.renderer.events.pointer`, `mapPositionToPoint()`, and `setCursor()` always use the main canvas.
 
 ### Performance tips
 

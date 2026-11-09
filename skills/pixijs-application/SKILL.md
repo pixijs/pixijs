@@ -1,6 +1,6 @@
 ---
 name: pixijs-application
-description: "Use this skill when creating and configuring a PixiJS v8 Application. Covers new Application() + async app.init() options (width, height, background, antialias, resolution, autoDensity, preference, resizeTo, autoStart, sharedTicker, canvas, useBackBuffer, powerPreference, eventFeatures, accessibilityOptions, gcActive, bezierSmoothness, webgl/webgpu/canvasOptions per-renderer overrides), app.stage/renderer/canvas/screen/domContainerRoot access, ResizePlugin, TickerPlugin, CullerPlugin (cullable, cullArea), custom ApplicationPlugin via ExtensionType.Application, start/stop lifecycle, and app.destroy() with releaseGlobalResources. Triggers on: Application, app.init, app.stage, app.renderer, app.canvas, app.screen, app.domContainerRoot, ApplicationOptions, ApplicationPlugin, ExtensionType.Application, resizeTo, sharedTicker, skipExtensionImports, preferWebGLVersion, preserveDrawingBuffer, cullable, CullerPlugin, app.start, app.stop, app.destroy, releaseGlobalResources."
+description: "Use this skill when creating and configuring a PixiJS v8 Application. Covers new Application() + async app.init() options (width, height, background, antialias, resolution, autoDensity, preference, resizeTo, autoStart, sharedTicker, canvas, useBackBuffer, powerPreference, eventFeatures, accessibilityOptions, gcActive, bezierSmoothness, webgl/webgpu/canvasOptions per-renderer overrides), app.stage/renderer/canvas/screen/domContainerRoot access, ResizePlugin, TickerPlugin, CullerPlugin (cullable, cullArea), custom ApplicationPlugin via ExtensionType.Application, start/stop lifecycle, and app.destroy() with releaseGlobalResources. Triggers on: Application, app.init, app.stage, app.renderer, app.canvas, app.screen, app.domContainerRoot, ApplicationOptions, ApplicationPlugin, ExtensionType.Application, resizeTo, sharedTicker, skipExtensionImports, preferWebGLVersion, preserveDrawingBuffer, cullable, CullerPlugin, app.start, app.stop, app.destroy, releaseGlobalResources, multiView, app.addView, RenderView."
 license: MIT
 ---
 
@@ -92,7 +92,7 @@ app.domContainerRoot; // HTMLDivElement that holds DOMContainer overlays
 
 ### ResizePlugin
 
-Set `resizeTo` at init (or reassign `app.resizeTo` later) to have the plugin listen for the `resize` event and call `renderer.resize()` with the target element's client size. Combine with `autoDensity: true` and `resolution: window.devicePixelRatio` for high-DPI output.
+Set `resizeTo` at init (or reassign `app.resizeTo` later) to have the plugin call `renderer.resize()` with the target's size whenever it changes. The window is followed on `resize` events; an element is watched with a `ResizeObserver`, so layout changes that don't resize the window are caught too. Combine with `autoDensity: true` and `resolution: window.devicePixelRatio` for high-DPI output.
 
 ```ts
 await app.init({ resizeTo: window });
@@ -107,7 +107,7 @@ app.cancelResize(); // drop a pending queueResize
 The plugin keeps the canvas matched to the target. `app.screen` and `app.canvas.width/height` update in response; read them after the resize to place UI.
 
 - `app.resize()` — immediate synchronous resize.
-- `app.queueResize()` — coalesces rapid calls by deferring to the next frame; internally used by the `window.resize` listener to avoid redundant work.
+- `app.queueResize()` — coalesces rapid calls by deferring to the next frame; the plugin uses it whenever the target changes size.
 - `app.cancelResize()` — cancels a queued resize. Call this before tearing down your own layout code that triggered `queueResize`.
 
 ### Ticker basics
@@ -143,7 +143,7 @@ function frame() {
 frame();
 ```
 
-`autoStart: false` prevents the TickerPlugin from starting the ticker automatically. Call `app.render()` yourself (or `app.renderer.render({ container: app.stage })` for the same effect). If you still want registered ticker callbacks to fire, call `app.ticker.update()` inside your loop before `app.render()`.
+`autoStart: false` prevents the TickerPlugin from starting the ticker automatically. Call `app.render()` yourself; it draws every view. `app.renderer.render({ container: app.stage })` draws only the main canvas. If you still want registered ticker callbacks to fire, call `app.ticker.update()` inside your loop before `app.render()`.
 
 ### CullerPlugin (opt-in)
 
@@ -174,7 +174,31 @@ world.addChild(tile);
 app.stage.addChild(world);
 ```
 
-Containers are not culled unless `cullable` is set. Override the default bounds check with `container.cullArea = new Rectangle(x, y, w, h)` when child bounds are expensive to compute. The plugin wraps `app.render()` so `Culler.shared.cull(app.stage, app.renderer.screen)` runs before every frame. See `pixijs-performance` for when culling pays off.
+Containers are not culled unless `cullable` is set. Override the default bounds check with `container.cullArea = new Rectangle(x, y, w, h)` when child bounds are expensive to compute. The plugin wraps `app.render()` so each enabled view's stage is culled against that view's `screen` before it renders; with one canvas that is `Culler.shared.cull(app.stage, app.screen)`. See `pixijs-performance` for when culling pays off.
+
+### Multiple canvases (multiView)
+
+One app can draw to several canvases with one renderer and ticker. On WebGL pass `multiView: true` to `init()`; it can't be enabled later. WebGPU needs no option.
+
+```ts
+await app.init({ multiView: true });
+document.body.appendChild(app.canvas);
+
+const minimap = app.addView({
+  canvas: document.querySelector("#minimap") as HTMLCanvasElement,
+  clearColor: 0x222222,
+});
+minimap.stage.addChild(mapSprite);
+
+app.views; // [app.primaryView, minimap]; app.primaryView.stage === app.stage
+minimap.enabled = false; // skip it in app.render()
+app.removeView(minimap); // same as minimap.destroy()
+```
+
+- Each `RenderView` has its own `stage`, `clearColor`, `resizeTo`, and its own events, accessibility, and `DOMContainer` overlay. A canvas created by `addView()` (no `canvas` option) isn't in the DOM; append `view.canvas` yourself.
+- Per-view `antialias` and `transparent` only apply on WebGPU. WebGL multiView renders every canvas through one shared context, so views use the renderer's settings.
+- Don't rely on `clear: false` to keep an added view's previous frame; it varies by backend, antialias and GPU.
+- `app.primaryView` can't be removed.
 
 ### Custom Application plugins
 

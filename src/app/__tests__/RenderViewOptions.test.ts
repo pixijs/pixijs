@@ -15,7 +15,7 @@ function attachedCanvas(width = 128, height = 128): HTMLCanvasElement
 
 describe('RenderView options', () =>
 {
-    it('forwards antialias/transparent/roundPixels onto the canvas view', async () =>
+    it('forwards antialias/transparent onto the canvas view', async () =>
     {
         const app = await getApp({ multiView: true });
         const canvasB = attachedCanvas();
@@ -24,12 +24,10 @@ describe('RenderView options', () =>
             canvas: canvasB,
             antialias: true,
             transparent: true,
-            roundPixels: true,
         });
 
         expect(view.canvasView.antialias).toBe(true);
         expect(view.canvasView.transparent).toBe(true);
-        expect(view.canvasView.roundPixels).toBe(true);
 
         app.destroy(true, true);
         canvasB.remove();
@@ -44,7 +42,6 @@ describe('RenderView options', () =>
 
         expect(view.canvasView.antialias).toBe(false);
         expect(view.canvasView.transparent).toBe(false);
-        expect(view.canvasView.roundPixels).toBe(false);
 
         app.destroy(true, true);
         canvasB.remove();
@@ -55,14 +52,16 @@ describe('RenderView options', () =>
         const app = await getApp({ multiView: true, width: 100, height: 100 });
         const canvasB = attachedCanvas(50, 50);
         const view = app.addView({ canvas: canvasB });
+        // held like `view.stage.hitArea = view.screen`, so it must follow later resizes
+        const screen = view.screen;
 
-        expect(view.screen.width).toBe(50);
-        expect(view.screen.height).toBe(50);
+        expect(screen.width).toBe(50);
+        expect(screen.height).toBe(50);
 
         view.resize(200, 150, 1);
 
-        expect(view.screen.width).toBe(200);
-        expect(view.screen.height).toBe(150);
+        expect(screen.width).toBe(200);
+        expect(screen.height).toBe(150);
 
         app.destroy(true, true);
         canvasB.remove();
@@ -129,32 +128,5 @@ describe('RenderView options', () =>
 
         app.destroy(true, true);
         canvasB.remove();
-    });
-
-    it('restores the renderer roundPixels after rendering a view (no leak)', async () =>
-    {
-        const app = await getApp({ multiView: true, roundPixels: false });
-        const canvasB = attachedCanvas();
-
-        // a roundPixels:true view applies its value during render (via ViewSystem prerender) and
-        // restores it afterwards, so it does not leak into later renders/extract. Per-view application
-        // is covered end-to-end by RenderViewRoundPixels.test.ts.
-        app.addView({ canvas: canvasB, roundPixels: true }).render();
-
-        expect(app.renderer['_roundPixels']).toBe(0);
-
-        app.destroy(true, true);
-        canvasB.remove();
-    });
-
-    it('the primary view render keeps the renderer roundPixels default', async () =>
-    {
-        const app = await getApp({ roundPixels: false });
-
-        app.primaryView.render();
-
-        expect(app.renderer['_roundPixels']).toBe(0);
-
-        app.destroy();
     });
 });

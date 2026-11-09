@@ -1,3 +1,4 @@
+import EventEmitter from 'eventemitter3';
 import { DOMAdapter } from '../environment/adapter';
 import { Container } from '../scene/container/Container';
 import { warn } from '../utils/logging/warn';
@@ -20,8 +21,8 @@ import type { DestroyOptions } from '../scene/container/destroyTypes';
 export interface RenderViewOptions<R extends Renderer = Renderer>
 {
     /**
-     * The canvas this view renders to. If omitted, a new canvas is created (but not attached to
-     * the DOM - you must append `view.canvas` yourself for events and DOM/accessibility overlays to work).
+     * The canvas this view renders to. If omitted, a new canvas is created but not attached to the DOM;
+     * append `view.canvas` yourself for events, DOM elements and accessibility to work.
      */
     canvas?: R['canvas'];
     /** The root container rendered to this view's canvas. Defaults to a new {@link Container}. */
@@ -29,13 +30,13 @@ export interface RenderViewOptions<R extends Renderer = Renderer>
     /** The color used to clear the canvas before each render. Defaults to the renderer's background. */
     clearColor?: ColorSource;
     /**
-     * Whether the view is rendered as part of {@link Application#render}. Toggle to cheaply pause a view.
+     * Whether {@link Application#render} renders this view. Set `false` to pause a view without removing it.
      * @default true
      */
     enabled?: boolean;
     /**
-     * An element to automatically resize this view's canvas to, mirroring {@link Application#resizeTo}
-     * but scoped to this view. The primary view is resized via {@link Application#resizeTo} instead.
+     * The window or element this view's canvas follows in size, like {@link Application#resizeTo}
+     * does for the main canvas
      */
     resizeTo?: Window | HTMLElement;
     /** If provided with `height`, resizes the view's canvas once on creation. */
@@ -47,50 +48,50 @@ export interface RenderViewOptions<R extends Renderer = Renderer>
     /** Whether the canvas's CSS size is kept independent of its resolution. Defaults to the renderer's setting. */
     autoDensity?: boolean;
     /**
-     * Whether this view's canvas participates in the event system. Ignored for the primary view.
+     * Whether this view's canvas receives pointer, wheel and other interaction events.
      * @default true
      */
     events?: boolean;
     /**
-     * Whether this view's canvas participates in the accessibility system. Ignored for the primary view.
+     * Whether this view's canvas gets its own accessibility overlay.
      * @default true
      */
     accessibility?: boolean;
     /**
-     * Whether this view's canvas renders DOM elements. Ignored for the primary view.
+     * Whether `DOMContainer` elements in this view's stage are positioned over its canvas.
      * @default true
      */
     dom?: boolean;
-    /** Per-view overrides for the event system features. Ignored for the primary view. */
+    /** Event system features for this canvas, merged over the renderer's `eventFeatures`. */
     eventFeatures?: Partial<EventSystemFeatures>;
     /**
-     * Whether anti-aliasing is enabled for this view. Defaults to the renderer's antialias. Ignored
-     * for the primary view; affects WebGPU secondary canvases.
+     * Whether this view's canvas is antialiased (MSAA). Defaults to the renderer's `antialias`.
+     * Only WebGPU applies it; WebGL multiView draws every canvas through one shared context.
      */
     antialias?: boolean;
     /**
-     * Whether this view's canvas is transparent (drives the WebGPU canvas alphaMode). Defaults to the
-     * renderer's background alpha being less than 1. Ignored for the primary view.
+     * Whether this view's canvas is transparent. Defaults to `true` when the renderer's background alpha
+     * is below 1. Only WebGPU applies it; WebGL multiView draws every canvas through one shared context.
      */
     transparent?: boolean;
-    /** Whether coordinates are rounded to whole pixels when rendering this view. Defaults to the renderer's roundPixels. */
-    roundPixels?: boolean;
     /**
-     * Whether the view's canvas is cleared before each render. Defaults to the renderer's
-     * clearBeforeRender. Setting `false` skips the pre-render clear, but a secondary view presents
-     * from a shared (WebGL) or transient (WebGPU) surface, so its previous-frame pixels are not
-     * preserved and draws do not accumulate across frames.
+     * Whether the view's canvas is cleared before each render. Defaults to the renderer's `clearBeforeRender`.
+     *
+     * Setting `false` skips the clear, but don't rely on it to keep the previous frame: WebGL multiView
+     * copies each frame from a shared context canvas, and on WebGPU it depends on antialias and the GPU.
      */
     clear?: boolean;
 }
 
 /**
- * A canvas the {@link Application} renders a {@link Container} to. Every application has a
- * {@link Application#primaryView primaryView} wrapping the renderer's own canvas and the main
- * {@link Application#stage stage}; additional views are created with {@link Application#addView}
- * to drive extra canvases from the same renderer (the multiView feature).
+ * A canvas the {@link Application} renders a stage to
  *
- * Each view pairs a canvas with a stage, an optional clear color, and its own auto-resize target.
+ * Every application has a {@link Application#primaryView primaryView} wrapping the renderer's own canvas
+ * and {@link Application#stage}. {@link Application#addView} creates more views so one renderer can draw
+ * to several canvases (multiView). Each view pairs a canvas with its own stage, clear color and resize
+ * target.
+ *
+ * Destroying a view removes it from {@link Application#views}, the same as {@link Application#removeView}.
  * @example
  * ```ts
  * const app = new Application();
@@ -104,7 +105,9 @@ export interface RenderViewOptions<R extends Renderer = Renderer>
  * @category app
  * @standard
  */
-export class RenderView<R extends Renderer = Renderer>
+export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
+    destroy: RenderView<R>,
+}>
 {
     /** The canvas this view renders to. */
     public canvas: R['canvas'];
@@ -114,29 +117,20 @@ export class RenderView<R extends Renderer = Renderer>
     public clearColor?: ColorSource;
     /** Whether {@link Application#render} renders this view. */
     public enabled: boolean;
-    /** Whether this is the application's primary view (wrapping the renderer's own canvas and stage). */
+    /** Whether this is the application's primary view, which wraps the renderer's own canvas and stage. */
     public readonly isPrimary: boolean;
 
     private _renderer: R;
-    /**
-     * The canvas view registered for a secondary canvas, so per-canvas systems (events,
-     * accessibility, DOM) track it. Null for the primary view, whose canvas view is the main one.
-     */
+    /** The renderer's record of a secondary canvas. Null for the primary view, which uses the renderer's main view. */
     private _canvasView: CanvasView | null = null;
-    /** Whether this view created its own canvas (and so should detach it on destroy). */
+    /** Whether this view created its canvas, and so removes it from the DOM on destroy. */
     private readonly _ownsCanvas: boolean;
-    /**
-     * Resolved per-render clear flag forwarded into `renderer.render`. `undefined` defers to the
-     * renderer's `clearBeforeRender`.
-     */
+    /** Clear flag passed to `renderer.render`; `undefined` uses the renderer's `clearBeforeRender`. */
     private readonly _clear: boolean | undefined;
-    /** Auto-resize controller; resizes this view (without rendering) when its target changes size. */
     private readonly _resizeController: ResizeController;
     /**
-     * Reused render-options object passed to `renderer.render` each frame, so a view at scale does
-     * not allocate a fresh literal per frame. The renderer mutates this object during render (it
-     * normalizes `clearColor` to an array and defaults `target`/`clear`/`transform`), so every field
-     * is reset from this view's own state before each render to avoid leaking a stale value.
+     * Reused every frame to avoid an allocation per view. `renderer.render` writes defaults into it,
+     * so {@link RenderView#render} resets every field first.
      */
     private readonly _renderOptions: RenderOptions;
 
@@ -147,6 +141,8 @@ export class RenderView<R extends Renderer = Renderer>
      */
     constructor(renderer: R, options: RenderViewOptions<R> = {}, isPrimary = false)
     {
+        super();
+
         this._renderer = renderer;
         this.isPrimary = isPrimary;
 
@@ -174,15 +170,16 @@ export class RenderView<R extends Renderer = Renderer>
         }
         // #endif
 
-        // we deliberately do NOT render on auto-resize: a secondary view's render would leave
-        // Renderer#lastObjectRendered pointing at this view's stage instead of the primary's,
-        // breaking main-canvas event hit-testing until the next frame.
-        this._resizeController = new ResizeController((width, height) => this.resize(width, height));
+        // resizing clears the canvas, so redraw straight away rather than show a blank frame
+        this._resizeController = new ResizeController((width, height) =>
+        {
+            this.resize(width, height);
+            if (this.enabled) this.render();
+        });
 
         this._renderOptions = { container: this.stage };
 
-        // register the secondary canvas with the renderer so its per-canvas systems (events,
-        // accessibility, DOM) track it; the primary view reuses the renderer's main view
+        // registering the canvas gives it its own events, accessibility and DOM state
         if (!isPrimary)
         {
             this._canvasView = renderer.addView({
@@ -195,7 +192,6 @@ export class RenderView<R extends Renderer = Renderer>
                 eventFeatures: options.eventFeatures,
                 antialias: options.antialias,
                 transparent: options.transparent,
-                roundPixels: options.roundPixels,
             });
         }
 
@@ -211,8 +207,8 @@ export class RenderView<R extends Renderer = Renderer>
     }
 
     /**
-     * The renderer-level {@link CanvasView} backing this view, or null for the primary view (whose
-     * canvas view is the renderer's auto-registered main view at `renderer.views[0]`).
+     * The renderer's {@link CanvasView} for this view's canvas, or null for the primary view, whose
+     * canvas is the renderer's main view at `renderer.views[0]`.
      */
     public get canvasView(): CanvasView | null
     {
@@ -220,8 +216,11 @@ export class RenderView<R extends Renderer = Renderer>
     }
 
     /**
-     * An element this view's canvas is automatically resized to. Setting it attaches a throttled
-     * window resize listener and resizes immediately; setting null detaches it.
+     * The window or element this view's canvas follows in size. Setting it resizes the canvas immediately,
+     * then on every window resize, or whenever the element's size changes. Set `null` to stop.
+     *
+     * The view renders again after each resize, if it's enabled. For the primary view, use
+     * {@link Application#resizeTo}.
      */
     public get resizeTo(): Window | HTMLElement
     {
@@ -239,20 +238,14 @@ export class RenderView<R extends Renderer = Renderer>
      */
     public get screen(): Rectangle
     {
-        return this.isPrimary ? this._renderer.screen : (this._canvasView?.screen ?? this._renderer.screen);
+        return this.isPrimary ? this._renderer.screen : this._canvasView.screen;
     }
 
     /** Renders this view's stage to its canvas. Called for every enabled view by {@link Application#render}. */
     public render(): void
     {
-        // per-view roundPixels is applied by ViewSystem.prerender, which resolves the active view
-        // from this render's target before the WebGL back buffer swaps it.
-
-        // reset every field the renderer reads or mutates from this view's own state, so a value
-        // normalized/defaulted by a previous frame (e.g. clearColor turned into an array, target
-        // defaulted to the main render target, transform set from the container) cannot leak into
-        // this frame. The primary view omits `target` so it takes the main-view fast path and stays
-        // byte-for-byte identical to a classic single-canvas Application.render.
+        // renderer.render normalizes clearColor and defaults target and transform in place, so
+        // reset every field; the primary view leaves `target` unset to take the main-view path
         const options = this._renderOptions;
 
         options.container = this.stage;
@@ -280,26 +273,26 @@ export class RenderView<R extends Renderer = Renderer>
             return;
         }
 
-        // a secondary view always registers a canvas view in the constructor before this runs;
-        // CanvasSource.resize defaults an omitted resolution to the source's current one
+        // CanvasSource.resize keeps the current resolution when none is passed
         this._canvasView!.source.resize(width, height, resolution);
     }
 
     /**
-     * Destroys this view, removing its resize listener. A stage-destroy option destroys the stage too;
-     * a canvas this view created is detached from the DOM.
+     * Destroys this view and removes it from {@link Application#views}
+     *
+     * A canvas you passed in stays in the DOM; a canvas the view created is removed. The stage is kept
+     * unless `stageDestroyOptions` is passed.
      * @param stageDestroyOptions - if provided, the view's stage is destroyed with these options
      */
     public destroy(stageDestroyOptions?: DestroyOptions): void
     {
-        // a directly-destroyed view may still be in Application#_views; disabling it first means the
-        // next Application.render skips it instead of dereferencing the nulled stage/renderer below
-        this.enabled = false;
+        this.emit('destroy', this);
+        this.removeAllListeners();
 
         this._resizeController.destroy();
 
-        // a canvas this view created is fully owned, so its source must be destroyed too; capture it
-        // before removeView (which deliberately preserves user-supplied sources) nulls _canvasView
+        // renderer.removeView keeps the canvas source because it is normally the user's; an owned
+        // canvas's source is destroyed below, so read it before _canvasView is cleared
         const ownedSource = this._ownsCanvas ? this._canvasView?.source : null;
 
         if (this._canvasView)
@@ -319,8 +312,7 @@ export class RenderView<R extends Renderer = Renderer>
 
             canvas?.parentNode?.removeChild(canvas);
 
-            // destroy the owned source so getCanvasTexture's module-level canvasCache (a strong Map)
-            // does not pin the canvas/texture/source for the process lifetime. Idempotent with removeView.
+            // getCanvasTexture caches by canvas in a module-level Map; destroying the source evicts it
             ownedSource?.destroy();
         }
 

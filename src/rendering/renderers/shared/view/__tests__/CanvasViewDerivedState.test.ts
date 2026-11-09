@@ -60,20 +60,4 @@ describe('CanvasView derived antialias/transparent', () =>
 
         renderer.destroy();
     });
-
-    it('keeps roundPixels as a resolved stored value', async () =>
-    {
-        const renderer = await getWebGLRenderer({ multiView: true });
-        const canvas = createCanvas();
-
-        const view = renderer.addView({ canvas, roundPixels: true });
-
-        expect(view.roundPixels).toBe(true);
-
-        const defaulted = renderer.addView({ canvas: createCanvas() });
-
-        expect(defaulted.roundPixels).toBe(renderer.roundPixels);
-
-        renderer.destroy();
-    });
 });

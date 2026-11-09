@@ -607,8 +607,7 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
 
         if (standalone)
         {
-            // a standalone clear with no bound target (a fresh renderer's no-target clear()) has nothing
-            // to draw to; WebGPU draws directly per-target, so there is no current pass to clear either
+            // clear() before the first render has no target, and no open pass to clear instead
             if (!renderTarget) return;
 
             const commandEncoder = device.createCommandEncoder();

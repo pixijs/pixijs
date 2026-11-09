@@ -77,14 +77,14 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
     public useBackBuffer = false;
 
     /**
-     * One back-buffer texture per target color source (keyed by source identity). With multiView the
-     * renderer alternates between differently-sized views every frame; a single shared texture would
-     * ping-pong sizes and destroy/recreate its GL texture (+ MSAA renderbuffers) each render.
+     * One back-buffer texture per target color source. With multiView the renderer alternates between
+     * canvases of different sizes, and a single shared texture would reallocate its GL texture and MSAA
+     * renderbuffers on every switch.
      */
     private readonly _backBufferTextures: Map<TextureSource, Texture> = new Map();
     /** Per-source 'destroy' handlers, kept so the map entry can be evicted and the listener detached. */
     private readonly _sourceDestroyHandlers: Map<TextureSource, () => void> = new Map();
-    /** The back-buffer texture selected for the current render (its source is presented in renderEnd). */
+    /** The back-buffer texture for the current render, drawn to the real target in renderEnd */
     private _backBufferTexture: Texture;
     private readonly _renderer: WebGLRenderer;
     private _targetTexture: TextureSource;
@@ -164,9 +164,8 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
             const renderTarget = this._renderer.renderTarget.getRenderTarget(options.target);
             const resource = renderTarget.colorTexture.resource;
 
-            // the back buffer swaps the target before RenderTargetSystem.renderStart runs, so the GL
-            // adaptor's prerender (which grows the shared context canvas to fit the target) never sees
-            // the real canvas. Grow it here too, or a resized secondary canvas is clipped to its old size.
+            // swapping in the back buffer hides the real canvas from the GL adaptor's prerender, which
+            // grows the shared multiView canvas, so grow it here or a resized canvas gets clipped
             if (this._renderer.context.multiView && CanvasSource.test(resource))
             {
                 this._renderer.context.ensureCanvasSize(resource);
@@ -202,9 +201,7 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
             state: this._state,
         });
 
-        // present the resolved frame to a secondary DOM canvas while the back buffer is active.
-        // a no-op for the main view / non-multiView (postrender early-returns on !multiView), and
-        // the back-buffer texture is never a CanvasSource so RenderTargetSystem.postrender stays inert.
+        // RenderTargetSystem.postrender only sees the back-buffer texture, so present the real target here
         renderer.renderTarget.presentRenderSurface(this._targetTexture);
     }
 
@@ -225,8 +222,7 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
 
             this._backBufferTextures.set(targetSourceTexture, backBufferTexture);
 
-            // evict this entry when the view's source is destroyed (removeView / renderer destroy), so a
-            // long-lived renderer cycling through views does not retain a back buffer per dead source
+            // drop the back buffer when its target source is destroyed
             const onSourceDestroy = (): void => this._releaseBackBufferTexture(targetSourceTexture);
 
             targetSourceTexture.once('destroy', onSourceDestroy);
@@ -269,20 +265,6 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
     /** destroys the back buffer */
     public destroy()
     {
-        this._backBufferTextures.forEach((backBufferTexture, source) =>
-        {
-            const onSourceDestroy = this._sourceDestroyHandlers.get(source);
-
-            if (onSourceDestroy)
-            {
-                source.off('destroy', onSourceDestroy);
-            }
-
-            backBufferTexture.destroy();
-        });
-
-        this._backBufferTextures.clear();
-        this._sourceDestroyHandlers.clear();
-        this._backBufferTexture = null;
+        this._backBufferTextures.forEach((_, source) => this._releaseBackBufferTexture(source));
     }
 }

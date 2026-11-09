@@ -151,7 +151,7 @@ loop();
 | ---------- | ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `resizeTo` | `Window \| HTMLElement` | `null`  | Element the renderer should auto-resize to match. `window` resizes to the viewport; an element uses `clientWidth`/`clientHeight`. Leave `null` to opt out of auto-resize. |
 
-The plugin listens for `resize` events on `window` and calls `renderer.resize()`. You can reassign `app.resizeTo` at runtime, and call `app.resize()`, `app.queueResize()`, or `app.cancelResize()` from user code.
+The plugin calls `renderer.resize()` on window `resize` events, or, for an element, whenever a `ResizeObserver` reports a size change. You can reassign `app.resizeTo` at runtime, and call `app.resize()`, `app.queueResize()`, or `app.cancelResize()` from user code.
 
 ```ts
 await app.init({
@@ -233,7 +233,7 @@ Applied when the WebGL renderer is selected.
 | `premultipliedAlpha`    | `boolean`                           | `true`      | Tell the compositor the drawing buffer contains premultiplied-alpha colors. Changing this affects blending math.                                                                                                         |
 | `preserveDrawingBuffer` | `boolean`                           | `false`     | Keep the drawing buffer between frames. Required if you need `canvas.toDataURL()` or `canvas.toBlob()` to capture arbitrary frames.                                                                                      |
 | `preferWebGLVersion`    | `1 \| 2`                            | `2`         | Preferred WebGL version. PixiJS v8 was designed for WebGL2 — WebGL1 is a legacy fallback.                                                                                                                                |
-| `multiView`             | `boolean`                           | `false`     | Enable rendering to multiple canvases from one renderer (WebGL only; WebGPU always supports it). Pass each canvas as `target` in `renderer.render({ container, target })` — interaction events work on every canvas.     |
+| `multiView`             | `boolean`                           | `false`     | Let one renderer draw to several canvases. Required on WebGL and can't be enabled after init; WebGPU always supports it. Add canvases with `app.addView()` (see SKILL.md, "Multiple canvases").                    |
 | `useBackBuffer`         | `boolean`                           | `false`     | Render to an intermediate texture instead of directly to the canvas. Required for advanced blend modes and filters that sample the backdrop. Enables `antialias` on the back buffer independently from the main context. |
 
 ```ts

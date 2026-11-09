@@ -51,15 +51,15 @@ import { extensions, CullerPlugin } from 'pixi.js';
 extensions.add(CullerPlugin);
 ```
 
-This overrides the `render()` method on your `Application` instance to call `Culler.shared.cull()` before rendering:
+This overrides the `render()` method on your `Application` instance to call `Culler.shared.cull()` on each view before rendering it:
 
 ```ts
-// Internally replaces:
-app.renderer.render({ container: app.stage });
-// With:
-Culler.shared.cull(app.stage, app.renderer.screen);
-app.renderer.render({ container: app.stage });
+// For each enabled view in app.views:
+Culler.shared.cull(view.stage, view.screen);
+view.render();
 ```
+
+With a single canvas, `app.views` holds only the primary view, so this culls `app.stage` against `app.screen`. Views added with {@link Application#addView} are culled against their own canvas size.
 
 ### Configuring containers for culling
 

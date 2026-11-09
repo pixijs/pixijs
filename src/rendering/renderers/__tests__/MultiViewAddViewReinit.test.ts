@@ -26,8 +26,6 @@ describe('MultiView addView re-init after direct render (WebGL)', () =>
         const target = renderer.renderTarget.getRenderTarget(canvas);
         const before = renderer.renderTarget.getGpuRenderTarget(target);
 
-        expect(renderer.renderTarget.hasGpuRenderTarget(target)).toBe(true);
-
         renderer.addView({ canvas, antialias: true });
 
         // addView must have dropped the stale gpu render target; a fresh lookup rebuilds a new one

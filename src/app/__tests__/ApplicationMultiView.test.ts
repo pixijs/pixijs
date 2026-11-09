@@ -58,7 +58,7 @@ describe('Application multiView', () =>
         app.destroy();
     });
 
-    it('addView registers a view rendered each frame, with the primary rendered last', async () =>
+    it('addView registers a view rendered each frame', async () =>
     {
         const app = await getApp({ multiView: true });
         const canvasB = attachedCanvas();
@@ -73,8 +73,7 @@ describe('Application multiView', () =>
 
         app.render();
 
-        // primary + secondary each render once, and the primary renders last so its stage is the
-        // renderer's lastObjectRendered (the main view's hit-test root)
+        // a secondary render never replaces the primary stage as the main canvas's hit-test root
         expect(spy).toHaveBeenCalledTimes(2);
         expect(app.renderer.lastObjectRendered).toBe(app.stage);
 
@@ -216,7 +215,7 @@ describe('Application multiView', () =>
         canvasB.remove();
     });
 
-    it('does not throw on render when a view was destroyed directly while still in the list', async () =>
+    it('removes a directly destroyed view from app.views', async () =>
     {
         const app = await getApp({ multiView: true });
         const canvasB = attachedCanvas();
@@ -224,7 +223,8 @@ describe('Application multiView', () =>
 
         view.destroy();
 
-        expect(view.enabled).toBe(false);
+        expect(app.views).toEqual([app.primaryView]);
+        expect(app.removeView(view)).toBe(false);
         expect(() => app.render()).not.toThrow();
 
         app.destroy(true, true);

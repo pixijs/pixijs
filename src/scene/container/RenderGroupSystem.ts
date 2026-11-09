@@ -128,10 +128,8 @@ export class RenderGroupSystem implements System
                 const bounds = renderGroup.root.getLocalBounds();
                 const renderer = this._renderer;
 
-                // resolve the active on-screen view so cacheAsTexture inherits the resolution and
-                // antialias of the canvas it is being presented to. activeView is resolved at
-                // prerender before the WebGL back buffer swaps the target, and is null for
-                // offscreen / RenderTexture targets, which keep using renderer.view.* unchanged
+                // cacheAsTexture inherits the resolution and antialias of the canvas being rendered to;
+                // texture targets have no active view and use the renderer's settings
                 const view = renderer.view.activeView;
                 const resolution = renderGroup.textureOptions.resolution
                     || (view ? view.resolution : renderer.view.resolution);

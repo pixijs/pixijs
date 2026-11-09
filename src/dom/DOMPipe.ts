@@ -13,10 +13,10 @@ import type { Container } from '../scene/container/Container';
 import type { DOMContainer } from './DOMContainer';
 
 /**
- * The per-canvas DOM overlay tracked by the {@link DOMPipe}. One view exists for the renderer's
- * main canvas and, under multiView, one for every additional canvas registered with the renderer.
- * Each overlay is kept aligned with its canvas by a {@link CanvasObserver}, so a DOM element always
- * sits over the canvas its scene was rendered to.
+ * The per-canvas DOM overlay tracked by the {@link DOMPipe}
+ *
+ * There is one for the renderer's main canvas and, under multiView, one for each additional
+ * registered canvas, so a DOM element sits over the canvas its scene was rendered to.
  * @internal
  */
 interface DOMViewData extends TrackedViewData
@@ -53,10 +53,10 @@ export class DOMPipe implements RenderPipe<DOMContainer>
 
     /** Array to keep track of attached DOM elements */
     private readonly _attachedDomElements: DOMContainer[] = [];
-    /** The main DOM element that acts as a container for the main canvas's DOM elements */
-    private readonly _mainOverlay: HTMLDivElement;
+    /** The overlay for the main canvas's DOM elements, exposed as `app.domContainerRoot` */
+    public readonly _domElement: HTMLDivElement;
 
-    /** Per-canvas overlay bookkeeping; resolves the view a frame targets and its scene root. */
+    /** Per-canvas overlays, keyed by canvas. */
     private readonly _tracker: ViewTracker<DOMViewData>;
 
     /**
@@ -67,8 +67,8 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     {
         this._renderer = renderer;
 
-        // the main overlay exists before init: the main view's viewAdded reuses it as its overlay
-        this._mainOverlay = this._createOverlay();
+        // the main view reuses this as its overlay
+        this._domElement = this._createOverlay();
 
         this._tracker = new ViewTracker<DOMViewData>({
             renderer,
@@ -81,26 +81,16 @@ export class DOMPipe implements RenderPipe<DOMContainer>
             },
         });
 
-        // prerender resolves the (un-swapped) target view; postrender lays the dom elements out
-        // after everything has been rendered
+        // prerender records the target before the back buffer can swap it; postrender lays out
+        // the elements after everything has rendered
         this._renderer.runners.prerender.add(this);
         this._renderer.runners.postrender.add(this);
-
-        // the view registry drives overlay creation/teardown; the main view is registered during
-        // the renderer's init, so this overlay exists before viewAdded fires for it
         this._renderer.runners.viewAdded.add(this);
         this._renderer.runners.viewRemoved.add(this);
     }
 
-    /** The html div element that holds all DOM Container elements for the main canvas. */
-    public get _domElement(): HTMLDivElement
-    {
-        return this._tracker.mainView?.overlay ?? this._mainOverlay;
-    }
-
     /**
-     * Registers a per-canvas overlay for a newly added view. The main view reuses the public
-     * {@link DOMPipe#_domElement} as its overlay; secondary views get a fresh one.
+     * Creates the overlay for a newly added view
      * @param view - The view that was added to the renderer.
      */
     public viewAdded(view: CanvasView): void
@@ -109,8 +99,7 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     }
 
     /**
-     * Tears down the overlay for a removed view. The view registry owns removal, so per-source
-     * destroy listeners are not needed here.
+     * Removes the overlay of a removed view
      * @param view - The view that was removed from the renderer.
      */
     public viewRemoved(view: CanvasView): void
@@ -151,13 +140,13 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     }
 
     /**
-     * Resolves the overlay this render targets (before any back-buffer swap), so postrender can lay
-     * its DOM elements over the right canvas. Texture/offscreen targets resolve to no view.
+     * Records the overlay this render targets and the container rendered to it, for postrender
+     *
+     * Texture targets and canvases that opted out of DOM rendering record no overlay.
      * @param options - the options the renderer was called with
      */
     public prerender(options: RenderOptions): void
     {
-        // records the frame's active view (resolved by ViewSystem) and its rootContainer
         this._tracker.setActive(this._renderer.view.activeView, options.container);
     }
 
@@ -167,12 +156,10 @@ export class DOMPipe implements RenderPipe<DOMContainer>
         const attached = this._attachedDomElements;
         const view = this._tracker.consumeActive();
 
-        // drop elements removed from the scene graph entirely, or hidden by their own visible/renderable
-        // flags. Both signals are view-independent and always fresh (localDisplayStatus is written
-        // synchronously by the visible/renderable setters), so they are safe to act on regardless of which
-        // canvas rendered this frame. The cull bit (0b100) and ancestor visibility fold into
-        // globalDisplayStatus, which is only valid for a scene that rendered this frame, so that check stays
-        // gated per-view below.
+        // removal from the scene and the element's own visible/renderable flags are current whichever
+        // canvas rendered, so check them for every element. Culling and ancestor visibility live in
+        // globalDisplayStatus, which is only current for the scene that just rendered; that check
+        // runs per view below.
         for (let i = 0; i < attached.length; i++)
         {
             const domContainer = attached[i];
@@ -195,9 +182,8 @@ export class DOMPipe implements RenderPipe<DOMContainer>
 
             if (!this._belongsToView(domContainer, root))
             {
-                // it moved to another view's scene whose new owner has not rendered since; detach it
-                // from THIS overlay (only ever our own children) so it does not ghost over this canvas.
-                // Kept in `attached` so the new owning view re-parents it on its next render.
+                // belongs to another canvas's scene. If it's still in this overlay (it moved scenes),
+                // detach it so it doesn't linger here; it stays in `attached` for its own view to re-parent.
                 if (domContainer.element?.parentNode === view.overlay)
                 {
                     domContainer.element.remove();
@@ -235,7 +221,7 @@ export class DOMPipe implements RenderPipe<DOMContainer>
             element.style.opacity = domContainer.groupAlpha.toString();
         }
 
-        // an emptied overlay detaches itself; scoped per view so it never strips another canvas's overlay
+        // take an empty overlay off the page
         if (view.overlay.childElementCount === 0)
         {
             view.overlay.remove();
@@ -267,12 +253,13 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     }
 
     /**
-     * Builds the per-canvas overlay + observer for a view; the main view reuses the main overlay.
-     * @param view
+     * Builds the overlay and observer for a view; the main view reuses `_domElement`
+     * @param view - the view to build an overlay for
+     * @returns the tracked data for the view
      */
     private _createViewData(view: CanvasView): DOMViewData
     {
-        const overlay = view.isMain ? this._mainOverlay : this._createOverlay();
+        const overlay = view.isMain ? this._domElement : this._createOverlay();
         const source = view.isMain ? null : view.source;
 
         return {

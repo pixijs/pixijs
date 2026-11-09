@@ -34,7 +34,8 @@ declare global
              * - Automatically resizes the renderer to match the size of the `resizeTo` element
              * - If `resizeTo` is `null`, auto-resizing is disabled
              * - If `resizeTo` is a `Window`, it resizes to the full window size
-             * - If `resizeTo` is an `HTMLElement`, it resizes to the element's bounding client rectangle
+             * - If `resizeTo` is an `HTMLElement`, it resizes to the element's `clientWidth` and `clientHeight`,
+             *   and follows the element's own size changes with a `ResizeObserver`
              * @example
              * ```ts
              * const app = new Application();

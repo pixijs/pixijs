@@ -4,8 +4,8 @@ import { Application, type Container, DOMContainer, type FederatedPointerEvent, 
 (async () => {
   const app = new Application();
 
-  // multiView lets a single renderer - and the single app ticker - drive many canvases.
-  // It is required for the WebGL renderer; the WebGPU renderer ignores it.
+  // multiView lets one renderer and one ticker drive several canvases.
+  // WebGL needs it at init; WebGPU ignores it.
   await app.init({ background: '#1099bb', width: 250, height: 250, multiView: true, antialias: true });
 
   const row = document.createElement('div');
@@ -36,7 +36,7 @@ import { Application, type Container, DOMContainer, type FederatedPointerEvent, 
     shape.position.set(125, 130);
     shape.eventMode = 'static';
     shape.cursor = 'pointer';
-    // accessible to screen readers and keyboard (press Tab) - each canvas gets its own overlay
+    // accessible to screen readers and keyboard (press Tab); each canvas gets its own overlay
     shape.accessible = true;
     shape.accessibleTitle = `${label} shape`;
     stage.addChild(shape);
@@ -68,16 +68,14 @@ import { Application, type Container, DOMContainer, type FederatedPointerEvent, 
     });
   }
 
-  // The primary view renders app.stage to app.canvas - exactly like a classic single-canvas app.
+  // The primary view renders app.stage to app.canvas, as in a single-canvas app.
   app.canvas.style.borderRadius = '8px';
   row.appendChild(app.canvas);
   buildScene(app.stage, 'View A', 0xffcc00);
 
-  // Each addView pairs a new canvas with its own stage. app.render(), driven by the ticker,
-  // renders every view each frame - no manual render loop needed.
-  // width/height size this view's canvas once on creation; resolution + autoDensity render it at
-  // the device pixel ratio while keeping its on-screen size, so the text and DOM <input> overlay
-  // stay crisp on high-density displays.
+  // Each addView pairs a canvas with its own stage, and app.render() draws every view each frame.
+  // width/height size the canvas once; resolution + autoDensity render it at the device pixel ratio
+  // while keeping its on-screen size, so text stays crisp on high-density displays.
   const secondCanvas = makeCanvas();
 
   row.appendChild(secondCanvas);
@@ -88,7 +86,7 @@ import { Application, type Container, DOMContainer, type FederatedPointerEvent, 
     height: 250,
     resolution: window.devicePixelRatio,
     autoDensity: true,
-    // per-view antialias: secondary canvases now match the renderer's antialias (WebGPU MSAA)
+    // per-view antialias only applies on WebGPU; WebGL views use the renderer's setting
     antialias: true,
   });
 
@@ -111,8 +109,8 @@ import { Application, type Container, DOMContainer, type FederatedPointerEvent, 
   dom.position.set(125, 205);
   viewB.stage.addChild(dom);
 
-  // A minimap-style view: per-view eventFeatures disable global move tracking (no globalpointermove
-  // hit-testing every frame) while keeping clicks, taps and the local pointermove drag working.
+  // Per-view eventFeatures: turning off globalMove skips globalpointermove hit-testing on this canvas,
+  // while clicks, taps and the pointermove drag still work.
   const thirdCanvas = makeCanvas();
 
   row.appendChild(thirdCanvas);
@@ -127,8 +125,7 @@ import { Application, type Container, DOMContainer, type FederatedPointerEvent, 
 
   buildScene(viewC.stage, 'View C', 0xff66aa);
 
-  // Removing a view stops it rendering and frees its GPU render target, while leaving its canvas in
-  // the DOM. app.removeView -> RenderView.destroy -> renderer.removeView -> releaseRenderTarget.
+  // Removing a view stops it rendering and frees its GPU resources. A canvas you passed in stays in the DOM.
   const removeButton = document.createElement('button');
 
   removeButton.textContent = 'Remove View C';

@@ -39,8 +39,7 @@ export class GpuEncoderSystem implements System
         priority: 1
     } as const;
 
-    // starts null so a clear before the first render (or between frames, where postrender nulls it) is
-    // recognised as standalone; a live encoder is only present during a render pass
+    /** The current render's command encoder; null outside a render, so work issued then makes its own */
     public commandEncoder: GPUCommandEncoder = null;
     /**
      * The active command target that draws and state are recorded into. This is the live render

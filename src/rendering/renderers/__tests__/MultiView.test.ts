@@ -95,6 +95,29 @@ describe('MultiView rendering', () =>
         renderer.destroy();
     });
 
+    it('should clear a canvas target that grew past the shared context canvas', async () =>
+    {
+        const renderer = await getWebGLRenderer({
+            width: 16,
+            height: 16,
+            multiView: true,
+            background: 0xff0000,
+        });
+
+        const canvas = createCanvas(16, 16);
+
+        renderer.render({ container: new Container(), target: canvas });
+
+        // a panel widened past every earlier size, e.g. by a view's resizeTo
+        renderer.renderTarget.getRenderTarget(canvas).colorTexture.resize(64, 48);
+        renderer.render({ container: new Container(), target: canvas });
+
+        expect(readPixel(canvas, 32, 24)).toEqual([255, 0, 0, 255]);
+        expect(readPixel(canvas, 63, 47)).toEqual([255, 0, 0, 255]);
+
+        renderer.destroy();
+    });
+
     it('should present renderer.clear({ target }) to the canvas', async () =>
     {
         const renderer = await getWebGLRenderer({ multiView: true });

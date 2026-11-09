@@ -1,34 +1,20 @@
 /**
- * A render-agnostic, throttled auto-resize controller. It listens for `resize` events on a
- * {@link Window} or {@link HTMLElement} target, coalesces them to a single resize per animation
- * frame, and forwards the measured CSS-pixel size to a `doResize` callback.
+ * Watches a window or element for size changes and reports its CSS-pixel size, at most once per animation frame
  *
- * Shared by {@link ResizePlugin} (which resizes the renderer) and {@link RenderView} (which resizes
- * a single secondary view), so the throttling and listener bookkeeping live in one place.
+ * A window is watched with a `resize` listener and an element with a `ResizeObserver`. Shared by
+ * {@link ResizePlugin}, which resizes the renderer, and {@link RenderView}, which resizes one view's canvas.
  * @category app
  * @internal
  */
 export class ResizeController
 {
-    /** Callback invoked with the measured CSS-pixel size whenever a resize lands. */
     private readonly _doResize: (width: number, height: number) => void;
-
-    /** Bound {@link ResizeController.queueResize} used as the `resize` event listener. */
     private readonly _boundQueueResize: () => void;
-
-    /** Handle of the pending `requestAnimationFrame`, or `null` when no resize is queued. */
     private _resizeId: number | null = null;
-
-    /** The current auto-resize target, or `null` when auto-resize is disabled. */
     private _resizeTo: Window | HTMLElement | null = null;
-
-    /** The `ResizeObserver` watching an {@link HTMLElement} target, or `null` for window targets. */
     private _resizeObserver: ResizeObserver | null = null;
 
-    /**
-     * @param doResize - invoked with the target's measured CSS-pixel width and height each time a
-     * queued or immediate resize is flushed.
-     */
+    /** @param doResize - called with the target's CSS-pixel width and height on each resize */
     constructor(doResize: (width: number, height: number) => void)
     {
         this._doResize = doResize;
@@ -36,10 +22,9 @@ export class ResizeController
     }
 
     /**
-     * The element or window the controller auto-resizes to. Setting a {@link Window} target attaches a
-     * `resize` listener; setting an {@link HTMLElement} target attaches a `ResizeObserver` so the view
-     * follows the element even when the window does not resize. Either way the target is measured
-     * immediately. Setting `null` detaches the listener/observer and stops auto-resize.
+     * The window or element to follow. Setting it resizes immediately; `null` stops watching.
+     *
+     * An element is watched with a `ResizeObserver`, so layout changes that don't resize the window are caught.
      */
     public get resizeTo(): Window | HTMLElement | null
     {
@@ -58,10 +43,7 @@ export class ResizeController
         }
     }
 
-    /**
-     * Queues a resize for the next animation frame, coalescing multiple calls within the same frame
-     * into a single resize. Does nothing when there is no resize target.
-     */
+    /** Queues a resize for the next animation frame, replacing any already queued. Does nothing without a target. */
     public queueResize(): void
     {
         if (!this._resizeTo)
@@ -73,10 +55,7 @@ export class ResizeController
         this._resizeId = globalThis.requestAnimationFrame((): void => this.resizeNow());
     }
 
-    /**
-     * Cancels a resize queued by {@link ResizeController.queueResize}, if any. Safe to call when no
-     * resize is pending, including when the pending frame handle is `0`.
-     */
+    /** Cancels a resize queued by {@link ResizeController#queueResize}, if any. */
     public cancelResize(): void
     {
         if (this._resizeId !== null)
@@ -86,10 +65,7 @@ export class ResizeController
         }
     }
 
-    /**
-     * Cancels any queued resize, measures the current target, and resizes immediately. Does nothing
-     * when there is no resize target.
-     */
+    /** Cancels any queued resize and resizes to the target's current size. Does nothing without a target. */
     public resizeNow(): void
     {
         this.cancelResize();
@@ -105,8 +81,7 @@ export class ResizeController
     }
 
     /**
-     * Measures the CSS-pixel size of the resize target. The window is measured with
-     * `innerWidth`/`innerHeight`; any other element with `clientWidth`/`clientHeight`.
+     * Measures the window's `innerWidth`/`innerHeight`, or an element's `clientWidth`/`clientHeight`
      * @param target - the window or element being resized to
      * @returns the target's width and height in CSS pixels
      */
@@ -122,10 +97,7 @@ export class ResizeController
         return { width: clientWidth, height: clientHeight };
     }
 
-    /**
-     * Detaches the `resize` listener or `ResizeObserver`, cancels any queued resize, and releases the
-     * target so the controller can be garbage collected.
-     */
+    /** Stops watching the target and cancels any queued resize. */
     public destroy(): void
     {
         this._detachListener();
@@ -134,9 +106,8 @@ export class ResizeController
     }
 
     /**
-     * Attaches the change source for a target. {@link HTMLElement} targets are watched with a
-     * `ResizeObserver` (when available) so element-only resizes are caught; {@link Window} targets fall
-     * back to a window `resize` listener.
+     * Watches an element with a `ResizeObserver`; the window, or any target where `ResizeObserver`
+     * is unavailable, uses a window `resize` listener
      * @param target - the window or element to watch for size changes
      */
     private _attachListener(target: Window | HTMLElement): void
@@ -152,7 +123,6 @@ export class ResizeController
         }
     }
 
-    /** Removes the window `resize` listener and disconnects any active `ResizeObserver`. */
     private _detachListener(): void
     {
         globalThis.removeEventListener('resize', this._boundQueueResize);

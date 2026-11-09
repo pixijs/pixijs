@@ -378,10 +378,8 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
     }
 
     /**
-     * Attaches each color texture of the render target to the currently-bound framebuffer at the given
-     * mip level / array layer, and updates the gpuRenderTarget's attachment trackers. The caller must
-     * have bound `gpuRenderTarget.framebuffer` first. Shared by {@link startRenderPass} and the
-     * standalone {@link clear} path so both honour the requested subresource.
+     * Attaches each color texture to the bound framebuffer at the given mip level and layer, and records
+     * them on the gpu render target. The caller binds `gpuRenderTarget.framebuffer` first.
      * @param renderTarget - the render target whose color textures are attached
      * @param gpuRenderTarget - its gpu render target (holds the attachment trackers)
      * @param mipLevel - the mip level to attach
@@ -578,8 +576,8 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
      * @param renderTarget - the target to clear
      * @param clear - what to clear
      * @param clearColor - the colour for attachments without a `clearValue`
-     * @param standalone - true outside a render pass: the target's framebuffer is bound for the clear,
-     * then the previous binding is restored
+     * @param standalone - true when no render is in progress: the target's framebuffer is bound for the
+     * clear, then the previous one is restored
      * @param _viewport - unused on WebGL
      * @param mipLevel - the mip level a standalone clear attaches
      * @param layer - must be 0 on WebGL
@@ -604,8 +602,8 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
             clear = clear ? CLEAR.ALL : CLEAR.NONE;
         }
 
-        // which attachments clear, one bit each; none on a depth-only target. A fresh renderer's
-        // no-target clear() has no target, so it clears whatever framebuffer is bound
+        // which attachments clear, one bit each; none on a depth-only target. With no target (clear()
+        // before the first render) the bound framebuffer is cleared
         const attachments = renderTarget?.colorAttachments;
         let colorMask = 0;
 
@@ -630,25 +628,21 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
 
         if (forceDepthMask) gl.depthMask(true);
 
-        // A standalone clear (renderer.clear({ target }) outside a render) does not run startRenderPass,
-        // so the target's framebuffer is never bound and gl.clear would land on whatever FBO is current.
-        // Bind its framebuffer here (mirroring startRenderPass) and restore afterwards. A clear through a
-        // live render pass already has the right FBO bound, so standalone is false and this is skipped.
+        // outside a render no pass has bound the target's framebuffer, so bind it here and restore the
+        // previous one afterwards
         const standaloneTarget = (standalone && renderTarget)
             ? renderTargetSystem.getGpuRenderTarget(renderTarget)
             : null;
 
-        // capture the raw GL binding (not the system's renderTarget) so it can be put back verbatim;
-        // re-resolving through getGpuRenderTarget on restore would re-init a target that was released
-        // between frames (e.g. a destroyed canvas source), crashing or leaking a fresh FBO
+        // save the raw GL binding: re-resolving the system's render target on restore would rebuild one
+        // released since the last render
         const previousFramebuffer = standaloneTarget
             ? gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
             : null;
 
         if (standaloneTarget)
         {
-            // mirror startRenderPass's subresource guards so a standalone clear of an unsupported mip
-            // fails loudly instead of silently clearing whatever mip happens to be attached
+            // the same mip checks as startRenderPass
             if (mipLevel > 0 && !renderTarget.isRoot)
             {
                 if (standaloneTarget.msaa)
@@ -666,9 +660,8 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
 
             this.bindFramebuffer(standaloneTarget.framebuffer);
 
-            // honour the requested mip: attach it so gl.clear lands on the right subresource (root /
-            // canvas targets have no attachable subresource). The tracker is left pointing at this mip;
-            // the next startRenderPass sees the mismatch and re-attaches, so no restore is needed here.
+            // root targets have no mips to attach. startRenderPass re-attaches its own mip when this
+            // one differs, so the attachment needs no restore
             if (!renderTarget.isRoot && standaloneTarget._attachedMipLevel !== mipLevel)
             {
                 this._attachSubresource(renderTarget, standaloneTarget, mipLevel, 0);
@@ -724,15 +717,14 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
 
         if (standaloneTarget)
         {
-            // the clear hit the MSAA renderbuffer FBO, but sampling reads the resolve texture; the resolve
-            // blit normally only runs in finishRenderPass, so blit now or the standalone clear is invisible
+            // the clear hit the MSAA renderbuffers, but sampling reads the resolve texture, which only
+            // finishRenderPass blits to
             if (standaloneTarget.msaa && clearsColor)
             {
                 this.finishRenderPass(renderTarget);
             }
 
-            // restore the exact framebuffer that was bound before this standalone clear, so a later
-            // in-place clear (which skips the bind) lands on the right FBO instead of the one left bound
+            // a later clear of the bound target skips the bind, so it must find the previous framebuffer
             this.bindFramebuffer(previousFramebuffer);
         }
     }

@@ -18,13 +18,11 @@ import type { Container } from '../scene/container/Container';
 import type { isMobileResult } from '../utils/browser/isMobile';
 
 /**
- * The per-canvas accessibility state tracked by the {@link AccessibilitySystem}. One view exists
- * for the renderer's main canvas and, under multiView, one for every additional canvas registered
- * with the renderer. Each owns its own overlay div, {@link CanvasObserver}, accessible-object list
- * and div pools, so a render to one canvas never garbage-collects another's overlays.
+ * The per-canvas accessibility state tracked by the {@link AccessibilitySystem}
  *
- * The overlay DOM (`div`/`observer`) is built lazily: a view added while accessibility is inactive
- * keeps them `null` until activation, matching the legacy "register now, build on Tab" behaviour.
+ * There is one for the renderer's main canvas and, under multiView, one for each additional
+ * registered canvas. Each has its own overlay, child list and div pools, so rendering one canvas
+ * never removes another canvas's divs. `div` and `observer` stay `null` until accessibility activates.
  * @internal
  */
 interface AccessibilityViewData extends TrackedViewData
@@ -197,12 +195,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
     /** Button element for handling touch hooks. */
     private _hookDiv: HTMLElement | null;
 
-    /**
-     * Per-canvas view bookkeeping. Holds the main view and, under multiView, one view per additional
-     * canvas registered with the renderer. The tracker owns the canvas-keyed map, the main/active
-     * pointers and the prerender target resolution; this system only supplies the overlay
-     * create/destroy closures and the activation attach.
-     */
+    /** Per-canvas overlay state for the main canvas and each additional registered canvas. */
     private readonly _tracker: ViewTracker<AccessibilityViewData>;
 
     /**  The frequency to update the div elements. */
@@ -265,8 +258,9 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
     }
 
     /**
-     * The DOM element that sits over the renderer's main canvas. This is where the main view's
-     * div overlays go. Under multiView each additional canvas has its own overlay, managed internally.
+     * The DOM element that sits over the renderer's main canvas and holds its accessible divs
+     *
+     * Under multiView, each additional canvas gets its own overlay, which is not exposed.
      * @readonly
      */
     get div()
@@ -317,10 +311,11 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
     }
 
     /**
-     * Registers a canvas view for accessibility. The renderer emits this for its main canvas
-     * during init and for every canvas passed to {@link AbstractRenderer#addView}. Overlays are
-     * created lazily on activation, so a view registered while inactive is recorded here and gets
-     * its overlay when accessibility next activates.
+     * Registers a canvas view for accessibility
+     *
+     * The renderer emits this for its main canvas during init and for every canvas passed to
+     * {@link AbstractRenderer#addView}. A view added while accessibility is inactive gets its
+     * overlay on the next activation.
      * @param view - the canvas view that was added
      * @ignore
      */
@@ -332,8 +327,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
 
         if (!data) return;
 
-        // a main view registered after activation still needs its overlay attached and the render
-        // hooks started, the work _activate normally does for it
+        // a main view added after activation misses the attach and hook setup _activate does
         if (view.isMain && this._isActive)
         {
             data.observer?.ensureAttached();
@@ -342,8 +336,10 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
     }
 
     /**
-     * Removes a canvas view from accessibility, tearing down its overlay. The renderer emits this
-     * when a view's canvas source is destroyed or {@link AbstractRenderer#removeView} is called.
+     * Removes a canvas view from accessibility and tears down its overlay
+     *
+     * The renderer emits this when a view's canvas source is destroyed or
+     * {@link AbstractRenderer#removeView} is called.
      * @param view - the canvas view that was removed
      * @ignore
      */
@@ -366,9 +362,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
 
         this._isActive = true;
 
-        // build the overlays for every tracked view now that accessibility is on. The views are
-        // already registered with the tracker via the viewAdded runner; activation just materialises
-        // their overlay DOM
+        // views are already registered through viewAdded; only their overlay DOM is built here
         for (const data of this._tracker.values())
         {
             this._buildOverlay(data);
@@ -425,10 +419,10 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
     }
 
     /**
-     * Materialises a tracked view's overlay DOM on activation: an absolutely positioned container div
-     * kept aligned with the canvas by a {@link CanvasObserver}. No-op if the overlay already exists.
-     * Secondary views attach immediately; the main view follows the renderer and attaches in
-     * {@link AccessibilitySystem#_activate}.
+     * Builds a view's overlay div and the {@link CanvasObserver} that keeps it aligned with the canvas
+     *
+     * No-op if the overlay already exists. Secondary views attach right away; `_activate` attaches
+     * the main view once its canvas is in the DOM.
      * @param data - the tracked view to build an overlay for
      */
     private _buildOverlay(data: AccessibilityViewData): void
@@ -450,23 +444,18 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             source: data.source ?? undefined,
         });
 
-        // the main view follows the renderer and is attached to the DOM in _activate; a secondary
-        // view attaches its overlay immediately
         if (data.canvasView.isMain) return;
 
         data.observer.ensureAttached();
     }
 
     /**
-     * The tracker's {@link ViewTracker#create} closure: builds the per-canvas data object for a newly
-     * added view. The overlay DOM is built lazily (only while accessibility is active) by
-     * {@link AccessibilitySystem#_buildOverlay}.
+     * Builds the tracked data for a newly added view, and its overlay if accessibility is active
      * @param canvasView - the canvas view the overlay belongs to
      * @returns the tracked view data for the canvas
      */
     private _createView(canvasView: CanvasView): AccessibilityViewData
     {
-        // the main view follows the renderer (null source); secondary views track their own source
         const source = canvasView.isMain ? null : canvasView.source;
 
         const data: AccessibilityViewData = {
@@ -510,9 +499,8 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         this._renderer.runners.postrender.remove(this);
         this._tracker.clearActive();
 
-        // Tear down every overlay while keeping the views registered with the tracker so they rebuild
-        // on the next activation. Secondary views drop their observer + div entirely; the main view
-        // keeps its div + observer for reuse, matching legacy behaviour.
+        // views stay registered so they rebuild on the next activation; the main view keeps its
+        // div and observer for reuse, secondary views drop theirs
         for (const view of this._tracker.values())
         {
             this._teardownView(view, view !== this._tracker.mainView);
@@ -543,9 +531,8 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
 
         view.div?.parentNode?.removeChild(view.div);
         view.rootContainer = null;
-        // do NOT null view.source here: it is the secondary view's readonly CanvasSource (from the
-        // CanvasView) and must survive a deactivate->reactivate cycle, or _buildOverlay rebuilds the
-        // observer against the main canvas. The full-destroy path drops the whole data object anyway.
+        // keep view.source: _buildOverlay needs it on reactivation, or a secondary view's
+        // observer would track the main canvas
 
         if (full)
         {
@@ -614,9 +601,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             globalThis.addEventListener('keydown', this._boundOnKeyDown, false);
         }
 
-        // register any views that already exist on the renderer. The renderer emits viewAdded for the
-        // main view during ViewSystem.init, but the runner order is not guaranteed and a system can be
-        // constructed after init (as in tests), so pick up the registry here too.
+        // pick up views registered before this system subscribed to viewAdded
         for (const view of this._renderer.view.views)
         {
             this.viewAdded(view);
@@ -628,7 +613,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         }
 
         // a system is auto-added to every runner whose method it implements; stay off the render
-        // hooks until activation re-adds us once the overlay is ready (_initAccessibilitySetup)
+        // hooks until _initAccessibilitySetup adds them on activation
         this._renderer.runners.prerender.remove(this);
         this._renderer.runners.postrender.remove(this);
     }
@@ -643,9 +628,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
      */
     public postrender(): void
     {
-        // the active view is resolved in prerender, before any back-buffer swap. A null active view
-        // (offscreen RenderTexture render, or a secondary canvas registered with accessibility:false)
-        // must not relayout/re-attach the main overlay against a stale root.
+        // null when this render targeted a texture or a canvas that opted out of accessibility
         const view = this._tracker.consumeActive();
 
         if (!view) return;
@@ -667,14 +650,15 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
     }
 
     /**
-     * Resolves which overlay this render targets, before a system such as the back buffer can swap
-     * `options.target` in renderStart. Consumed by {@link AccessibilitySystem#postrender}.
+     * Records the view this render targets and the container rendered to it, for
+     * {@link AccessibilitySystem#postrender}
+     *
+     * Runs in prerender because the back buffer can swap `options.target` during renderStart.
      * @param options - the options the renderer was called with
      * @ignore
      */
     public prerender(options: RenderOptions): void
     {
-        // records the frame's active view (resolved by ViewSystem) and its rootContainer
         this._tracker.setActive(this._renderer.view.activeView, options.container);
     }
 
@@ -694,8 +678,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         {
             this._updateAccessibleObjects(root, view);
 
-            // Mark all updated containers as active. The loop index is the child's position in
-            // view.children, so use it directly instead of indexOf (which made this O(K^2)).
+            // Mark all updated containers as active, keyed by their index in view.children
             for (let i = 0; i < view.children.length; i++)
             {
                 if (view.children[i]._renderId === view.renderId)
@@ -796,11 +779,8 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             hitArea.y = 0;
         }
 
-        // the main view clamps to the renderer dimensions; a secondary view clamps to its own
-        // canvas source's logical size
-        const { width: viewWidth, height: viewHeight } = view === this._tracker.mainView || !view.source
-            ? this._renderer
-            : view.source;
+        // a secondary view clamps to its own canvas's logical size
+        const { width: viewWidth, height: viewHeight } = view.source ?? this._renderer;
 
         if (hitArea.x + hitArea.width > viewWidth)
         {
@@ -949,7 +929,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         div.container = container;
 
         view.children.push(container);
-        // _addChild only runs while active, so the overlay div is guaranteed built here
+        // only called while active, so the overlay exists
         view.div!.appendChild(container._accessibleDiv);
     }
 
@@ -964,12 +944,9 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         const div = e.target as AccessibleHTMLElement;
         const { container: target } = div;
         const events = this._renderer.events;
-        // resolve the owning canvas's view once; a null owner (direct test usage / unparented div)
-        // falls back to the main view, which always participates in events
         const view = this._viewForDiv(div);
 
-        // a recognised owning view whose canvas opted out of events must not dispatch into its scene
-        // nor pollute the main boundary; drop the interaction here
+        // a canvas that opted out of events has no boundary of its own; don't fall back to the main one
         if (view && !view.canvasView.events)
         {
             // #if _DEBUG
@@ -979,8 +956,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             return;
         }
 
-        // route to the boundary of the canvas whose overlay this div sits in (the main view when
-        // the div has no recognised owner, e.g. direct test usage)
+        // a div outside any overlay (null view) routes to the main canvas
         const element = view?.element;
         const boundary = events.boundaryForElement(element);
         const event: FederatedEvent = Object.assign(new FederatedEvent(boundary), { target });
@@ -1083,9 +1059,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         this._deactivate();
         this._destroyTouchHook();
 
-        // _deactivate keeps the main view's div + observer for reuse; tear everything down now. The
-        // tracker runs the destroy closure (_teardownView(data, true)) for every tracked view, clears
-        // the map and nulls its main/active pointers.
+        // _deactivate keeps the main view's div and observer, so destroy every view fully here
         this._tracker.destroyAll();
 
         this._renderer = null;

@@ -6,7 +6,7 @@ category: app
 
 # Resize Plugin
 
-The {@link ResizePlugin} auto-resizes PixiJS applications. It listens to window or element resize events and adjusts the renderer to match.
+The {@link ResizePlugin} auto-resizes PixiJS applications. It watches the window or an element for size changes and adjusts the renderer to match.
 
 Useful for:
 
@@ -80,13 +80,15 @@ app.queueResize();   // schedule a resize for the next frame
 app.cancelResize();  // cancel a pending resize
 ```
 
-This is handled automatically when the window or element emits a `resize` event. You only need to call these methods when triggering resizes from your own code.
+The plugin queues a resize itself whenever the target changes size. You only need these methods when triggering resizes from your own code.
 
 ---
 
 ## How it works
 
-When the `resizeTo` target is `window`, the plugin reads `innerWidth` and `innerHeight`. For an `HTMLElement`, it reads `clientWidth` and `clientHeight`. The renderer is resized to those dimensions, then a render pass runs to reflect the new size.
+When the `resizeTo` target is `window`, the plugin listens for the window's `resize` event and reads `innerWidth` and `innerHeight`. For an `HTMLElement`, it watches the element with a `ResizeObserver`, so it also catches layout changes that don't resize the window, and reads `clientWidth` and `clientHeight`. The plugin resizes the renderer to those dimensions, then renders a frame at the new size.
+
+Views added with {@link Application#addView} take their own `resizeTo` option, which works the same way but resizes and redraws only that view's canvas.
 
 ---
 

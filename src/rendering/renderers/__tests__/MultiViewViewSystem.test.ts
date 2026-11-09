@@ -55,18 +55,6 @@ describe('MultiView ViewSystem.addView', () =>
 
         renderer.destroy();
     });
-
-    it('should default roundPixels from the renderer', async () =>
-    {
-        const renderer = await getWebGLRenderer({ multiView: true, roundPixels: true });
-        const canvas = createCanvas();
-
-        const view = renderer.addView({ canvas });
-
-        expect(view.roundPixels).toBe(true);
-
-        renderer.destroy();
-    });
 });
 
 describe('MultiView ViewSystem.removeView', () =>

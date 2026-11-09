@@ -9,9 +9,8 @@ import type { TextureSource } from '../rendering/renderers/shared/texture/source
  * It uses ResizeObserver for efficient updates and requestAnimationFrame for fallback.
  * This ensures that the DOM element is always correctly positioned and scaled relative to the canvas.
  *
- * By default it tracks the renderer's main canvas. Passing a `source` binds it to that
- * canvas source instead, so a single renderer can keep overlays in sync with each of the
- * canvases it renders to under multiView.
+ * By default it tracks the renderer's main canvas. Pass a `source` to track another canvas the
+ * renderer draws to under multiView.
  * @internal
  */
 export class CanvasObserver
@@ -64,8 +63,7 @@ export class CanvasObserver
     /** Attaches the DOM element to the canvas parent if it is not already attached. */
     public ensureAttached()
     {
-        // _canvas is undefined for an OffscreenCanvas-backed view (the constructor returns early),
-        // so guard before dereferencing it, mirroring updateTranslation()
+        // unset for an OffscreenCanvas (see the constructor)
         if (!this._canvas) return;
 
         if (!this._domElement.parentNode && this._canvas.parentNode)

@@ -1,6 +1,6 @@
 ---
 name: pixijs-core-concepts
-description: "Use this skill when understanding how PixiJS v8 renders frames: the systems-and-pipes renderer, the render loop, and how the library adapts to different environments. Covers WebGLRenderer/WebGPURenderer/CanvasRenderer selection, renderer.render() pipeline, environment detection, rendering into RenderTextures and RenderTargets (flipY, mipLevel, layer, bind/push/pop, copyDepthTexture), WebGL context loss and WebGPU device loss recovery, and pointers to per-topic deep dives. Triggers on: renderer, WebGL, WebGPU, Canvas, render loop, render pipeline, systems, environments, autoDetectRenderer, RenderTexture, RenderTarget, render to texture, flipY, mipLevel, layer, 3D texture, depth slice, renderTarget.bind, copyToTexture, copyDepthTexture, depth-only, WebGLLoader, WebGPULoader, CanvasLoader, RendererLoader, lazy-load renderer systems, code splitting, context lost, webglcontextlost, device lost, GPUDevice.lost."
+description: "Use this skill when understanding how PixiJS v8 renders frames: the systems-and-pipes renderer, the render loop, and how the library adapts to different environments. Covers WebGLRenderer/WebGPURenderer/CanvasRenderer selection, renderer.render() pipeline, environment detection, rendering into RenderTextures and RenderTargets (flipY, mipLevel, layer, bind/push/pop, copyDepthTexture), one renderer drawing to multiple canvases (multiView, addView), WebGL context loss and WebGPU device loss recovery, and pointers to per-topic deep dives. Triggers on: renderer, WebGL, WebGPU, Canvas, multiView, multiple canvases, render loop, render pipeline, systems, environments, autoDetectRenderer, RenderTexture, RenderTarget, render to texture, flipY, mipLevel, layer, 3D texture, depth slice, renderTarget.bind, copyToTexture, copyDepthTexture, depth-only, WebGLLoader, WebGPULoader, CanvasLoader, RendererLoader, lazy-load renderer systems, code splitting, context lost, webglcontextlost, device lost, GPUDevice.lost."
 license: MIT
 ---
 
@@ -26,10 +26,10 @@ app.renderer.render({ container: app.stage });
 
 ## Topics
 
-| Topic               | Reference                                              | When                                                      |
-| ------------------- | ------------------------------------------------------ | --------------------------------------------------------- |
-| Choosing a backend  | [references/renderers.md](references/renderers.md)     | Preference forms, per-renderer options, systems and pipes |
-| Per-frame execution | [references/render-loop.md](references/render-loop.md) | Priority order, time units, manual rendering              |
+| Topic               | Reference                                              | When                                                                         |
+| ------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Choosing a backend  | [references/renderers.md](references/renderers.md)     | Preference forms, per-renderer options, systems and pipes, multiple canvases |
+| Per-frame execution | [references/render-loop.md](references/render-loop.md) | Priority order, time units, manual rendering                                 |
 
 For deep dives into any single topic, open the corresponding reference file. Non-browser targets (`DOMAdapter`, `WebWorkerAdapter`, custom adapters, strict CSP) are covered in the `pixijs-environments` skill.
 
@@ -42,6 +42,7 @@ For deep dives into any single topic, open the corresponding reference file. Non
 - **Integrating with a physics library?** Add your update at `UPDATE_PRIORITY.HIGH` so physics runs before the render at `LOW`. See `references/render-loop.md`.
 - **Writing a custom renderable?** Implement a `RenderPipe`. See `pixijs-custom-rendering` skill.
 - **Rendering into a texture or a custom render target?** Pass `target` to `renderer.render()`, or build a `RenderTarget` with explicit color and depth attachments. See `references/renderers.md`.
+- **Drawing to more than one canvas?** Register each with `renderer.addView({ canvas })` and pass it as `target`; WebGL needs `multiView: true` at init. With an `Application`, use `app.addView` (see `pixijs-application`). See `references/renderers.md`.
 - **Running under strict CSP?** Import `'pixi.js/unsafe-eval'`. See the `pixijs-environments` skill.
 
 ## Quick concepts

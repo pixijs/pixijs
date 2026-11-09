@@ -1,6 +1,6 @@
 ---
 name: pixijs-accessibility
-description: "Use this skill when adding screen reader and keyboard navigation to PixiJS v8 apps. Covers AccessibilitySystem options (enabledByDefault, debug, activateOnTab, deactivateOnMouseMove), per-container accessibility properties, shadow DOM overlay, mobile touch-hook activation. Triggers on: accessibility, a11y, screen reader, ARIA, keyboard navigation, tab order, AccessibilitySystem, accessibleTitle, accessibleHint, tabIndex, accessibleChildren."
+description: "Use this skill when adding screen reader and keyboard navigation to PixiJS v8 apps. Covers AccessibilitySystem options (enabledByDefault, debug, activateOnTab, deactivateOnMouseMove), per-container accessibility properties, shadow DOM overlay, per-canvas overlays under multiView, mobile touch-hook activation. Triggers on: accessibility, a11y, screen reader, ARIA, keyboard navigation, tab order, AccessibilitySystem, accessibleTitle, accessibleHint, tabIndex, accessibleChildren, multiView accessibility."
 license: MIT
 ---
 
@@ -140,6 +140,18 @@ button.on("pointertap", () => {
 ```
 
 When accessibility is active and a user activates a shadow div (via Enter/Space key or screen reader action), the system dispatches `click`, `pointertap`, and `tap` FederatedEvents to the corresponding container. Focus on the shadow div dispatches `mouseover`, and focus-out dispatches `mouseout`. Both `eventMode` and `accessible` should be set for full keyboard + pointer support.
+
+### Multiple canvases (multiView)
+
+```ts
+const app = new Application();
+await app.init({ multiView: true });
+
+const hud = app.addView({ canvas: hudCanvas }); // gets its own overlay
+const minimap = app.addView({ canvas: minimapCanvas, accessibility: false });
+```
+
+Each canvas registered with `app.addView` or `renderer.addView` gets its own overlay, appended to that canvas's parent element and filled from the scene rendered to it. `accessibility: false` keeps a canvas out; the primary canvas always participates, and `app.renderer.accessibility.div` is only its overlay. On a view added with `events: false`, the shadow divs still exist but clicks and focus dispatch nothing.
 
 ## Common Mistakes
 

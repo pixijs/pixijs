@@ -1412,11 +1412,13 @@ export class EventBoundary
     }
 
     /**
-     * Resets the tracking state for a pointer whose gesture was cancelled (e.g. an OS-level
-     * `pointercancel`/`touchcancel`). Clears the pointer's press targets and over targets so a
-     * cancelled gesture leaves no phantom press behind. Does nothing - and does not lazily allocate
-     * an entry - if the boundary has never tracked the pointer.
+     * Clears the press and over targets tracked for a pointer
+     *
+     * The {@link EventSystem} calls this when the browser cancels a gesture (`pointercancel` or
+     * `touchcancel`), so no press is left waiting for a `pointerup` that won't come. Does nothing for
+     * a pointer this boundary has never tracked.
      * @param pointerId - The pointer whose tracking data to reset.
+     * @internal
      */
     public resetTrackingData(pointerId: number): void
     {

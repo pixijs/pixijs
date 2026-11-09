@@ -46,9 +46,8 @@ import type { FederatedPointerEvent, FederatedWheelEvent, Rectangle, Renderer } 
       return canvas;
     });
 
-    // One renderer for all canvases. The first canvas doubles as the renderer's
-    // main view; the others are passed as render targets each frame.
-    // multiView is required for WebGL and harmlessly ignored by WebGPU.
+    // One renderer for all canvases. The first canvas is the renderer's main view; the others
+    // are passed as render targets each frame. WebGL needs multiView; WebGPU ignores it.
     renderer = await autoDetectRenderer({
       preference,
       canvas: canvases[0],
@@ -58,10 +57,8 @@ import type { FederatedPointerEvent, FederatedWheelEvent, Rectangle, Renderer } 
       antialias: true,
     });
 
-    // Drawing to a canvas and interacting with it are separate concerns. The main canvas is already
-    // registered as the renderer's first view; the extra canvases must be registered with addView so
-    // the event system builds per-canvas state for them. Without this, only the main canvas fires
-    // pointer and wheel events.
+    // Rendering to a canvas doesn't make it interactive. Register each extra canvas with addView so
+    // it gets pointer and wheel events; the main canvas is already renderer.views[0].
     const views = canvases.map((canvas, i) =>
       (i === 0 ? renderer.views[0] : renderer.addView({ canvas })),
     );
