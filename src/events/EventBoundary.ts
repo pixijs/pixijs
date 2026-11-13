@@ -1412,28 +1412,6 @@ export class EventBoundary
     }
 
     /**
-     * Clears the press and over targets tracked for a pointer
-     *
-     * The {@link EventSystem} calls this when the browser cancels a gesture (`pointercancel` or
-     * `touchcancel`), so no press is left waiting for a `pointerup` that won't come. Does nothing for
-     * a pointer this boundary has never tracked.
-     * @param pointerId - The pointer whose tracking data to reset.
-     * @internal
-     */
-    public resetTrackingData(pointerId: number): void
-    {
-        const trackingData = this.mappingState.trackingData[pointerId];
-
-        if (!trackingData)
-        {
-            return;
-        }
-
-        trackingData.pressTargetsByButton = {};
-        trackingData.overTargets = null;
-    }
-
-    /**
      * @param id - The pointer ID.
      * @returns The tracking data stored for the given pointer. If no data exists, a blank
      *  state will be created.

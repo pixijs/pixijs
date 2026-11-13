@@ -75,10 +75,12 @@ export interface RenderViewOptions<R extends Renderer = Renderer>
      */
     transparent?: boolean;
     /**
-     * Whether the view's canvas is cleared before each render. Defaults to the renderer's `clearBeforeRender`.
+     * Whether the view's canvas is cleared before each render. The app's `clearBeforeRender` applies only
+     * to the primary view, so an added view clears to its `clearColor` unless you set this.
      *
      * Setting `false` skips the clear, but don't rely on it to keep the previous frame: WebGL multiView
      * copies each frame from a shared context canvas, and on WebGPU it depends on antialias and the GPU.
+     * @default true
      */
     clear?: boolean;
 }
@@ -125,7 +127,7 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
     private _canvasView: CanvasView | null = null;
     /** Whether this view created its canvas, and so removes it from the DOM on destroy. */
     private readonly _ownsCanvas: boolean;
-    /** Clear flag passed to `renderer.render`; `undefined` uses the renderer's `clearBeforeRender`. */
+    /** Clear flag passed to `renderer.render`; `undefined` takes the renderer's default for the canvas */
     private readonly _clear: boolean | undefined;
     private readonly _resizeController: ResizeController;
     /**
@@ -171,7 +173,7 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
         // #endif
 
         // resizing clears the canvas, so redraw straight away rather than show a blank frame
-        this._resizeController = new ResizeController((width, height) =>
+        this._resizeController = new ResizeController(this.canvas, (width, height) =>
         {
             this.resize(width, height);
             if (this.enabled) this.render();
@@ -218,6 +220,9 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
     /**
      * The window or element this view's canvas follows in size. Setting it resizes the canvas immediately,
      * then on every window resize, or whenever the element's size changes. Set `null` to stop.
+     *
+     * An element works as it does for {@link Application#resizeTo}. The canvas takes the element's content box
+     * and gets `display: block`, and the element's size must come from the layout, not from the canvas.
      *
      * The view renders again after each resize, if it's enabled. For the primary view, use
      * {@link Application#resizeTo}.
@@ -280,8 +285,9 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
     /**
      * Destroys this view and removes it from {@link Application#views}
      *
-     * A canvas you passed in stays in the DOM; a canvas the view created is removed. The stage is kept
-     * unless `stageDestroyOptions` is passed.
+     * The renderer stops holding the canvas, so you can drop it or pass it to {@link Application#addView}
+     * again. A canvas you passed in stays in the DOM; a canvas the view created is removed. The stage is
+     * kept unless `stageDestroyOptions` is passed.
      * @param stageDestroyOptions - if provided, the view's stage is destroyed with these options
      */
     public destroy(stageDestroyOptions?: DestroyOptions): void
@@ -290,10 +296,6 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
         this.removeAllListeners();
 
         this._resizeController.destroy();
-
-        // renderer.removeView keeps the canvas source because it is normally the user's; an owned
-        // canvas's source is destroyed below, so read it before _canvasView is cleared
-        const ownedSource = this._ownsCanvas ? this._canvasView?.source : null;
 
         if (this._canvasView)
         {
@@ -311,9 +313,6 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
             const canvas = this.canvas as ICanvas as HTMLCanvasElement;
 
             canvas?.parentNode?.removeChild(canvas);
-
-            // getCanvasTexture caches by canvas in a module-level Map; destroying the source evicts it
-            ownedSource?.destroy();
         }
 
         this.stage = null;

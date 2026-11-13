@@ -4,7 +4,7 @@ import { ResizeController } from './ResizeController';
 import type { ExtensionMetadata } from '../extensions/Extensions';
 import type { Renderer } from '../rendering/renderers/types';
 
-type ResizeableRenderer = Pick<Renderer, 'resize'>;
+type ResizeableRenderer = Pick<Renderer, 'resize' | 'canvas'>;
 
 /**
  * Application options for the {@link ResizePlugin}.
@@ -26,7 +26,11 @@ export interface ResizePluginOptions
      * Element to automatically resize the renderer to
      *
      * The window is followed on `resize` events. An element is watched with a `ResizeObserver`, so the
-     * renderer also follows layout changes that don't resize the window.
+     * renderer also follows layout changes that don't resize the window. The renderer takes the element's
+     * content box, and the canvas gets `display: block` unless it has an inline `display` already.
+     *
+     * The element's size must come from the page layout, not from the canvas inside it. A `flex: 1` item or
+     * grid `1fr` row can't shrink below its content, so give it `min-width: 0; min-height: 0`.
      * @example
      * ```ts
      * const app = new Application();
@@ -99,7 +103,7 @@ export class ResizePlugin
      */
     public static init(options: ResizePluginOptions): void
     {
-        const resizeController = new ResizeController((width: number, height: number) =>
+        const resizeController = new ResizeController(this.renderer.canvas, (width: number, height: number) =>
         {
             this.renderer.resize(width, height);
             this.render();

@@ -25,7 +25,7 @@ interface DOMViewData extends TrackedViewData
     overlay: HTMLDivElement;
     /** Keeps the overlay aligned with the canvas's page position and scale. */
     observer: CanvasObserver;
-    /** The container last rendered to this canvas; DOM elements under it belong to this overlay. */
+    /** The container last rendered to this canvas, which decides the elements this overlay holds */
     rootContainer: Container | null;
 }
 
@@ -59,6 +59,9 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     /** Per-canvas overlays, keyed by canvas. */
     private readonly _tracker: ViewTracker<DOMViewData>;
 
+    /** Snapshot of the tracked views, refreshed when one is added or removed */
+    private _views: DOMViewData[] = [];
+
     /**
      * Constructor for the DOMPipe class.
      * @param renderer - The renderer instance that this DOMPipe will be associated with.
@@ -78,6 +81,10 @@ export class DOMPipe implements RenderPipe<DOMContainer>
             {
                 data.overlay.remove();
                 data.observer.destroy();
+            },
+            onChange: () =>
+            {
+                this._views = this._tracker.values();
             },
         });
 
@@ -150,65 +157,52 @@ export class DOMPipe implements RenderPipe<DOMContainer>
         this._tracker.setActive(this._renderer.view.activeView, options.container);
     }
 
-    /** Lays out the DOM elements belonging to the canvas that was just rendered. */
+    /** Lays out the DOM elements after a render, each over the canvas whose scene contains it */
     public postrender(): void
     {
         const attached = this._attachedDomElements;
-        const view = this._tracker.consumeActive();
-
-        // removal from the scene and the element's own visible/renderable flags are current whichever
-        // canvas rendered, so check them for every element. Culling and ancestor visibility live in
-        // globalDisplayStatus, which is only current for the scene that just rendered; that check
-        // runs per view below.
-        for (let i = 0; i < attached.length; i++)
-        {
-            const domContainer = attached[i];
-
-            if (!domContainer.parent || (domContainer.localDisplayStatus & 0b011) !== 0b011)
-            {
-                domContainer.element?.remove();
-                attached.splice(i, 1);
-                i--;
-            }
-        }
-
-        if (!view) return;
-
-        const root = this._tracker.rootFor(view);
+        const active = this._tracker.consumeActive();
+        const main = this._tracker.mainView;
 
         for (let i = 0; i < attached.length; i++)
         {
             const domContainer = attached[i];
-
-            if (!this._belongsToView(domContainer, root))
-            {
-                // belongs to another canvas's scene. If it's still in this overlay (it moved scenes),
-                // detach it so it doesn't linger here; it stays in `attached` for its own view to re-parent.
-                if (domContainer.element?.parentNode === view.overlay)
-                {
-                    domContainer.element.remove();
-                }
-
-                continue;
-            }
-
-            // hidden or culled within its own scene, which has now rendered so the status is valid
-            if (domContainer.globalDisplayStatus < 0b111)
-            {
-                domContainer.element?.remove();
-                attached.splice(i, 1);
-                i--;
-                continue;
-            }
-
             const element = domContainer.element;
 
-            // re-parent into this view's overlay (also handles an element moving between canvases)
-            if (element.parentNode !== view.overlay)
+            // removal from the scene and the element's own visible/renderable flags are current whichever
+            // canvas rendered; culling and ancestor visibility (globalDisplayStatus) are checked below
+            if (!domContainer.parent || (domContainer.localDisplayStatus & 0b011) !== 0b011)
+            {
+                element?.remove();
+                attached.splice(i, 1);
+                i--;
+                continue;
+            }
+
+            const home = this._homeFor(domContainer);
+
+            if (!home) continue;
+
+            // an added canvas lays out its elements when it renders; until then keep them off other canvases
+            if (home !== main && home !== active)
+            {
+                if (element.parentNode !== home.overlay) element.remove();
+                continue;
+            }
+
+            if (domContainer.globalDisplayStatus < 0b111)
+            {
+                element.remove();
+                attached.splice(i, 1);
+                i--;
+                continue;
+            }
+
+            if (element.parentNode !== home.overlay)
             {
                 element.style.position = 'absolute';
                 element.style.pointerEvents = 'auto';
-                view.overlay.appendChild(element);
+                home.overlay.appendChild(element);
             }
 
             const wt = domContainer.worldTransform;
@@ -221,7 +215,47 @@ export class DOMPipe implements RenderPipe<DOMContainer>
             element.style.opacity = domContainer.groupAlpha.toString();
         }
 
-        // take an empty overlay off the page
+        this._syncOverlay(main);
+        if (active !== main) this._syncOverlay(active);
+    }
+
+    /**
+     * The view whose overlay holds an element
+     *
+     * The main canvas when the scene last rendered to it contains the element, otherwise the first added
+     * canvas whose scene does. A scene rendered to several canvases therefore keeps each element in one
+     * overlay, so focus and iframes survive. An element no canvas's scene contains, such as one in an
+     * earlier pass or in a scene rendered to a texture, goes to the main canvas as it does with one canvas.
+     * @param domContainer - the container whose element to place
+     * @returns the view to hold the element, or `null` when the main canvas opted out of DOM rendering
+     */
+    private _homeFor(domContainer: DOMContainer): DOMViewData | null
+    {
+        const tracker = this._tracker;
+        const main = tracker.mainView;
+
+        if (main && tracker.contains(main, domContainer)) return main;
+
+        const views = this._views;
+
+        for (let i = 0; i < views.length; i++)
+        {
+            const view = views[i];
+
+            if (view !== main && tracker.contains(view, domContainer)) return view;
+        }
+
+        return main;
+    }
+
+    /**
+     * Takes an empty overlay off the page, or attaches one that holds elements next to its canvas
+     * @param view - the view whose overlay to sync, if any
+     */
+    private _syncOverlay(view: DOMViewData | null): void
+    {
+        if (!view) return;
+
         if (view.overlay.childElementCount === 0)
         {
             view.overlay.remove();
@@ -233,26 +267,6 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     }
 
     /**
-     * Whether a DOM container's scene was rendered to a given root, by walking up to that root.
-     * @param domContainer - the container to test
-     * @param root - the scene root the rendered view captured
-     */
-    private _belongsToView(domContainer: DOMContainer, root: Container | null): boolean
-    {
-        if (!root) return false;
-
-        let node: Container = domContainer;
-
-        while (node)
-        {
-            if (node === root) return true;
-            node = node.parent;
-        }
-
-        return false;
-    }
-
-    /**
      * Builds the overlay and observer for a view; the main view reuses `_domElement`
      * @param view - the view to build an overlay for
      * @returns the tracked data for the view
@@ -261,8 +275,7 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     {
         const overlay = view.isMain ? this._domElement : this._createOverlay();
         const source = view.isMain ? null : view.source;
-
-        return {
+        const data: DOMViewData = {
             overlay,
             observer: new CanvasObserver({
                 domElement: overlay,
@@ -271,6 +284,8 @@ export class DOMPipe implements RenderPipe<DOMContainer>
             }),
             rootContainer: null,
         };
+
+        return data;
     }
 
     /** Creates an absolutely positioned, click-through overlay container. */

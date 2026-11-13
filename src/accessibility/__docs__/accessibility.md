@@ -108,7 +108,7 @@ console.log(app.renderer.accessibility.isMobileAccessibility);
 
 ## Multiple canvases
 
-When one renderer draws to several canvases (see {@link Application#addView}), each registered canvas gets its own overlay. The overlay is appended to that canvas's parent element and holds divs for the accessible objects in the scene rendered to that canvas. Pass `accessibility: false` to keep a canvas out of the accessibility layer:
+When one renderer draws to several canvases (see {@link Application#addView}), each registered canvas gets its own overlay. The overlay is appended to that canvas's parent element and holds divs for the accessible objects in the scene rendered to that canvas. If one scene renders to more than one canvas, each accessible object gets a div over only one of them. Pass `accessibility: false` to the other views, such as a minimap:
 
 ```ts
 const minimap = app.addView({ canvas: minimapCanvas, accessibility: false });

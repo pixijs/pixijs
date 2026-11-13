@@ -353,8 +353,9 @@ export class Application<R extends Renderer = Renderer>
      * {@link Application#render} draws every enabled view each frame. Each canvas gets its own events,
      * accessibility and `DOMContainer` overlay. Passing a canvas that already backs a view returns that view.
      *
-     * > [!IMPORTANT] On the WebGL renderer, added canvases only render if the application was
-     * > initialized with `multiView: true`, which can't be enabled later. WebGPU needs no option.
+     * > [!IMPORTANT] Initialize the application with `multiView: true` whenever you use `addView`.
+     * > It can't be enabled later, and WebGL throws here without it. WebGPU ignores the option, but
+     * > passing it keeps the views working when a `preference: 'webgpu'` app falls back to WebGL.
      * @param options - configuration for the new view
      * @returns the created {@link RenderView}
      * @example
@@ -368,16 +369,6 @@ export class Application<R extends Renderer = Renderer>
      */
     public addView(options: RenderViewOptions<R> = {}): RenderView<R>
     {
-        // #if _DEBUG
-        const context = (this.renderer as Renderer & { context?: { multiView?: boolean } }).context;
-
-        if (context && 'multiView' in context && !context.multiView)
-        {
-            warn('Application#addView: the WebGL renderer was not created with multiView:true, so additional '
-                + 'canvases will not render. Pass multiView:true to app.init() (this cannot be enabled later).');
-        }
-        // #endif
-
         // events, DOM and accessibility state are keyed by canvas, so two views can't share one
         if (options.canvas)
         {
@@ -415,8 +406,9 @@ export class Application<R extends Renderer = Renderer>
     /**
      * Removes and destroys a view added with {@link Application#addView}
      *
-     * Same as `view.destroy()`. The stage is kept unless `stageDestroyOptions` is passed. A canvas you
-     * passed in stays in the DOM. The {@link Application#primaryView} can't be removed.
+     * Same as `view.destroy()`. The stage is kept unless `stageDestroyOptions` is passed. The renderer stops
+     * holding the canvas; one you passed in stays in the DOM and can be added again. The
+     * {@link Application#primaryView} can't be removed.
      * @param view - the view to remove
      * @param stageDestroyOptions - if provided, the view's stage is destroyed with these options
      * @returns whether the view was removed

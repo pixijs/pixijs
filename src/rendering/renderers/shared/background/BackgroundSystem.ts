@@ -27,7 +27,10 @@ export interface BackgroundSystemOptions
      */
     backgroundAlpha?: number;
     /**
-     * Whether to clear the canvas before new render passes.
+     * Whether to clear the renderer's own canvas before each render
+     *
+     * Other canvas targets, such as views added with {@link AbstractRenderer#addView}, still clear unless
+     * the render passes `clear: false`.
      * @default true
      */
     clearBeforeRender?: boolean;

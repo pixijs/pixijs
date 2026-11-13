@@ -244,6 +244,26 @@ export class ViewTracker<TData extends TrackedViewData>
             : data.rootContainer;
     }
 
+    /**
+     * Whether a view's root container, from {@link ViewTracker#rootFor}, contains a container
+     * @param data - the tracked data whose root to search
+     * @param container - the container to look for
+     * @returns `true` when the container is the root or one of its descendants
+     */
+    public contains(data: TData, container: Container): boolean
+    {
+        const root = this.rootFor(data);
+
+        if (!root) return false;
+
+        for (let node = container; node; node = node.parent)
+        {
+            if (node === root) return true;
+        }
+
+        return false;
+    }
+
     /** Destroys all tracked data and clears the main and active views */
     public destroyAll(): void
     {

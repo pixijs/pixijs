@@ -14,8 +14,8 @@ import type { FederatedPointerEvent, FederatedWheelEvent, Rectangle, Renderer } 
   const picker = document.createElement('select');
 
   picker.innerHTML = `
-    <option value="webgl">WebGL (multiView: true)</option>
-    <option value="webgpu">WebGPU (no option needed)</option>
+    <option value="webgl">WebGL</option>
+    <option value="webgpu">WebGPU</option>
   `;
   picker.style.cssText = 'margin: 8px; font-size: 14px;';
   document.body.appendChild(picker);
@@ -47,7 +47,8 @@ import type { FederatedPointerEvent, FederatedWheelEvent, Rectangle, Renderer } 
     });
 
     // One renderer for all canvases. The first canvas is the renderer's main view; the others
-    // are passed as render targets each frame. WebGL needs multiView; WebGPU ignores it.
+    // are passed as render targets each frame. Always pass multiView. WebGL's addView throws without it,
+    // and WebGPU ignores it.
     renderer = await autoDetectRenderer({
       preference,
       canvas: canvases[0],

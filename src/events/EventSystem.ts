@@ -59,10 +59,11 @@ export interface EventsViewData extends TrackedViewData
      */
     features: EventSystemFeatures;
     /**
-     * A copy of the element's client rect, measured on first use so pointer moves don't force a
-     * layout per view per event. Cleared when the canvas resizes, the page scrolls or resizes, a
-     * pointer enters the canvas, or a gesture starts on it. The last two catch a canvas that moved
-     * without a scroll or resize event (CSS transform, sibling reflow).
+     * A copy of a secondary view's client rect, measured on first use so pointer moves don't force a
+     * layout per view per event. Cleared when the view renders, the canvas resizes, the page scrolls or
+     * resizes, a pointer enters the canvas, or a gesture starts on it. Rendering catches a canvas that
+     * moved without a scroll or resize event (CSS transform, sibling reflow). The main view ignores it
+     * and measures its element on every mapping.
      */
     clientRect: { left: number; top: number; width: number; height: number } | null;
     /**
@@ -594,7 +595,6 @@ export class EventSystem implements System<EventSystemOptions>
         this._onPointerDown = this._onPointerDown.bind(this);
         this._onPointerMove = this._onPointerMove.bind(this);
         this._onPointerUp = this._onPointerUp.bind(this);
-        this._onPointerCancel = this._onPointerCancel.bind(this);
         this._onPointerOverOut = this._onPointerOverOut.bind(this);
         this._onContextMenu = this._onContextMenu.bind(this);
         this._onClientRectInvalidate = this._onClientRectInvalidate.bind(this);
@@ -655,14 +655,18 @@ export class EventSystem implements System<EventSystemOptions>
 
     /**
      * Runner hook called at the start of every render. Records the container being rendered to
-     * the frame's canvas, which becomes the hit-test root for events on that canvas.
+     * the frame's canvas, which becomes the hit-test root for events on that canvas, and clears the
+     * canvas's cached client rect.
      * @param options - the options the renderer was called with
      * @ignore
      */
     public prerender(options: RenderOptions): void
     {
         // ViewSystem resolved the active view in its own prerender, before the back buffer swaps the target
-        this._views.setActive(this.renderer.view.activeView, options.container);
+        const view = this._views.setActive(this.renderer.view.activeView, options.container);
+
+        // nothing fires when CSS moves a canvas, so re-measure once per frame
+        if (view) view.clientRect = null;
     }
 
     /**
@@ -1262,30 +1266,6 @@ export class EventSystem implements System<EventSystemOptions>
     }
 
     /**
-     * Event handler for `pointercancel`/`touchcancel` on a view's element. The browser aborted the
-     * gesture and no `pointerup` will follow, so clear the pointer's tracking; otherwise the stale
-     * press fires a `pointerupoutside` on a later gesture.
-     * @param nativeEvent - The native pointer/touch cancel event.
-     */
-    private _onPointerCancel(nativeEvent: PointerEvent | TouchEvent): void
-    {
-        const normalizedEvents = this._normalizeToPointerData(nativeEvent);
-        const views = this._viewsList;
-
-        // mouse and pen have no implicit capture, so the cancel can fire on a different canvas than
-        // the one holding the press. Reset every view; it's a no-op where the pointer isn't tracked.
-        for (let i = 0, j = views.length; i < j; i++)
-        {
-            const boundary = views[i].boundary;
-
-            for (let k = 0, n = normalizedEvents.length; k < n; k++)
-            {
-                boundary.resetTrackingData(normalizedEvents[k].pointerId);
-            }
-        }
-    }
-
-    /**
      * Passive handler for `wheel` events on a view's element.
      * @param nativeEvent - The native wheel event.
      */
@@ -1567,7 +1547,6 @@ export class EventSystem implements System<EventSystemOptions>
         const onPointerDown = this._onPointerDown as EventListener;
         const onPointerMove = this._onPointerMove as EventListener;
         const onPointerUp = this._onPointerUp as EventListener;
-        const onPointerCancel = this._onPointerCancel as EventListener;
         const onPointerOverOut = this._onPointerOverOut as EventListener;
 
         // offscreen canvas does not have style, so check first
@@ -1592,7 +1571,6 @@ export class EventSystem implements System<EventSystemOptions>
             // care about the pointerleave event
             element[method]('pointerleave', onPointerOverOut, true);
             element[method]('pointerover', onPointerOverOut, true);
-            element[method]('pointercancel', onPointerCancel, true);
         }
         else
         {
@@ -1605,7 +1583,6 @@ export class EventSystem implements System<EventSystemOptions>
                 element[method]('touchstart', onPointerDown, true);
                 element[method]('touchend', onPointerUp, true);
                 element[method]('touchmove', onPointerMove, true);
-                element[method]('touchcancel', onPointerCancel, true);
             }
         }
 
@@ -1644,6 +1621,7 @@ export class EventSystem implements System<EventSystemOptions>
      * - Accounts for element scaling and positioning
      * - Adjusts for device pixel ratio/resolution
      * - Maps against the main canvas, not canvases added with {@link AbstractRenderer#addView}
+     * - Pointer and wheel events on the main canvas map through this method, so replacing it changes their positions
      */
     public mapPositionToPoint(point: PointData, x: number, y: number): void
     {
@@ -1686,8 +1664,12 @@ export class EventSystem implements System<EventSystemOptions>
     {
         const element = view.element;
 
-        // a disconnected element has no layout box; fall back without caching so a later reconnect re-measures
-        const rect = view.clientRect ?? this._measureClientRect(view) ?? {
+        const isMain = view === this._views.mainView;
+
+        // the main view measures on every mapping, as single-canvas apps always have. A cached rect would save
+        // a layout read per event but go stale when CSS moves the canvas.
+        // A disconnected element has no layout box; fall back without caching so a later reconnect re-measures
+        const rect = (isMain ? null : view.clientRect) ?? this._measureClientRect(view) ?? {
             left: 0,
             top: 0,
             width: (element as any).width,
@@ -1695,7 +1677,7 @@ export class EventSystem implements System<EventSystemOptions>
         };
 
         // a custom main element has no canvas source, so the main view follows the renderer resolution
-        const resolution = view === this._views.mainView ? this.resolution : (view.source?.resolution ?? 1);
+        const resolution = isMain ? this.resolution : (view.source?.resolution ?? 1);
 
         const resolutionMultiplier = 1.0 / resolution;
 
@@ -1812,7 +1794,9 @@ export class EventSystem implements System<EventSystemOptions>
         event.deltaZ = nativeEvent.deltaZ;
         event.deltaMode = nativeEvent.deltaMode;
 
-        this._mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY, view);
+        // the main view goes through the public method so an app that replaces it still controls mapping
+        if (view === this._views.mainView) this.mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY);
+        else this._mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY, view);
         event.global.copyFrom(event.screen);
         event.offset.copyFrom(event.screen);
 
@@ -1849,7 +1833,8 @@ export class EventSystem implements System<EventSystemOptions>
         event.twist = nativeEvent.twist;
         this._transferMouseData(event, nativeEvent);
 
-        this._mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY, view);
+        if (view === this._views.mainView) this.mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY);
+        else this._mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY, view);
         event.global.copyFrom(event.screen);// global = screen for top-level
         event.offset.copyFrom(event.screen);// EventBoundary recalculates using its rootTarget
 

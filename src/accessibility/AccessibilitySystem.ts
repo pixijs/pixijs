@@ -22,7 +22,8 @@ import type { isMobileResult } from '../utils/browser/isMobile';
  *
  * There is one for the renderer's main canvas and, under multiView, one for each additional
  * registered canvas. Each has its own overlay, child list and div pools, so rendering one canvas
- * never removes another canvas's divs. `div` and `observer` stay `null` until accessibility activates.
+ * never removes divs another canvas still renders. A div stays in its overlay while that canvas's
+ * scene contains its object. `div` and `observer` stay `null` until accessibility activates.
  * @internal
  */
 interface AccessibilityViewData extends TrackedViewData
@@ -39,8 +40,6 @@ interface AccessibilityViewData extends TrackedViewData
     children: Container[];
     /** Recyclable divs keyed by accessible element type. */
     pools: Record<string, AccessibleHTMLElement[]>;
-    /** Per-canvas frame counter used to detect containers that are no longer rendered. */
-    renderId: number;
     /** Per-canvas throttle timestamp for android div updates. */
     androidUpdateCount: number;
     /** The canvas source backing the element (null for the main view, which follows the renderer). */
@@ -197,6 +196,12 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
 
     /** Per-canvas overlay state for the main canvas and each additional registered canvas. */
     private readonly _tracker: ViewTracker<AccessibilityViewData>;
+
+    /** The view each overlay div belongs to, to find the view an accessible div sits in */
+    private readonly _overlayViews: WeakMap<Node, AccessibilityViewData> = new WeakMap();
+
+    /** Counts scene walks across every view, so one view's stamp on a container never matches another's walk */
+    private _renderId = 0;
 
     /**  The frequency to update the div elements. */
     private readonly _androidUpdateFrequency = 500; // 2fps
@@ -438,6 +443,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         div.style.zIndex = DIV_TOUCH_ZINDEX.toString();
 
         data.div = div;
+        this._overlayViews.set(div, data);
         data.observer = new CanvasObserver({
             domElement: div,
             renderer: this._renderer,
@@ -465,7 +471,6 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             observer: null,
             children: [],
             pools: {},
-            renderId: 0,
             androidUpdateCount: 0,
             source,
             rootContainer: null,
@@ -562,8 +567,20 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             {
                 this._addChild(container, view);
             }
+            else
+            {
+                const owner = this._viewForDiv(container._accessibleDiv);
 
-            container._renderId = view.renderId;
+                // another canvas keeps the div while its scene still contains the object, so a scene
+                // rendered to two canvases doesn't move it every frame
+                if (owner && owner !== view && !this._tracker.contains(owner, container))
+                {
+                    this._moveChild(container, owner, view);
+                }
+            }
+
+            // harmless on a container another view keeps: that view restamps it when it walks
+            container._renderId = this._renderId;
         }
 
         const children = container.children;
@@ -671,21 +688,11 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
     {
         const root = this._tracker.rootFor(view);
 
-        // Track which containers are still active this frame
-        const activeIds = new Set<number>();
+        this._renderId++;
 
         if (root)
         {
             this._updateAccessibleObjects(root, view);
-
-            // Mark all updated containers as active, keyed by their index in view.children
-            for (let i = 0; i < view.children.length; i++)
-            {
-                if (view.children[i]._renderId === view.renderId)
-                {
-                    activeIds.add(i);
-                }
-            }
         }
 
         // Remove any containers that weren't updated this frame
@@ -693,7 +700,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         {
             const child = view.children[i];
 
-            if (!activeIds.has(i))
+            if (child._renderId !== this._renderId)
             {
                 // Container was removed, clean up its accessibility div
                 if (child._accessibleDiv && child._accessibleDiv.parentNode)
@@ -745,9 +752,6 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
                 div.style.height = `${hitArea.height}px`;
             }
         }
-
-        // increment the render id..
-        view.renderId++;
     }
 
     /**
@@ -956,7 +960,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             return;
         }
 
-        // a div outside any overlay (null view) routes to the main canvas
+        // a div outside any overlay (no view) routes to the main canvas
         const element = view?.element;
         const boundary = events.boundaryForElement(element);
         const event: FederatedEvent = Object.assign(new FederatedEvent(boundary), { target });
@@ -967,16 +971,24 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
 
     /**
      * Finds the overlay view an accessible div belongs to, by the overlay it is parented to.
-     * @param div - the accessible div that received a DOM event
+     * @param div - the accessible div to look up
      */
-    private _viewForDiv(div: AccessibleHTMLElement): AccessibilityViewData | null
+    private _viewForDiv(div: AccessibleHTMLElement): AccessibilityViewData | undefined
     {
-        for (const view of this._tracker.values())
-        {
-            if (view.div === div.parentNode) return view;
-        }
+        return div.parentNode ? this._overlayViews.get(div.parentNode) : undefined;
+    }
 
-        return null;
+    /**
+     * Moves an accessible container's div from one view's overlay to another's
+     * @param container - the accessible container to move
+     * @param from - the view whose overlay holds the div
+     * @param to - the view taking the div
+     */
+    private _moveChild(container: Container, from: AccessibilityViewData, to: AccessibilityViewData): void
+    {
+        removeItems(from.children, from.children.indexOf(container), 1);
+        to.children.push(container);
+        to.div!.appendChild(container._accessibleDiv);
     }
 
     /**

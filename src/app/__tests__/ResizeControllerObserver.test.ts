@@ -47,7 +47,7 @@ describe('ResizeController (ResizeObserver)', () =>
     {
         const addSpy = jest.spyOn(globalThis, 'addEventListener');
         const doResize = jest.fn();
-        const controller = new ResizeController(doResize);
+        const controller = new ResizeController(document.createElement('canvas'), doResize);
         const el = styledElement();
 
         controller.resizeTo = el;
@@ -64,7 +64,7 @@ describe('ResizeController (ResizeObserver)', () =>
     it('re-measures when the observed element changes size without a window resize', async () =>
     {
         const doResize = jest.fn();
-        const controller = new ResizeController(doResize);
+        const controller = new ResizeController(document.createElement('canvas'), doResize);
         const el = styledElement(200, 150);
 
         controller.resizeTo = el;
@@ -96,7 +96,7 @@ describe('ResizeController (ResizeObserver)', () =>
     {
         const addSpy = jest.spyOn(globalThis, 'addEventListener');
         const doResize = jest.fn();
-        const controller = new ResizeController(doResize);
+        const controller = new ResizeController(document.createElement('canvas'), doResize);
 
         controller.resizeTo = globalThis.window;
 
@@ -109,7 +109,7 @@ describe('ResizeController (ResizeObserver)', () =>
 
     it('disconnects the observer on destroy', () =>
     {
-        const controller = new ResizeController(() => { /* noop */ });
+        const controller = new ResizeController(document.createElement('canvas'), () => { /* noop */ });
         const el = styledElement();
 
         controller.resizeTo = el;
@@ -128,7 +128,7 @@ describe('ResizeController (ResizeObserver)', () =>
     it('swaps observer for window listener when switching element -> window', () =>
     {
         const addSpy = jest.spyOn(globalThis, 'addEventListener');
-        const controller = new ResizeController(() => { /* noop */ });
+        const controller = new ResizeController(document.createElement('canvas'), () => { /* noop */ });
         const el = styledElement();
 
         controller.resizeTo = el;
@@ -149,7 +149,7 @@ describe('ResizeController (ResizeObserver)', () =>
     it('detaches both listener and observer when switching to null', () =>
     {
         const removeSpy = jest.spyOn(globalThis, 'removeEventListener');
-        const controller = new ResizeController(() => { /* noop */ });
+        const controller = new ResizeController(document.createElement('canvas'), () => { /* noop */ });
         const el = styledElement();
 
         controller.resizeTo = el;
@@ -177,7 +177,7 @@ describe('ResizeController (ResizeObserver)', () =>
         {
             delete (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
 
-            const controller = new ResizeController(() => { /* noop */ });
+            const controller = new ResizeController(document.createElement('canvas'), () => { /* noop */ });
             const el = styledElement();
 
             controller.resizeTo = el;

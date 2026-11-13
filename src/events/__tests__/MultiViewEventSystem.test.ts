@@ -646,39 +646,31 @@ describe('Multi-view EventSystem', () =>
         renderer.destroy();
     });
 
-    it('should cache the client rect across moves and invalidate it on scroll/resize', async () =>
+    it('should cache a secondary view\'s client rect across moves and invalidate it on scroll/resize', async () =>
     {
-        const { renderer, canvasA, canvasB } = await setupMultiView();
+        const { renderer, canvasB } = await setupMultiView();
 
-        const spyA = jest.spyOn(canvasA, 'getBoundingClientRect');
         const spyB = jest.spyOn(canvasB, 'getBoundingClientRect');
 
-        // several moves over both move-enabled views should map from the cached rect: at most one
-        // getBoundingClientRect per view across all of them
+        // the secondary view maps every move from one measure
         document.dispatchEvent(pointerEvent('pointermove', 25, 25));
         document.dispatchEvent(pointerEvent('pointermove', 30, 30));
         document.dispatchEvent(pointerEvent('pointermove', 225, 40));
 
-        expect(spyA.mock.calls.length).toBeLessThanOrEqual(1);
-        expect(spyB.mock.calls.length).toBeLessThanOrEqual(1);
-
-        const callsAfterCache = spyA.mock.calls.length;
+        expect(spyB).toHaveBeenCalledTimes(1);
 
         // a page scroll invalidates every view's cache, so the next move re-measures
         window.dispatchEvent(new Event('scroll'));
         document.dispatchEvent(pointerEvent('pointermove', 35, 35));
 
-        expect(spyA.mock.calls.length).toBe(callsAfterCache + 1);
+        expect(spyB).toHaveBeenCalledTimes(2);
 
         // a window resize likewise invalidates the cache
-        const callsAfterScroll = spyA.mock.calls.length;
-
         window.dispatchEvent(new Event('resize'));
         document.dispatchEvent(pointerEvent('pointermove', 40, 40));
 
-        expect(spyA.mock.calls.length).toBe(callsAfterScroll + 1);
+        expect(spyB).toHaveBeenCalledTimes(3);
 
-        spyA.mockRestore();
         spyB.mockRestore();
 
         renderer.destroy();
@@ -686,24 +678,24 @@ describe('Multi-view EventSystem', () =>
 
     it('should map with fresh coordinates after the cache is invalidated', async () =>
     {
-        const { renderer, canvasA, sceneA } = await setupMultiView();
+        const { renderer, canvasB, sceneB } = await setupMultiView();
 
         const move = jest.fn();
 
-        sceneA.graphics.on('pointermove', move);
+        sceneB.graphics.on('pointermove', move);
 
-        // prime the cache against the canvas at (0, 0): client (25, 25) -> local (25, 25)
-        document.dispatchEvent(pointerEvent('pointermove', 25, 25));
+        // prime the cache against the canvas at (200, 0): client (225, 25) -> local (25, 25)
+        document.dispatchEvent(pointerEvent('pointermove', 225, 25));
 
         expect(move).toHaveBeenCalledTimes(1);
         expect(move.mock.calls[0][0].global.x).toBe(25);
 
         // move the canvas, then invalidate via a scroll so the next move re-measures the new rect
-        canvasA.style.left = '40px';
+        canvasB.style.left = '240px';
         window.dispatchEvent(new Event('scroll'));
 
-        // client (65, 25) on a canvas now at left 40 -> local (25, 25) only if the rect was refreshed
-        document.dispatchEvent(pointerEvent('pointermove', 65, 25));
+        // client (265, 25) on a canvas now at left 240 -> local (25, 25) only if the rect was refreshed
+        document.dispatchEvent(pointerEvent('pointermove', 265, 25));
 
         expect(move).toHaveBeenCalledTimes(2);
         expect(move.mock.calls[1][0].global.x).toBe(25);

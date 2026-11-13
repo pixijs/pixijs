@@ -5,7 +5,7 @@ import { Application, type Container, DOMContainer, type FederatedPointerEvent, 
   const app = new Application();
 
   // multiView lets one renderer and one ticker drive several canvases.
-  // WebGL needs it at init; WebGPU ignores it.
+  // Always pass it. WebGL's addView throws without it, and WebGPU ignores it.
   await app.init({ background: '#1099bb', width: 250, height: 250, multiView: true, antialias: true });
 
   const row = document.createElement('div');
@@ -125,7 +125,7 @@ import { Application, type Container, DOMContainer, type FederatedPointerEvent, 
 
   buildScene(viewC.stage, 'View C', 0xff66aa);
 
-  // Removing a view stops it rendering and frees its GPU resources. A canvas you passed in stays in the DOM.
+  // Removing a view stops it rendering and releases its canvas. A canvas you passed in stays in the DOM.
   const removeButton = document.createElement('button');
 
   removeButton.textContent = 'Remove View C';

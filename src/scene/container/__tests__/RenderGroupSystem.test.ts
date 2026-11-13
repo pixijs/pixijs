@@ -135,7 +135,7 @@ describe('RenderGroupSystem', () =>
 
     it('should cache a render group texture at the active secondary view resolution', async () =>
     {
-        const renderer = await getWebGLRenderer({ resolution: 1 });
+        const renderer = await getWebGLRenderer({ resolution: 1, multiView: true });
         const canvas = createCanvas();
         const view = renderer.addView({ canvas, resolution: 3 });
 

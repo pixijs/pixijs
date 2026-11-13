@@ -44,7 +44,7 @@ Controls the clear color applied each frame.
 | `backgroundColor`   | `ColorSource` | `0x000000` | Canvas clear color. Accepts hex, CSS string, `[r, g, b, a]`, or any `ColorSource`.                                                                                                           |
 | `background`        | `ColorSource` | —          | Alias for `backgroundColor`. If both are set, `background` wins.                                                                                                                             |
 | `backgroundAlpha`   | `number`      | `1`        | Clear alpha, `0`–`1`. **Cannot be changed after init** — the backing canvas is allocated with or without alpha support based on this value. Set `< 1` now if you may ever need transparency. |
-| `clearBeforeRender` | `boolean`     | `true`     | Clear the target before each frame. Disable only if you're drawing a full-frame background yourself (e.g. a full-screen sprite).                                                             |
+| `clearBeforeRender` | `boolean`     | `true`     | Clear the main canvas before each frame. Disable only if you're drawing a full-frame background yourself (e.g. a full-screen sprite). Views from `addView` still clear unless given `clear: false`. |
 
 ```ts
 await app.init({
@@ -149,9 +149,9 @@ loop();
 
 | Option     | Type                    | Default | Description                                                                                                                                                               |
 | ---------- | ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resizeTo` | `Window \| HTMLElement` | `null`  | Element the renderer should auto-resize to match. `window` resizes to the viewport; an element uses `clientWidth`/`clientHeight`. Leave `null` to opt out of auto-resize. |
+| `resizeTo` | `Window \| HTMLElement` | `null`  | Element the renderer should auto-resize to match. `window` resizes to the viewport; an element uses its content box (`clientWidth`/`clientHeight` minus padding) and gives the canvas `display: block`. Leave `null` to opt out of auto-resize. |
 
-The plugin calls `renderer.resize()` on window `resize` events, or, for an element, whenever a `ResizeObserver` reports a size change. You can reassign `app.resizeTo` at runtime, and call `app.resize()`, `app.queueResize()`, or `app.cancelResize()` from user code.
+The plugin calls `renderer.resize()` on window `resize` events, or, for an element, whenever a `ResizeObserver` reports a size change. The element's size must come from the layout, not the canvas inside it; a `flex: 1` item or grid `1fr` row needs `min-width: 0; min-height: 0` to shrink. You can reassign `app.resizeTo` at runtime, and call `app.resize()`, `app.queueResize()`, or `app.cancelResize()` from user code.
 
 ```ts
 await app.init({
@@ -233,7 +233,7 @@ Applied when the WebGL renderer is selected.
 | `premultipliedAlpha`    | `boolean`                           | `true`      | Tell the compositor the drawing buffer contains premultiplied-alpha colors. Changing this affects blending math.                                                                                                         |
 | `preserveDrawingBuffer` | `boolean`                           | `false`     | Keep the drawing buffer between frames. Required if you need `canvas.toDataURL()` or `canvas.toBlob()` to capture arbitrary frames.                                                                                      |
 | `preferWebGLVersion`    | `1 \| 2`                            | `2`         | Preferred WebGL version. PixiJS v8 was designed for WebGL2 — WebGL1 is a legacy fallback.                                                                                                                                |
-| `multiView`             | `boolean`                           | `false`     | Let one renderer draw to several canvases. Required on WebGL and can't be enabled after init; WebGPU always supports it. Add canvases with `app.addView()` (see SKILL.md, "Multiple canvases").                    |
+| `multiView`             | `boolean`                           | `false`     | Let one renderer draw to several canvases. Pass it whenever you use `app.addView()`. It can't be enabled after init, WebGL's `addView` throws without it, and a WebGPU preference can fall back to WebGL (see SKILL.md, "Multiple canvases"). |
 | `useBackBuffer`         | `boolean`                           | `false`     | Render to an intermediate texture instead of directly to the canvas. Required for advanced blend modes and filters that sample the backdrop. Enables `antialias` on the back buffer independently from the main context. |
 
 ```ts

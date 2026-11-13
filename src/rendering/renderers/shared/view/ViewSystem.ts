@@ -3,16 +3,18 @@ import { ExtensionType } from '../../../../extensions/Extensions';
 import { Rectangle } from '../../../../maths/shapes/Rectangle';
 import { deprecation, v8_0_0 } from '../../../../utils/logging/deprecation';
 import { warn } from '../../../../utils/logging/warn';
-import { type Renderer, type RendererOptions } from '../../types';
+import { type Renderer, type RendererOptions, RendererType } from '../../types';
 import { RenderTarget } from '../renderTarget/RenderTarget';
 import { CanvasPool } from '../texture/CanvasPool';
 import { CanvasSource } from '../texture/sources/CanvasSource';
 import { TexturePool } from '../texture/TexturePool';
-import { getCanvasTexture } from '../texture/utils/getCanvasTexture';
+import { getCanvasTexture, hasCachedCanvasTexture } from '../texture/utils/getCanvasTexture';
 import { CanvasView } from './CanvasView';
 
 import type { ICanvas } from '../../../../environment/canvas/ICanvas';
+import type { Size } from '../../../../maths/misc/Size';
 import type { TypeOrBool } from '../../../../scene/container/destroyTypes';
+import type { WebGLRenderer } from '../../gl/WebGLRenderer';
 import type { RenderSurface } from '../renderTarget/RenderTargetSystem';
 import type { RenderOptions } from '../system/AbstractRenderer';
 import type { System } from '../system/System';
@@ -131,6 +133,16 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
     private readonly _viewBySource = new Map<CanvasSource, CanvasView>();
     /** Each view's source 'destroy' handler, kept so removeView and destroy can detach it */
     private readonly _viewDestroyHandlers: Map<CanvasView, () => void> = new Map();
+    /**
+     * Sources addView created for a canvas with no cached texture, destroyed on removeView so the
+     * module-level canvas texture cache stops pinning the canvas
+     */
+    private readonly _createdSources = new Set<CanvasSource>();
+    /**
+     * The CSS size of each canvas whose source removeView destroyed. A new source reads the canvas's pixel
+     * size as its CSS size, so without this, adding the canvas again at resolution 2 would double it.
+     */
+    private readonly _releasedSizes = new WeakMap<ICanvas, Size>();
     private _activeView: CanvasView | null = null;
 
     /** The canvases the renderer draws to, with the main view at index 0 */
@@ -286,16 +298,25 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
      * Registers an additional canvas with the renderer (multiView)
      *
      * Registering a canvas that already backs a view returns that view. Destroying the canvas's source
-     * removes the view.
+     * removes the view. Throws on a WebGL renderer created without `multiView: true`.
      * @param options - The options describing the view to register.
      * @returns The registered view.
      * @advanced
      */
     public addView(options: CanvasViewOptions): CanvasView
     {
+        // without multiView every canvas target binds the main canvas's framebuffer, so the added view
+        // would draw over the main canvas and leave its own canvas blank
+        if (this._renderer.type === RendererType.WEBGL && !(this._renderer as WebGLRenderer).context.multiView)
+        {
+            throw new Error('ViewSystem.addView: WebGL can only render to added canvases when created with '
+                + 'multiView: true. Pass multiView: true to init(); WebGPU ignores it.');
+        }
+
         const resolution = options.resolution ?? this.resolution;
         const autoDensity = options.autoDensity ?? this.autoDensity;
         const canvas = options.canvas ?? DOMAdapter.get().createCanvas();
+        const createsSource = !hasCachedCanvasTexture(canvas);
 
         const renderTarget = this._renderer.renderTarget.getRenderTarget(canvas);
         const source = renderTarget.colorTexture;
@@ -330,7 +351,9 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
         // so the next render rebuilds it
         this._renderer.renderTarget.invalidateGpuRenderTarget(renderTarget);
 
-        source.resize(source.width, source.height, resolution);
+        const releasedSize = createsSource ? this._releasedSizes.get(canvas) : undefined;
+
+        source.resize(releasedSize?.width ?? source.width, releasedSize?.height ?? source.height, resolution);
 
         const view = new CanvasView({
             canvas,
@@ -349,6 +372,8 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
         source.once('destroy', onSourceDestroy);
         this._viewDestroyHandlers.set(view, onSourceDestroy);
 
+        if (createsSource) this._createdSources.add(source);
+
         this._views.push(view);
         this._viewBySource.set(source, view);
         this._renderer.runners.viewAdded.emit(view);
@@ -359,8 +384,10 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
     /**
      * Removes a view registered with {@link ViewSystem#addView}
      *
-     * Leaves the canvas and its source intact. Does nothing for an unregistered view or the main view,
-     * which lives as long as the renderer.
+     * Leaves the canvas element where it is. Destroys the canvas's source if {@link ViewSystem#addView}
+     * created it, so the renderer stops holding the canvas; a source that already existed, such as one from
+     * rendering to the canvas before `addView`, is kept. Does nothing for an unregistered view or the main
+     * view, which lives as long as the renderer.
      * @param view - The view to remove.
      * @advanced
      */
@@ -392,11 +419,19 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
             this._viewDestroyHandlers.delete(view);
         }
 
-        // frees the render target but not the user's CanvasSource
+        // frees the render target but not its CanvasSource
         this._renderer.renderTarget.releaseRenderTarget(view.canvas);
         view.destroy();
 
         this._renderer.runners.viewRemoved.emit(view);
+
+        // evicts the canvas from getCanvasTexture's module-level cache. A source its owner destroyed
+        // gets here through the view's 'destroy' listener, already destroyed
+        if (this._createdSources.delete(view.source) && !view.source.destroyed)
+        {
+            this._releasedSizes.set(view.canvas, { width: view.source.width, height: view.source.height });
+            view.source.destroy();
+        }
     }
 
     /**

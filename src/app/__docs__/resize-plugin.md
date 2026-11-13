@@ -59,6 +59,20 @@ await app.init({
 });
 ```
 
+The renderer takes the size of the element's content box, so its padding stays outside the canvas. Following an element also gives the canvas `display: block`, unless you've set an inline `display` on it. An inline canvas sits on the text baseline and leaves a small gap below it, which would make an element sized by its content grow on every resize.
+
+#### Layout requirements
+
+The element's size must come from the page layout, not from the canvas inside it. A fixed size such as `600px` or `100vh`, or `position: absolute; inset: 0` inside a sized parent, works as is. A `flex: 1` item or a grid `1fr` row can't shrink below its content, so once the canvas fills it, the element grows with the layout but never shrinks back. A border or margin on the canvas, or a `resolution` above 1 without `autoDensity`, makes the canvas's box larger than the size it was given, and such an element then grows without end. Let it shrink with `min-width: 0; min-height: 0`:
+
+```css
+#game-container {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+```
+
 ### Changing the resize target at runtime
 
 You can reassign `resizeTo` after initialization:
@@ -86,7 +100,7 @@ The plugin queues a resize itself whenever the target changes size. You only nee
 
 ## How it works
 
-When the `resizeTo` target is `window`, the plugin listens for the window's `resize` event and reads `innerWidth` and `innerHeight`. For an `HTMLElement`, it watches the element with a `ResizeObserver`, so it also catches layout changes that don't resize the window, and reads `clientWidth` and `clientHeight`. The plugin resizes the renderer to those dimensions, then renders a frame at the new size.
+When the `resizeTo` target is `window`, the plugin listens for the window's `resize` event and reads `innerWidth` and `innerHeight`. For an `HTMLElement`, it watches the element with a `ResizeObserver`, so it also catches layout changes that don't resize the window, and reads the element's content box: `clientWidth` and `clientHeight` minus padding. The plugin resizes the renderer to those dimensions, then renders a frame at the new size.
 
 Views added with {@link Application#addView} take their own `resizeTo` option, which works the same way but resizes and redraws only that view's canvas.
 

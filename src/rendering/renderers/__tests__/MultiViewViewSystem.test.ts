@@ -59,7 +59,7 @@ describe('MultiView ViewSystem.addView', () =>
 
 describe('MultiView ViewSystem.removeView', () =>
 {
-    it('should free the render target while keeping the canvas source alive', async () =>
+    it('should free the render target and the canvas source addView created', async () =>
     {
         const renderer = await getWebGLRenderer({ multiView: true });
         const canvas = createCanvas();
@@ -70,8 +70,7 @@ describe('MultiView ViewSystem.removeView', () =>
 
         renderer.removeView(view);
 
-        // the source survives the release
-        expect(source.destroyed).toBe(false);
+        expect(source.destroyed).toBe(true);
 
         // a fresh lookup rebuilds a brand new render target (different uid)
         const newUid = renderer.renderTarget.getRenderTarget(canvas).uid;

@@ -92,7 +92,7 @@ app.domContainerRoot; // HTMLDivElement that holds DOMContainer overlays
 
 ### ResizePlugin
 
-Set `resizeTo` at init (or reassign `app.resizeTo` later) to have the plugin call `renderer.resize()` with the target's size whenever it changes. The window is followed on `resize` events; an element is watched with a `ResizeObserver`, so layout changes that don't resize the window are caught too. Combine with `autoDensity: true` and `resolution: window.devicePixelRatio` for high-DPI output.
+Set `resizeTo` at init (or reassign `app.resizeTo` later) to have the plugin call `renderer.resize()` with the target's size whenever it changes. The window is followed on `resize` events; an element is watched with a `ResizeObserver`, so layout changes that don't resize the window are caught too. An element target is measured by its content box (`clientWidth`/`clientHeight` minus padding), and the canvas gets `display: block` unless it has an inline `display`. The element's size must come from the layout, not the canvas inside it. Give a `flex: 1` item or grid `1fr` row `min-width: 0; min-height: 0`, or it can grow but never shrink. Combine with `autoDensity: true` and `resolution: window.devicePixelRatio` for high-DPI output.
 
 ```ts
 await app.init({ resizeTo: window });
@@ -178,7 +178,7 @@ Containers are not culled unless `cullable` is set. Override the default bounds 
 
 ### Multiple canvases (multiView)
 
-One app can draw to several canvases with one renderer and ticker. On WebGL pass `multiView: true` to `init()`; it can't be enabled later. WebGPU needs no option.
+One app can draw to several canvases with one renderer and ticker. Always pass `multiView: true` to `init()` when you use `addView`, whatever the `preference`. It can't be enabled later, and on WebGL `addView` throws without it. WebGPU ignores it, but a `preference: 'webgpu'` app falls back to WebGL on browsers without WebGPU.
 
 ```ts
 await app.init({ multiView: true });
@@ -197,8 +197,10 @@ app.removeView(minimap); // same as minimap.destroy()
 
 - Each `RenderView` has its own `stage`, `clearColor`, `resizeTo`, and its own events, accessibility, and `DOMContainer` overlay. A canvas created by `addView()` (no `canvas` option) isn't in the DOM; append `view.canvas` yourself.
 - Per-view `antialias` and `transparent` only apply on WebGPU. WebGL multiView renders every canvas through one shared context, so views use the renderer's settings.
+- An added view clears to its `clearColor` (default: the renderer's background) every frame. The app's `clearBeforeRender: false` only applies to the primary view; pass `clear: false` to `addView` to skip a view's clear.
 - Don't rely on `clear: false` to keep an added view's previous frame; it varies by backend, antialias and GPU.
-- `app.primaryView` can't be removed.
+- On WebGL, views render into one shared canvas as large as the largest view on each axis. Every render copies all of it, and clears all of it unless `clear` is `false`, so a small view beside a much larger one costs about as much as the large one. Removing or shrinking the largest view shrinks the shared canvas. WebGPU draws to each canvas directly.
+- `app.primaryView` can't be removed. Removing another view releases its canvas. A canvas you passed in stays in the DOM and can be added again, and one `addView()` created is removed.
 
 ### Custom Application plugins
 

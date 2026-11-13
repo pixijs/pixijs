@@ -42,7 +42,7 @@ For deep dives into any single topic, open the corresponding reference file. Non
 - **Integrating with a physics library?** Add your update at `UPDATE_PRIORITY.HIGH` so physics runs before the render at `LOW`. See `references/render-loop.md`.
 - **Writing a custom renderable?** Implement a `RenderPipe`. See `pixijs-custom-rendering` skill.
 - **Rendering into a texture or a custom render target?** Pass `target` to `renderer.render()`, or build a `RenderTarget` with explicit color and depth attachments. See `references/renderers.md`.
-- **Drawing to more than one canvas?** Register each with `renderer.addView({ canvas })` and pass it as `target`; WebGL needs `multiView: true` at init. With an `Application`, use `app.addView` (see `pixijs-application`). See `references/renderers.md`.
+- **Drawing to more than one canvas?** Register each with `renderer.addView({ canvas })` and pass it as `target`; always pass `multiView: true` at init, since WebGL's `addView` throws without it and WebGPU ignores it. With an `Application`, use `app.addView` (see `pixijs-application`). See `references/renderers.md`.
 - **Running under strict CSP?** Import `'pixi.js/unsafe-eval'`. See the `pixijs-environments` skill.
 
 ## Quick concepts

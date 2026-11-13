@@ -18,7 +18,7 @@ describe('ResizeController', () =>
         const rafSpy = jest.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(0);
         const cancelSpy = jest.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => { /* noop */ });
 
-        const controller = new ResizeController(() => { /* noop */ });
+        const controller = new ResizeController(document.createElement('canvas'), () => { /* noop */ });
         const el = attachedElement();
 
         // resizeTo fires an immediate resize; queue a frame whose handle is 0
@@ -40,7 +40,7 @@ describe('ResizeController', () =>
     it('runs doResize once per animation-frame flush', async () =>
     {
         const doResize = jest.fn();
-        const controller = new ResizeController(doResize);
+        const controller = new ResizeController(document.createElement('canvas'), doResize);
         const el = attachedElement(320, 240);
 
         // setting the target performs one immediate resize
@@ -67,7 +67,7 @@ describe('ResizeController', () =>
     {
         const addSpy = jest.spyOn(globalThis, 'addEventListener');
         const doResize = jest.fn();
-        const controller = new ResizeController(doResize);
+        const controller = new ResizeController(document.createElement('canvas'), doResize);
         const el = attachedElement(100, 80);
 
         controller.resizeTo = el;
@@ -87,7 +87,7 @@ describe('ResizeController', () =>
     it('disconnects the element observer and stops resizing when set to null', () =>
     {
         const doResize = jest.fn();
-        const controller = new ResizeController(doResize);
+        const controller = new ResizeController(document.createElement('canvas'), doResize);
         const el = attachedElement();
 
         controller.resizeTo = el;
@@ -115,7 +115,7 @@ describe('ResizeController', () =>
     {
         const cancelSpy = jest.spyOn(globalThis, 'cancelAnimationFrame');
         const doResize = jest.fn();
-        const controller = new ResizeController(doResize);
+        const controller = new ResizeController(document.createElement('canvas'), doResize);
         const el = attachedElement();
 
         controller.resizeTo = el;

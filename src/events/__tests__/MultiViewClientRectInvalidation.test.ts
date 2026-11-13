@@ -47,16 +47,24 @@ async function setup()
         multiView: true,
     });
 
-    const canvas = renderer.canvas as HTMLCanvasElement;
+    const mainCanvas = renderer.canvas as HTMLCanvasElement;
+    const canvas = document.createElement('canvas');
 
-    // a fixed canvas at a known left/top so client->local mapping is deterministic
-    canvas.style.cssText = 'position: fixed; left: 0px; top: 0px; width: 100px; height: 100px;';
-    document.body.appendChild(canvas);
-    attachedCanvases.push(canvas);
+    canvas.width = 100;
+    canvas.height = 100;
+
+    // fixed canvases at known left/top so client->local mapping is deterministic. The main view is measured
+    // on every event, so the cache under test is the secondary canvas's.
+    mainCanvas.style.cssText = 'position: fixed; left: 0px; top: 0px; width: 100px; height: 100px;';
+    canvas.style.cssText = 'position: fixed; left: 200px; top: 0px; width: 100px; height: 100px;';
+    document.body.append(mainCanvas, canvas);
+    attachedCanvases.push(mainCanvas, canvas);
+
+    renderer.addView({ canvas });
 
     const scene = createScene();
 
-    renderer.render({ container: scene.stage });
+    renderer.render({ container: scene.stage, target: canvas });
 
     return { renderer, canvas, scene };
 }
@@ -73,20 +81,20 @@ describe('Multi-view client rect invalidation', () =>
         scene.graphics.on('pointerover', over);
         scene.graphics.on('pointermove', move);
 
-        // prime the cache against the canvas at left 0: over + move at client (25, 25) -> local (25, 25)
-        canvas.dispatchEvent(pointerEvent('pointerover', 25, 25));
-        document.dispatchEvent(pointerEvent('pointermove', 25, 25));
+        // prime the cache against the canvas at left 200: over + move at client (225, 25) -> local (25, 25)
+        canvas.dispatchEvent(pointerEvent('pointerover', 225, 25));
+        document.dispatchEvent(pointerEvent('pointermove', 225, 25));
 
         expect(move).toHaveBeenCalledTimes(1);
         expect(move.mock.calls[0][0].global.x).toBe(25);
 
         // move the canvas via CSS with NO scroll/resize event - the cache is now stale
-        canvas.style.left = '40px';
+        canvas.style.left = '240px';
 
         // a pointer enters at the shifted client coords: over invalidates, the following move
-        // re-measures against the live position. client (65, 25) on a canvas at left 40 -> local (25, 25)
-        canvas.dispatchEvent(pointerEvent('pointerover', 65, 25));
-        document.dispatchEvent(pointerEvent('pointermove', 65, 25));
+        // re-measures against the live position. client (265, 25) on a canvas at left 240 -> local (25, 25)
+        canvas.dispatchEvent(pointerEvent('pointerover', 265, 25));
+        document.dispatchEvent(pointerEvent('pointermove', 265, 25));
 
         expect(move).toHaveBeenCalledTimes(2);
         expect(move.mock.calls[1][0].global.x).toBe(25);
@@ -105,20 +113,45 @@ describe('Multi-view client rect invalidation', () =>
         scene.graphics.on('pointermove', move);
         scene.graphics.on('pointerdown', down);
 
-        // prime the cache against the canvas at left 0
-        document.dispatchEvent(pointerEvent('pointermove', 25, 25));
+        // prime the cache against the canvas at left 200
+        document.dispatchEvent(pointerEvent('pointermove', 225, 25));
 
         expect(move).toHaveBeenCalledTimes(1);
 
         // move the canvas via CSS with NO scroll/resize event
-        canvas.style.left = '40px';
+        canvas.style.left = '240px';
 
-        // a gesture down re-measures: client (65, 25) on a canvas at left 40 -> local (25, 25)
-        canvas.dispatchEvent(pointerEvent('pointerdown', 65, 25));
+        // a gesture down re-measures: client (265, 25) on a canvas at left 240 -> local (25, 25)
+        canvas.dispatchEvent(pointerEvent('pointerdown', 265, 25));
 
         expect(down).toHaveBeenCalledTimes(1);
         expect(down.mock.calls[0][0].global.x).toBe(25);
         expect(down.mock.calls[0][0].global.y).toBe(25);
+
+        renderer.destroy();
+    });
+
+    it('a render re-measures', async () =>
+    {
+        const { renderer, canvas, scene } = await setup();
+
+        const move = jest.fn();
+
+        scene.graphics.on('pointermove', move);
+
+        // prime the cache against the canvas at left 200
+        canvas.dispatchEvent(pointerEvent('pointerover', 225, 25));
+        document.dispatchEvent(pointerEvent('pointermove', 225, 25));
+
+        // move the canvas via CSS with NO scroll/resize event, then render the view's next frame
+        canvas.style.left = '240px';
+        renderer.render({ container: scene.stage, target: canvas });
+
+        // the pointer stays over the canvas: client (265, 25) on a canvas at left 240 -> local (25, 25)
+        document.dispatchEvent(pointerEvent('pointermove', 265, 25));
+
+        expect(move).toHaveBeenCalledTimes(2);
+        expect(move.mock.calls[1][0].global.x).toBe(25);
 
         renderer.destroy();
     });
@@ -131,11 +164,11 @@ describe('Multi-view client rect invalidation', () =>
 
         // one pointer-enter (the only allowed re-measure), then a burst of moves with no
         // intervening over/down: all of them map from the single cached rect
-        canvas.dispatchEvent(pointerEvent('pointerover', 25, 25));
+        canvas.dispatchEvent(pointerEvent('pointerover', 225, 25));
 
         for (let i = 0; i < 8; i++)
         {
-            document.dispatchEvent(pointerEvent('pointermove', 25 + i, 25 + i));
+            document.dispatchEvent(pointerEvent('pointermove', 225 + i, 25 + i));
         }
 
         expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
@@ -152,12 +185,12 @@ describe('Multi-view client rect invalidation', () =>
         // over primes the cache (one measure); out must NOT invalidate, so the following move
         // is still served from cache (no extra measure). The view binds pointerleave for the
         // out phase, which is routed through the same over/out handler.
-        canvas.dispatchEvent(pointerEvent('pointerover', 25, 25));
+        canvas.dispatchEvent(pointerEvent('pointerover', 225, 25));
 
         const spy = jest.spyOn(canvas, 'getBoundingClientRect');
 
-        canvas.dispatchEvent(pointerEvent('pointerleave', 25, 25));
-        document.dispatchEvent(pointerEvent('pointermove', 30, 30));
+        canvas.dispatchEvent(pointerEvent('pointerleave', 225, 25));
+        document.dispatchEvent(pointerEvent('pointermove', 230, 30));
 
         expect(spy).not.toHaveBeenCalled();
 

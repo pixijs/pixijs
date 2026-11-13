@@ -111,8 +111,6 @@ describe('RenderView options', () =>
         const canvasB = attachedCanvas();
         const view = app.addView({ canvas: canvasB });
 
-        // render() mutates `options.clear ??= background.clearBeforeRender`, so capture the value
-        // RenderView passed in BEFORE the renderer fills the default
         let capturedClear: RenderOptions['clear'] = true;
         const renderSpy = jest.fn((options: RenderOptions) =>
         {
