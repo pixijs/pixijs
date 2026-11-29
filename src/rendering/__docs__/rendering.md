@@ -168,6 +168,7 @@ canvas. During a render, `renderer.clear()` clears the target being drawn to.
 In the `addView` options, `resolution` and `autoDensity` default to the renderer's settings, and `events`,
 `accessibility`, and `dom` default to `true`. Per-view `antialias` and `transparent` only apply on WebGPU;
 WebGL multiView draws every canvas through one shared context, so every canvas uses the renderer's settings.
+On WebGPU every canvas is set up in the main canvas's `format`.
 
 WebGL multiView renders into one hidden canvas and copies each render to its target. That canvas is as large
 as the largest view on each axis. Every render copies all of it, and clears all of it unless `clear` is

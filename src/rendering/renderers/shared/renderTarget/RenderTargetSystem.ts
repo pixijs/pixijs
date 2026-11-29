@@ -1287,7 +1287,7 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
 
         if (CanvasSource.test(renderSurface))
         {
-            // only a CanvasSource created by this lookup gets the default below; an existing one may
+            // only a CanvasSource created by this lookup gets the defaults below; an existing one may
             // carry a value a caller (e.g. ViewSystem.addView) set
             const isNewSource = !hasCachedCanvasTexture(renderSurface as ICanvas);
             const canvasSource = getCanvasTexture(renderSurface as ICanvas).source;
@@ -1297,6 +1297,10 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
                 // match the main view: transparent when the background alpha is below 1. On WebGPU this
                 // picks the canvas alphaMode. Pass a CanvasSource as the target to control it explicitly
                 canvasSource.transparent = this._renderer.background.alpha < 1;
+
+                // WebGPU sets the canvas up in this format and keys its pipelines by it, so every canvas
+                // shares the main one's: the browser's preferred format unless the renderer was given one
+                canvasSource.format = this._renderer.view.texture.source.format;
             }
 
             renderSurface = canvasSource;

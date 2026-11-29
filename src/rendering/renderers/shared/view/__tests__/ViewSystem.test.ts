@@ -321,6 +321,43 @@ describe('ViewSystem views', () =>
             expect(hasBlendedEdge(canvas)).toBe(blended);
         });
 
+        it.each([
+            ['an added view', (renderer: Renderer, canvas: HTMLCanvasElement) => renderer.addView({ canvas }).source],
+            ['a canvas passed as a target', (renderer: Renderer, canvas: HTMLCanvasElement) =>
+                renderer.renderTarget.getRenderTarget(canvas).colorTexture],
+        ])('should set up %s in the main canvas\'s format', async (_name, sourceOf) =>
+        {
+            const preferred = navigator.gpu.getPreferredCanvasFormat();
+            const originalFormat = TextureSource.defaultOptions.format;
+
+            // set the texture default to the other format, so a canvas that just took it fails the test
+            TextureSource.defaultOptions.format = preferred === 'bgra8unorm' ? 'rgba8unorm' : 'bgra8unorm';
+
+            try
+            {
+                const renderer = await createRenderer({ width: 16, height: 16 });
+                const canvas = createCanvas({ width: 16, height: 16 });
+
+                const source = sourceOf(renderer, canvas);
+
+                renderer.render({ container: new Container(), target: canvas, clearColor: [0, 0, 1, 1] });
+
+                expect(source.format).toBe(preferred);
+                expect(readPixel(canvas, 8, 8)).toEqual([0, 0, 255, 255]);
+            }
+            finally
+            {
+                TextureSource.defaultOptions.format = originalFormat;
+            }
+        });
+
+        it('should give an added view the format the renderer was created with', async () =>
+        {
+            const renderer = await createRenderer({ format: 'rgba16float' });
+
+            expect(renderer.addView({ canvas: createCanvas() }).source.format).toBe('rgba16float');
+        });
+
         it.each([false, true])('should draw a transparent view with alpha, rendered to before addView: %s',
             async (renderedBefore) =>
             {
