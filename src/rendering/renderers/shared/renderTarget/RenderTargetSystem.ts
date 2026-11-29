@@ -155,7 +155,6 @@ export interface RenderTargetAdaptor<RENDER_TARGET extends RendererRenderTarget>
      * @param {RenderTarget} renderTarget - the render target to clear
      * @param {CLEAR_OR_BOOL} clear - the clear mode to use. Can be true or a CLEAR number 'COLOR | DEPTH | STENCIL' 0b111*
      * @param {RgbaArray} [clearColor] - the color to clear to
-     * @param {boolean} [standalone] - true when no render is in progress, so no pass or command encoder is open
      * @param {Rectangle} [viewport] - the viewport to use
      * @param {number} [mipLevel] - the mip level to clear (subresource)
      * @param {number} [layer] - the array layer to clear (subresource)
@@ -164,8 +163,6 @@ export interface RenderTargetAdaptor<RENDER_TARGET extends RendererRenderTarget>
         renderTarget: RenderTarget,
         clear: CLEAR_OR_BOOL,
         clearColor?: RgbaArray,
-        /** true when no render is in progress, so no pass or command encoder is open */
-        standalone?: boolean,
         /** the viewport to use */
         viewport?: Rectangle,
         /** mip level to clear (subresource) */
@@ -742,94 +739,53 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
     /**
      * Clears a render surface, or the bound target when `target` is omitted
      *
-     * Works during a render and outside one. Outside a render the adaptor binds (WebGL) or encodes
-     * (WebGPU) the clear itself. Either way the current binding is unchanged afterwards.
+     * Between renders it clears any surface, e.g. a secondary canvas, and leaves the binding unchanged.
+     * During a render it clears the bound target.
      * @param target - the surface to clear; defaults to the bound target
      * @param clear - which buffers to clear
      * @param clearColor - the color to clear to
-     * @param mipLevel - the mip level to clear; defaults to the bound one for the bound target, otherwise 0
-     * @param layer - the array layer to clear; defaults to the bound one for the bound target, otherwise 0
+     * @param mipLevel - the mip level to clear
+     * @param layer - the array layer to clear
      */
     public clear(
         target?: RenderSurface,
         clear: CLEAR_OR_BOOL = CLEAR.ALL,
         clearColor?: RgbaArray,
-        mipLevel?: number,
-        layer?: number,
+        mipLevel = this.mipLevel,
+        layer = this.layer,
     )
     {
         if (!clear) return;
 
         const standalone = this._renderingDepth === 0;
+        let renderTarget = this.renderTarget;
+        let viewport = this.viewport;
 
-        // GL clears whatever framebuffer is bound, so another target needs binding first. It defaults to
-        // mip 0 / layer 0, since the current binding's mip/layer can be out of range for it. Clearing the
-        // bound target skips the rebind, which keeps a sub-frame viewport and the active mip/layer (e.g. a
-        // stencil clear while rendering to an array layer).
-        if (target && target !== this.renderTarget)
+        if (target && target !== renderTarget)
         {
-            const targetMipLevel = mipLevel ?? 0;
-            const targetLayer = layer ?? 0;
+            renderTarget = this.getRenderTarget(target);
 
-            // binding would begin a pass on WebGPU's null command encoder, so clear without binding
             if (standalone)
             {
-                const rt = this.getRenderTarget(target);
-
                 // grow the WebGL multiView canvas to fit the target
-                this.adaptor.prerender?.(rt);
+                this.adaptor.prerender?.(renderTarget);
 
                 // bind() normally does this; without it a resized target clears a stale MSAA texture
-                this._syncGpuRenderTargetSize(rt);
+                this._syncGpuRenderTargetSize(renderTarget);
 
-                // the full size of the requested mip
-                const source = rt.colorTexture;
-                const viewport = new Rectangle(
-                    0, 0,
-                    Math.max(source.pixelWidth >> targetMipLevel, 1),
-                    Math.max(source.pixelHeight >> targetMipLevel, 1),
-                );
-
-                this.adaptor.clear(rt, clear, clearColor, standalone, viewport, targetMipLevel, targetLayer);
-
-                return;
+                // the bound viewport belongs to another target; with none the adaptor clears all of this one
+                viewport = undefined;
             }
-
-            // mid-render: clear through the live pass, then restore the live binding (not the stack top)
-            const previousBind = this.renderTarget ? this.getBindState() : null;
-
-            const rt = this.bind({ target, clear: false, mipLevel: targetMipLevel, layer: targetLayer });
-
-            this.adaptor.prerender?.(rt);
-
-            this.adaptor.clear(
-                rt,
-                clear,
-                clearColor,
-                standalone,
-                this.viewport,
-                targetMipLevel,
-                targetLayer
-            );
-
-            // getBindState sets clear to NONE, so rebinding does not clear again
-            if (previousBind)
-            {
-                this.bind(previousBind);
-            }
-
-            return;
         }
 
-        this.adaptor.clear(
-            this.renderTarget,
-            clear,
-            clearColor,
-            standalone,
-            this.viewport,
-            mipLevel ?? this.mipLevel,
-            layer ?? this.layer
-        );
+        this.adaptor.clear(renderTarget, clear, clearColor, viewport, mipLevel, layer);
+
+        // a render presents in postrender. WebGL multiView cleared the shared context canvas, so copy it
+        // to the target's canvas, unless only depth or stencil was cleared and its pixels are unchanged
+        if (standalone && (clear === true || clear & CLEAR.COLOR))
+        {
+            this.presentRenderSurface(renderTarget);
+        }
     }
 
     /**

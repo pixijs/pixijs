@@ -68,7 +68,7 @@ import { Application, type Container, DOMContainer, type FederatedPointerEvent, 
     });
   }
 
-  // The primary view renders app.stage to app.canvas, as in a single-canvas app.
+  // The main view renders app.stage to app.canvas, as in a single-canvas app.
   app.canvas.style.borderRadius = '8px';
   row.appendChild(app.canvas);
   buildScene(app.stage, 'View A', 0xffcc00);

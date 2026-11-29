@@ -1,10 +1,19 @@
 import { Container } from '../Container';
 import '../../text/init';
-import { describeLocalOnly, getWebGLRenderer, getWebGPURenderer, itLocalOnly } from '@test-utils';
+import {
+    cleanupAfterEach,
+    createCanvas,
+    describeLocalOnly,
+    getWebGLRenderer,
+    getWebGPURenderer,
+    trackForCleanup,
+} from '@test-utils';
 import { RenderTexture, Texture } from '~/rendering';
 import { Sprite, Text } from '~/scene';
 
-import type { Renderer } from '~/rendering';
+import type { Renderer, RendererOptions } from '~/rendering';
+
+cleanupAfterEach();
 
 function describeCachedContainerMove(createRenderer: () => Promise<Renderer>): void
 {
@@ -55,14 +64,53 @@ function describeCachedContainerMove(createRenderer: () => Promise<Renderer>): v
     });
 }
 
-function createCanvas(width = 100, height = 100)
+function describeCacheResolution(createRenderer: (options?: Partial<RendererOptions>) => Promise<Renderer>): void
 {
-    const canvas = document.createElement('canvas');
+    function cachedText(): Container
+    {
+        const container = new Container();
 
-    canvas.width = width;
-    canvas.height = height;
+        container.addChild(new Text({ text: 'hello world' }));
+        container.cacheAsTexture(true);
 
-    return canvas;
+        return container;
+    }
+
+    it('should cache at the resolution of the added view it renders to', async () =>
+    {
+        const renderer = await createRenderer({ resolution: 1 });
+        const canvas = createCanvas();
+        const view = renderer.addView({ canvas, resolution: 3 });
+        const container = cachedText();
+
+        renderer.render({ container, target: canvas });
+
+        expect(view.resolution).toEqual(3);
+        expect(container.renderGroup.texture.source.resolution).toEqual(3);
+    });
+
+    it('should cache a main view group at the renderer resolution and antialias', async () =>
+    {
+        const renderer = await createRenderer({ resolution: 2, antialias: false });
+        const container = cachedText();
+
+        renderer.render(container);
+
+        expect(container.renderGroup.texture.source.resolution).toEqual(2);
+        expect(container.renderGroup.texture.source.antialias).toEqual(false);
+        expect(renderer.view.activeView).toBe(renderer.views[0]);
+    });
+
+    it('should cache at the renderer resolution when rendering to a texture', async () =>
+    {
+        const renderer = await createRenderer({ resolution: 1 });
+        const container = cachedText();
+
+        renderer.render({ container, target: RenderTexture.create({ width: 64, height: 64, resolution: 2 }) });
+
+        expect(container.renderGroup.texture.source.resolution).toEqual(1);
+        expect(renderer.view.activeView).toBeNull();
+    });
 }
 
 describe('RenderGroupSystem', () =>
@@ -132,60 +180,6 @@ describe('RenderGroupSystem', () =>
 
         expect(container.renderGroup.texture._source.scaleMode).toEqual('nearest');
     });
-
-    it('should cache a render group texture at the active secondary view resolution', async () =>
-    {
-        const renderer = await getWebGLRenderer({ resolution: 1, multiView: true });
-        const canvas = createCanvas();
-        const view = renderer.addView({ canvas, resolution: 3 });
-
-        const container = new Container();
-
-        container.addChild(new Text({ text: 'hello world' }));
-        container.cacheAsTexture(true);
-
-        renderer.render({ container, target: canvas });
-
-        expect(view.resolution).toEqual(3);
-        expect(container.renderGroup.texture._source._resolution).toEqual(3);
-
-        renderer.destroy();
-    });
-
-    it('should cache a main-view render group texture at the renderer resolution and antialias', async () =>
-    {
-        const renderer = await getWebGLRenderer({ resolution: 1, antialias: false });
-        const container = new Container();
-
-        container.addChild(new Text({ text: 'hello world' }));
-        container.cacheAsTexture(true);
-
-        renderer.render(container);
-
-        expect(container.renderGroup.texture._source._resolution).toEqual(renderer.view.resolution);
-        expect(container.renderGroup.texture._source.antialias).toEqual(renderer.view.antialias);
-
-        renderer.destroy();
-    });
-
-    itLocalOnly('should cache a render group texture at the active secondary view resolution (WebGPU)', async () =>
-    {
-        const renderer = await getWebGPURenderer({ resolution: 1 });
-        const canvas = createCanvas();
-        const view = renderer.addView({ canvas, resolution: 3 });
-
-        const container = new Container();
-
-        container.addChild(new Text({ text: 'hello world' }));
-        container.cacheAsTexture(true);
-
-        renderer.render({ container, target: canvas });
-
-        expect(view.resolution).toEqual(3);
-        expect(container.renderGroup.texture._source._resolution).toEqual(3);
-
-        renderer.destroy();
-    });
 });
 
 describe('RenderGroupSystem cacheAsTexture on WebGL', () =>
@@ -202,4 +196,16 @@ describe('RenderGroupSystem cacheAsTexture on WebGL1', () =>
 describeLocalOnly('RenderGroupSystem cacheAsTexture on WebGPU', () =>
 {
     describeCachedContainerMove(() => getWebGPURenderer());
+});
+
+describe.each([false, true])('RenderGroupSystem cacheAsTexture resolution on WebGL multiView, useBackBuffer: %s',
+    (useBackBuffer) =>
+    {
+        describeCacheResolution(async (options) =>
+            trackForCleanup(await getWebGLRenderer({ ...options, multiView: true, useBackBuffer })));
+    });
+
+describeLocalOnly('RenderGroupSystem cacheAsTexture resolution on WebGPU', () =>
+{
+    describeCacheResolution(async (options) => trackForCleanup(await getWebGPURenderer(options)));
 });

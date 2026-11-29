@@ -253,7 +253,10 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
             this._sourceDestroyHandlers.delete(source);
         }
 
-        backBufferTexture.destroy();
+        // the present shader can still hold this source, and destroying a bound source warns
+        this._bigTriangleShader.resources.uTexture = Texture.WHITE.source;
+        // the source is this system's own, and keeps its GL texture and framebuffer until destroyed
+        backBufferTexture.destroy(true);
         this._backBufferTextures.delete(source);
 
         if (this._backBufferTexture === backBufferTexture)

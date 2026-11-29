@@ -9,6 +9,7 @@ import { describeLocalOnly, getWebGLRenderer, getWebGPURenderer } from '@test-ut
 import { AlphaFilter } from '~/filters/defaults/alpha/AlphaFilter';
 import { Rectangle } from '~/maths/shapes/Rectangle';
 import { Container } from '~/scene/container/Container';
+import { RenderContainer } from '~/scene/container/RenderContainer';
 import { Graphics } from '~/scene/graphics/shared/Graphics';
 
 import type { WebGLRenderer } from '../gl/WebGLRenderer';
@@ -675,6 +676,27 @@ describe('RenderTargetSystem push/pop replay', () =>
 
         expect(renderTarget.viewport.width).toBe(16);
         expect(renderTarget.viewport.height).toBe(8);
+    });
+
+    it('keeps a pushed frame\'s viewport through a mid-render clear with no target', async () =>
+    {
+        renderer = await getWebGLRenderer({ width: 16, height: 16 }) as WebGLRenderer;
+
+        const { renderTarget } = renderer;
+        let viewportAfterClear: number[] = [];
+
+        // pushed as a cacheAsTexture render group pushes its frame
+        const probe = new RenderContainer((r) =>
+        {
+            renderTarget.push({ target: createTarget(), clear: true, frame: new Rectangle(0, 0, 8, 8) });
+            r.clear({ clearColor: [0, 0, 0, 1] });
+            viewportAfterClear = [renderTarget.viewport.width, renderTarget.viewport.height];
+            renderTarget.pop();
+        });
+
+        renderer.render({ container: probe });
+
+        expect(viewportAfterClear).toEqual([8, 8]);
     });
 
     it('throws on an unbalanced pop', async () =>

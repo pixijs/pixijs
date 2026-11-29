@@ -208,7 +208,59 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
                 || gpuRenderTarget._attachedLayer !== layer)
         )
         {
-            this._attachSubresource(renderTarget, gpuRenderTarget, mipLevel, layer);
+            renderTarget.colorAttachments.forEach((attachment, i) =>
+            {
+                const colorTexture = attachment.texture;
+                const glSource = this._renderer.texture.getGlSource(colorTexture);
+
+                if (glSource.target === gl.TEXTURE_2D)
+                {
+                    if (layer !== 0)
+                    {
+                        throw new Error('[RenderTargetSystem] layer must be 0 when rendering to 2D textures in WebGL.');
+                    }
+
+                    gl.framebufferTexture2D(
+                        gl.FRAMEBUFFER,
+                        gl.COLOR_ATTACHMENT0 + i,
+                        gl.TEXTURE_2D,
+                        glSource.texture,
+                        mipLevel
+                    );
+                }
+                else if (glSource.target === gl.TEXTURE_2D_ARRAY || glSource.target === gl.TEXTURE_3D)
+                {
+                    gl.framebufferTextureLayer(
+                        gl.FRAMEBUFFER,
+                        gl.COLOR_ATTACHMENT0 + i,
+                        glSource.texture,
+                        mipLevel,
+                        layer
+                    );
+                }
+                else if (glSource.target === gl.TEXTURE_CUBE_MAP)
+                {
+                    if (layer < 0 || layer > 5)
+                    {
+                        throw new Error('[RenderTargetSystem] Cube map layer must be between 0 and 5.');
+                    }
+
+                    gl.framebufferTexture2D(
+                        gl.FRAMEBUFFER,
+                        gl.COLOR_ATTACHMENT0 + i,
+                        gl.TEXTURE_CUBE_MAP_POSITIVE_X + layer,
+                        glSource.texture,
+                        mipLevel
+                    );
+                }
+                else
+                {
+                    throw new Error('[RenderTargetSystem] Unsupported texture target for render-to-layer in WebGL.');
+                }
+            });
+
+            gpuRenderTarget._attachedMipLevel = mipLevel;
+            gpuRenderTarget._attachedLayer = layer;
         }
 
         // the root target renders to the canvas, whose context owns its depth/stencil buffers
@@ -272,7 +324,7 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
             );
         }
 
-        this.clear(renderTarget, clear, clearColor, false);
+        this.clear(renderTarget, clear, clearColor);
 
         // switch on only what the bound program writes; a program bound later does the same
         // through GlShaderSystem
@@ -375,78 +427,6 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
         }
 
         return buffers;
-    }
-
-    /**
-     * Attaches each color texture to the bound framebuffer at the given mip level and layer, and records
-     * them on the gpu render target. The caller binds `gpuRenderTarget.framebuffer` first.
-     * @param renderTarget - the render target whose color textures are attached
-     * @param gpuRenderTarget - its gpu render target (holds the attachment trackers)
-     * @param mipLevel - the mip level to attach
-     * @param layer - the array layer / cube face to attach
-     */
-    private _attachSubresource(
-        renderTarget: RenderTarget,
-        gpuRenderTarget: GlRenderTarget,
-        mipLevel: number,
-        layer: number
-    ): void
-    {
-        const gl = this._renderer.gl;
-
-        renderTarget.colorAttachments.forEach((attachment, i) =>
-        {
-            const colorTexture = attachment.texture;
-            const glSource = this._renderer.texture.getGlSource(colorTexture);
-
-            if (glSource.target === gl.TEXTURE_2D)
-            {
-                if (layer !== 0)
-                {
-                    throw new Error('[RenderTargetSystem] layer must be 0 when rendering to 2D textures in WebGL.');
-                }
-
-                gl.framebufferTexture2D(
-                    gl.FRAMEBUFFER,
-                    gl.COLOR_ATTACHMENT0 + i,
-                    gl.TEXTURE_2D,
-                    glSource.texture,
-                    mipLevel
-                );
-            }
-            else if (glSource.target === gl.TEXTURE_2D_ARRAY || glSource.target === gl.TEXTURE_3D)
-            {
-                gl.framebufferTextureLayer(
-                    gl.FRAMEBUFFER,
-                    gl.COLOR_ATTACHMENT0 + i,
-                    glSource.texture,
-                    mipLevel,
-                    layer
-                );
-            }
-            else if (glSource.target === gl.TEXTURE_CUBE_MAP)
-            {
-                if (layer < 0 || layer > 5)
-                {
-                    throw new Error('[RenderTargetSystem] Cube map layer must be between 0 and 5.');
-                }
-
-                gl.framebufferTexture2D(
-                    gl.FRAMEBUFFER,
-                    gl.COLOR_ATTACHMENT0 + i,
-                    gl.TEXTURE_CUBE_MAP_POSITIVE_X + layer,
-                    glSource.texture,
-                    mipLevel
-                );
-            }
-            else
-            {
-                throw new Error('[RenderTargetSystem] Unsupported texture target for render-to-layer in WebGL.');
-            }
-        });
-
-        gpuRenderTarget._attachedMipLevel = mipLevel;
-        gpuRenderTarget._attachedLayer = layer;
     }
 
     public finishRenderPass(renderTarget?: RenderTarget)
@@ -576,19 +556,16 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
      * @param renderTarget - the target to clear
      * @param clear - what to clear
      * @param clearColor - the colour for attachments without a `clearValue`
-     * @param standalone - true when no render is in progress: the target's framebuffer is bound for the
-     * clear, then the previous one is restored
      * @param _viewport - unused on WebGL
-     * @param mipLevel - the mip level a standalone clear attaches
+     * @param _mipLevel - unused on WebGL
      * @param layer - must be 0 on WebGL
      */
     public clear(
         renderTarget: RenderTarget,
         clear: CLEAR_OR_BOOL,
         clearColor?: RgbaArray,
-        standalone = false,
         _viewport?: Rectangle,
-        mipLevel = 0,
+        _mipLevel = 0,
         layer = 0
     )
     {
@@ -621,6 +598,15 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
 
         const gl = this._renderer.gl;
         const renderTargetSystem = this._renderTargetSystem;
+        const glRenderTarget = renderTarget ? renderTargetSystem.getGpuRenderTarget(renderTarget) : null;
+
+        // outside a render no pass has bound the target. During one the open pass's framebuffer stays bound,
+        // as before multi-view: rebinding would send the rest of the pass to the named target
+        // eslint-disable-next-line dot-notation
+        if (glRenderTarget && renderTargetSystem['_renderingDepth'] === 0)
+        {
+            this.bindFramebuffer(glRenderTarget.framebuffer);
+        }
 
         // gl.clear's depth write is masked by gl.depthMask, which 2D rendering
         // (State.for2d) leaves disabled — force it on for the clear, then restore
@@ -628,53 +614,8 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
 
         if (forceDepthMask) gl.depthMask(true);
 
-        // outside a render no pass has bound the target's framebuffer, so bind it here and restore the
-        // previous one afterwards
-        const standaloneTarget = (standalone && renderTarget)
-            ? renderTargetSystem.getGpuRenderTarget(renderTarget)
-            : null;
-
-        // save the raw GL binding: re-resolving the system's render target on restore would rebuild one
-        // released since the last render
-        const previousFramebuffer = standaloneTarget
-            ? gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
-            : null;
-
-        if (standaloneTarget)
+        if (clear & CLEAR.COLOR)
         {
-            // the same mip checks as startRenderPass
-            if (mipLevel > 0 && !renderTarget.isRoot)
-            {
-                if (standaloneTarget.msaa)
-                {
-                    throw new Error(
-                        '[RenderTargetSystem] Clearing mip levels is not supported with MSAA render targets.'
-                    );
-                }
-
-                if (this._renderer.context.webGLVersion < 2)
-                {
-                    throw new Error('[RenderTargetSystem] Clearing mip levels requires WebGL2.');
-                }
-            }
-
-            this.bindFramebuffer(standaloneTarget.framebuffer);
-
-            // root targets have no mips to attach. startRenderPass re-attaches its own mip when this
-            // one differs, so the attachment needs no restore
-            if (!renderTarget.isRoot && standaloneTarget._attachedMipLevel !== mipLevel)
-            {
-                this._attachSubresource(renderTarget, standaloneTarget, mipLevel, 0);
-            }
-        }
-
-        // read before the color clear below, which drops the COLOR bit once it clears each attachment alone
-        const clearsColor = !!(clear & CLEAR.COLOR);
-
-        if (clearsColor)
-        {
-            const glRenderTarget = renderTarget ? renderTargetSystem.getGpuRenderTarget(renderTarget) : null;
-
             // gl.clear knows one colour, clears every attachment, and rejects an integer one outright, so it
             // only serves a target with one non-integer attachment. Anything else clears each attachment on
             // its own, to its own value, with the clearBuffer call its format takes. WebGL2 only: WebGL1 has
@@ -714,19 +655,6 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
         if (clear) gl.clear(clear);
 
         if (forceDepthMask) gl.depthMask(false);
-
-        if (standaloneTarget)
-        {
-            // the clear hit the MSAA renderbuffers, but sampling reads the resolve texture, which only
-            // finishRenderPass blits to
-            if (standaloneTarget.msaa && clearsColor)
-            {
-                this.finishRenderPass(renderTarget);
-            }
-
-            // a later clear of the bound target skips the bind, so it must find the previous framebuffer
-            this.bindFramebuffer(previousFramebuffer);
-        }
     }
 
     /**

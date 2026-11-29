@@ -1,5 +1,18 @@
-import { getWebGLRenderer } from '@test-utils';
-import { CanvasPool, TexturePool } from '~/rendering';
+import {
+    cleanupAfterEach,
+    createCanvas,
+    describeLocalOnly,
+    getWebGLRenderer,
+    getWebGPURenderer,
+    readPixel,
+    trackForCleanup,
+} from '@test-utils';
+import { CanvasPool, RenderTexture, TexturePool } from '~/rendering';
+import { Container, Graphics } from '~/scene';
+
+import type { CanvasViewOptions, Renderer, RendererOptions } from '~/rendering';
+
+type CreateRenderer = (options?: Partial<RendererOptions>) => Promise<Renderer>;
 
 describe('ViewSystem', () =>
 {
@@ -107,5 +120,188 @@ describe('ViewSystem', () =>
         expect([canvas.width, canvas.height]).toEqual([2048, 1024]);
 
         TexturePool.returnTexture(texture);
+    });
+});
+
+function describeViews(createRenderer: CreateRenderer): void
+{
+    it.each<[string, Partial<RendererOptions>, Omit<CanvasViewOptions, 'canvas'>, boolean, boolean]>([
+        ['the renderer', { antialias: true, backgroundAlpha: 0.5 }, {}, true, true],
+        ['the view', { antialias: true, backgroundAlpha: 1 }, { antialias: false, transparent: true }, false, true],
+        ['an opaque background', { backgroundAlpha: 1 }, {}, false, false],
+    ])('should take antialias and transparent from %s', async (_from, options, viewOptions, antialias, transparent) =>
+    {
+        const renderer = await createRenderer(options);
+        const view = renderer.addView({ ...viewOptions, canvas: createCanvas() });
+
+        expect(view.antialias).toBe(antialias);
+        expect(view.transparent).toBe(transparent);
+    });
+
+    it('should resolve each canvas to its own view and the main target to the main view', async () =>
+    {
+        const renderer = await createRenderer();
+        const canvases = [createCanvas(), createCanvas(), createCanvas()];
+        const views = canvases.map((canvas) => renderer.addView({ canvas }));
+
+        canvases.forEach((canvas, i) => expect(renderer.view.viewForTarget(canvas)).toBe(views[i]));
+        expect(renderer.view.viewForTarget(renderer.view.renderTarget)).toBe(renderer.views[0]);
+    });
+
+    it('should return the existing view when a canvas is added twice', async () =>
+    {
+        const renderer = await createRenderer();
+        const canvas = createCanvas();
+        const view = renderer.addView({ canvas });
+
+        expect(renderer.addView({ canvas })).toBe(view);
+        expect(renderer.views).toEqual([renderer.views[0], view]);
+
+        renderer.removeView(view);
+
+        expect(renderer.view.viewForTarget(canvas)).toBeNull();
+    });
+
+    it('should resolve a texture target to no view', async () =>
+    {
+        const renderer = await createRenderer();
+
+        renderer.addView({ canvas: createCanvas() });
+
+        expect(renderer.view.viewForTarget(RenderTexture.create({ width: 64, height: 64 }))).toBeNull();
+    });
+
+    it('should forget a removed view and keep resolving the others', async () =>
+    {
+        const renderer = await createRenderer();
+        const [canvasA, canvasB, canvasC] = [createCanvas(), createCanvas(), createCanvas()];
+        const viewA = renderer.addView({ canvas: canvasA });
+        const viewB = renderer.addView({ canvas: canvasB });
+        const viewC = renderer.addView({ canvas: canvasC });
+
+        renderer.removeView(viewB);
+
+        expect(renderer.views).toEqual([renderer.views[0], viewA, viewC]);
+        expect(renderer.view.viewForTarget(canvasB)).toBeNull();
+        expect(renderer.view.viewForTarget(canvasA)).toBe(viewA);
+        expect(renderer.view.viewForTarget(canvasC)).toBe(viewC);
+        expect(renderer.view.viewForTarget(renderer.view.renderTarget)).toBe(renderer.views[0]);
+    });
+
+    it('should destroy the canvas source addView created when the view is removed', async () =>
+    {
+        const renderer = await createRenderer();
+        const view = renderer.addView({ canvas: createCanvas() });
+
+        renderer.removeView(view);
+
+        expect(view.source.destroyed).toBe(true);
+    });
+
+    it('should draw to a canvas added again after its view was removed', async () =>
+    {
+        const renderer = await createRenderer();
+        const canvas = createCanvas({ width: 16, height: 16 });
+        const first = renderer.addView({ canvas });
+
+        renderer.render({ container: new Container(), target: canvas });
+        renderer.removeView(first);
+
+        const second = renderer.addView({ canvas });
+
+        renderer.render({ container: new Container(), target: canvas, clearColor: [0, 0, 1, 1] });
+
+        expect(renderer.view.viewForTarget(canvas)).toBe(second);
+        expect(readPixel(canvas, 8, 8)).toEqual([0, 0, 255, 255]);
+    });
+
+    it('should keep the main view when asked to remove it', async () =>
+    {
+        const renderer = await createRenderer({ width: 16, height: 16, background: 0xff0000 });
+        const main = renderer.views[0];
+
+        renderer.removeView(main);
+        renderer.render({ container: new Container() });
+
+        expect(renderer.views).toEqual([main]);
+        expect(readPixel(renderer.canvas as HTMLCanvasElement, 8, 8)).toEqual([255, 0, 0, 255]);
+    });
+
+    it('should not collect canvas source listeners when a canvas is added and removed repeatedly', async () =>
+    {
+        const renderer = await createRenderer();
+        const canvas = createCanvas();
+
+        // rendered to first, so the canvas source outlives each removed view
+        renderer.render({ container: new Container(), target: canvas });
+
+        const first = renderer.addView({ canvas });
+        const { source } = first;
+
+        renderer.removeView(first);
+
+        const destroyListeners = source.listenerCount('destroy');
+        const resizeListeners = source.listenerCount('resize');
+
+        for (let i = 0; i < 10; i++)
+        {
+            renderer.removeView(renderer.addView({ canvas }));
+        }
+
+        expect(source.listenerCount('destroy')).toBe(destroyListeners);
+        expect(source.listenerCount('resize')).toBe(resizeListeners);
+    });
+}
+
+describe('ViewSystem views', () =>
+{
+    cleanupAfterEach();
+
+    describe('on WebGL with multiView', () =>
+    {
+        describeViews(async (options) => trackForCleanup(await getWebGLRenderer({ ...options, multiView: true })));
+    });
+
+    describeLocalOnly('on WebGPU', () =>
+    {
+        const createRenderer: CreateRenderer = async (options) => trackForCleanup(await getWebGPURenderer(options));
+
+        describeViews(createRenderer);
+
+        // MSAA blends the pixels a diagonal edge crosses; without it each pixel is either covered or not
+        const hasBlendedEdge = (canvas: HTMLCanvasElement): boolean =>
+            Array.from({ length: 16 }, (_, x) => readPixel(canvas, x, 8)[0]).some((red) => red > 0 && red < 255);
+
+        it.each([
+            ['should draw a view without antialias with hard edges', false, false, false],
+            ['should antialias a view added with antialias', true, false, true],
+            ['should antialias a canvas rendered to before addView with antialias', true, true, true],
+        ])('%s', async (_name, antialias, renderedBefore, blended) =>
+        {
+            const renderer = await createRenderer({ width: 16, height: 16 });
+            const canvas = createCanvas({ width: 16, height: 16 });
+            const triangle = new Graphics().poly([0, 0, 16, 0, 0, 16]).fill(0xffffff);
+
+            if (renderedBefore) renderer.render({ container: new Container(), target: canvas });
+
+            renderer.addView({ canvas, antialias });
+            renderer.render({ container: triangle, target: canvas, clearColor: [0, 0, 0, 1] });
+
+            expect(hasBlendedEdge(canvas)).toBe(blended);
+        });
+
+        it.each([false, true])('should draw a transparent view with alpha, rendered to before addView: %s',
+            async (renderedBefore) =>
+            {
+                const renderer = await createRenderer({ width: 16, height: 16 });
+                const canvas = createCanvas({ width: 16, height: 16 });
+
+                if (renderedBefore) renderer.render({ container: new Container(), target: canvas });
+
+                renderer.addView({ canvas, transparent: true });
+                renderer.render({ container: new Container(), target: canvas, clearColor: [0, 0, 0, 0] });
+
+                expect(readPixel(canvas, 8, 8)).toEqual([0, 0, 0, 0]);
+            });
     });
 });

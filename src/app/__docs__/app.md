@@ -103,13 +103,13 @@ WebGPU falls back to WebGL where WebGPU isn't available. Each {@link RenderView}
 has its own `stage`, and `app.render()` draws every enabled view each frame. Events, accessibility and
 `DOMContainer` elements work on each canvas separately.
 
-The main canvas is {@link Application#primaryView}, always `app.views[0]`. Its stage is `app.stage`.
+The main canvas is {@link Application#mainView}, always `app.views[0]`. Its stage is `app.stage`.
 
 ```ts
 const app = new Application();
 
 await app.init({ multiView: true });
-document.body.appendChild(app.canvas); // the primary view draws app.stage here
+document.body.appendChild(app.canvas); // the main view draws app.stage here
 
 const minimap = app.addView({
   canvas: document.querySelector<HTMLCanvasElement>('#minimap'),
@@ -120,7 +120,7 @@ const minimap = app.addView({
 minimap.stage.addChild(mapSprite);
 
 minimap.enabled = false; // pause it
-app.removeView(minimap); // or minimap.destroy(); the primary view can't be removed
+app.removeView(minimap); // or minimap.destroy(); the main view can't be removed
 ```
 
 Removing a view releases its canvas, so a panel that mounts and unmounts doesn't keep old canvases alive.
@@ -130,7 +130,7 @@ If you omit `canvas`, the view creates one but doesn't attach it; append `view.c
 events, accessibility or DOM elements can work on it.
 
 Each added view clears to its `clearColor`, or the renderer's background, before it renders. The app's
-`clearBeforeRender: false` applies only to the primary view; pass `clear: false` to `addView` to skip a view's clear.
+`clearBeforeRender: false` applies only to the main view; pass `clear: false` to `addView` to skip a view's clear.
 
 Limits:
 

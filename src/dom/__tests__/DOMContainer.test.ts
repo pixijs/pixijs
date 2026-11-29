@@ -1,5 +1,5 @@
 import { DOMContainer } from '../DOMContainer';
-import { getApp } from '@test-utils';
+import { cleanupAfterEach, getApp, trackForCleanup } from '@test-utils';
 import { Point } from '~/maths/point/Point';
 
 describe('DOMContainer', () =>
@@ -151,6 +151,25 @@ describe('DOMContainer', () =>
 
     describe('render', () =>
     {
+        cleanupAfterEach();
+
+        it('should remove the element once the container is hidden', async () =>
+        {
+            const app = trackForCleanup(await getApp());
+            const element = document.createElement('div');
+
+            domContainer.element = element;
+            app.stage.addChild(domContainer);
+            app.render();
+
+            expect(element.parentNode).toBe(app.domContainerRoot);
+
+            domContainer.visible = false;
+            app.render();
+
+            expect(element.parentNode).toBeNull();
+        });
+
         it('should render the element with the correct transform', async () =>
         {
             const app = await getApp();

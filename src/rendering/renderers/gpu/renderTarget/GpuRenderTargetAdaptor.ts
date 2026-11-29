@@ -593,7 +593,6 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
         renderTarget: RenderTarget,
         clear: CLEAR_OR_BOOL = true,
         clearColor?: RgbaArray,
-        standalone = false,
         viewport?: Rectangle,
         mipLevel = 0,
         layer = 0
@@ -601,11 +600,13 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
     {
         if (!clear) return;
 
-        const { gpu } = this._renderer;
+        const { gpu, encoder } = this._renderer;
 
         const device = gpu.device;
 
-        if (standalone)
+        const standAlone = encoder.commandEncoder === null;
+
+        if (standAlone)
         {
             // clear() before the first render has no target, and no open pass to clear instead
             if (!renderTarget) return;
@@ -618,8 +619,6 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
             const passEncoder = restore
                 ? this._beginRestoredPass(renderTarget, restore, commandEncoder, beginPass)
                 : beginPass();
-
-            passEncoder.setViewport(viewport.x, viewport.y, viewport.width, viewport.height, 0, 1);
 
             passEncoder.end();
 

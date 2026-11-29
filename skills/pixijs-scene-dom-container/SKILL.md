@@ -125,7 +125,7 @@ The root uses absolute positioning and its transform is recomputed from the canv
 
 ### Multiple canvases (multiView)
 
-`app.domContainerRoot` holds only the primary canvas's elements. Each canvas added with `app.addView` or `renderer.addView` gets its own overlay, appended to that canvas's parent on the first render that has a `DOMContainer`. An element sits in the overlay of the canvas its stage renders to. If one stage renders to more than one canvas, such as a minimap that renders the world, each element appears over only one of them. Pass `dom: false` to the other views:
+`app.domContainerRoot` holds only the main canvas's elements. Each canvas added with `app.addView` or `renderer.addView` gets its own overlay, appended to that canvas's parent on the first render that has a `DOMContainer`. An element sits in the overlay of the canvas its stage renders to. If one stage renders to more than one canvas, such as a minimap that renders the world, each element appears over only one of them, the main canvas whenever its stage contains the `DOMContainer`. Pass `dom: false` to the other views:
 
 ```ts
 const preview = app.addView({ canvas: previewCanvas, dom: false });

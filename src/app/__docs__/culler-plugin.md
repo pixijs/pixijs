@@ -59,7 +59,7 @@ Culler.shared.cull(view.stage, view.screen);
 view.render();
 ```
 
-With a single canvas, `app.views` holds only the primary view, so this culls `app.stage` against `app.screen`. Views added with {@link Application#addView} are culled against their own canvas size.
+With a single canvas, `app.views` holds only the main view, so this culls `app.stage` against `app.screen`. Views added with {@link Application#addView} are culled against their own canvas size.
 
 ### Configuring containers for culling
 

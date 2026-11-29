@@ -25,8 +25,6 @@ interface DOMViewData extends TrackedViewData
     overlay: HTMLDivElement;
     /** Keeps the overlay aligned with the canvas's page position and scale. */
     observer: CanvasObserver;
-    /** The container last rendered to this canvas, which decides the elements this overlay holds */
-    rootContainer: Container | null;
 }
 
 /**
@@ -59,9 +57,6 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     /** Per-canvas overlays, keyed by canvas. */
     private readonly _tracker: ViewTracker<DOMViewData>;
 
-    /** Snapshot of the tracked views, refreshed when one is added or removed */
-    private _views: DOMViewData[] = [];
-
     /**
      * Constructor for the DOMPipe class.
      * @param renderer - The renderer instance that this DOMPipe will be associated with.
@@ -82,15 +77,8 @@ export class DOMPipe implements RenderPipe<DOMContainer>
                 data.overlay.remove();
                 data.observer.destroy();
             },
-            onChange: () =>
-            {
-                this._views = this._tracker.values();
-            },
         });
 
-        // prerender records the target before the back buffer can swap it; postrender lays out
-        // the elements after everything has rendered
-        this._renderer.runners.prerender.add(this);
         this._renderer.runners.postrender.add(this);
         this._renderer.runners.viewAdded.add(this);
         this._renderer.runners.viewRemoved.add(this);
@@ -147,22 +135,18 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     }
 
     /**
-     * Records the overlay this render targets and the container rendered to it, for postrender
-     *
-     * Texture targets and canvases that opted out of DOM rendering record no overlay.
+     * Lays out the DOM elements after a render, each over the canvas whose scene contains it
      * @param options - the options the renderer was called with
      */
-    public prerender(options: RenderOptions): void
-    {
-        this._tracker.setActive(this._renderer.view.activeView, options.container);
-    }
-
-    /** Lays out the DOM elements after a render, each over the canvas whose scene contains it */
-    public postrender(): void
+    public postrender(options: RenderOptions): void
     {
         const attached = this._attachedDomElements;
-        const active = this._tracker.consumeActive();
         const main = this._tracker.mainView;
+        const target = this._renderer.view.activeView;
+        // no overlay for a texture target or a canvas that opted out of DOM rendering
+        const active = target && this._tracker.get(target.canvas);
+        // a texture can be shown on the main canvas, so a texture render counts as a main render
+        const adoptRoot = !target || target.isMain ? options.container : null;
 
         for (let i = 0; i < attached.length; i++)
         {
@@ -179,9 +163,14 @@ export class DOMPipe implements RenderPipe<DOMContainer>
                 continue;
             }
 
-            const home = this._homeFor(domContainer);
+            const home = this._homeFor(domContainer, adoptRoot);
 
-            if (!home) continue;
+            if (!home)
+            {
+                // stays in the list: a scene that renders again unchanged doesn't call addRenderable
+                element.remove();
+                continue;
+            }
 
             // an added canvas lays out its elements when it renders; until then keep them off other canvases
             if (home !== main && home !== active)
@@ -224,19 +213,24 @@ export class DOMPipe implements RenderPipe<DOMContainer>
      *
      * The main canvas when the scene last rendered to it contains the element, otherwise the first added
      * canvas whose scene does. A scene rendered to several canvases therefore keeps each element in one
-     * overlay, so focus and iframes survive. An element no canvas's scene contains, such as one in an
-     * earlier pass or in a scene rendered to a texture, goes to the main canvas as it does with one canvas.
+     * overlay, so focus and iframes survive.
+     *
+     * An element no canvas's scene contains, such as one in an earlier pass or in a scene rendered to a
+     * texture, stays on the main canvas as it does with one canvas. It only joins the main canvas from a
+     * render to the main canvas or to a texture, so a scene left by a removed view, or rendered only to a
+     * view that opted out of DOM rendering, keeps its elements off the page.
      * @param domContainer - the container whose element to place
-     * @returns the view to hold the element, or `null` when the main canvas opted out of DOM rendering
+     * @param adoptRoot - the container this render drew to the main canvas or to a texture, if any
+     * @returns the view to hold the element, or `null` when it belongs on no canvas
      */
-    private _homeFor(domContainer: DOMContainer): DOMViewData | null
+    private _homeFor(domContainer: DOMContainer, adoptRoot: Container | null): DOMViewData | null
     {
         const tracker = this._tracker;
         const main = tracker.mainView;
 
-        if (main && tracker.contains(main, domContainer)) return main;
+        if (tracker.contains(main, domContainer)) return main;
 
-        const views = this._views;
+        const views = tracker.list;
 
         for (let i = 0; i < views.length; i++)
         {
@@ -245,7 +239,14 @@ export class DOMPipe implements RenderPipe<DOMContainer>
             if (view !== main && tracker.contains(view, domContainer)) return view;
         }
 
-        return main;
+        if (domContainer.element.parentNode === main.overlay) return main;
+
+        for (let node: Container = domContainer; node; node = node.parent)
+        {
+            if (node === adoptRoot) return main;
+        }
+
+        return null;
     }
 
     /**
@@ -274,18 +275,12 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     private _createViewData(view: CanvasView): DOMViewData
     {
         const overlay = view.isMain ? this._domElement : this._createOverlay();
-        const source = view.isMain ? null : view.source;
-        const data: DOMViewData = {
-            overlay,
-            observer: new CanvasObserver({
-                domElement: overlay,
-                renderer: this._renderer,
-                source: source ?? undefined,
-            }),
-            rootContainer: null,
-        };
 
-        return data;
+        return {
+            canvasView: view,
+            overlay,
+            observer: new CanvasObserver({ domElement: overlay, source: view.source }),
+        };
     }
 
     /** Creates an absolutely positioned, click-through overlay container. */
@@ -305,7 +300,6 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     /** Destroys the DOMPipe, removing all attached DOM elements and cleaning up resources. */
     public destroy(): void
     {
-        this._renderer.runners.prerender.remove(this);
         this._renderer.runners.postrender.remove(this);
         this._renderer.runners.viewAdded.remove(this);
         this._renderer.runners.viewRemoved.remove(this);

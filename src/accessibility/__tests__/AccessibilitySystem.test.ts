@@ -1,8 +1,12 @@
 import { AccessibilitySystem } from '../AccessibilitySystem';
 import '../init';
-import { getWebGLRenderer } from '@test-utils';
+import { attachCanvas, cleanupAfterEach, getWebGLRenderer, trackForCleanup } from '@test-utils';
 import { Application } from '~/app';
+import { Rectangle } from '~/maths';
+import { RenderTexture } from '~/rendering';
 import { Container } from '~/scene';
+
+import type { WebGLOptions } from '~/rendering';
 
 describe('AccessibilitySystem', () =>
 {
@@ -135,6 +139,8 @@ describe('AccessibilitySystem', () =>
         const renderer = await getWebGLRenderer();
         const system = new AccessibilitySystem(renderer);
 
+        system.viewAdded(renderer.views[0]);
+
         // the canonical "accessibility off until Tab" config: participation must be decoupled from
         // activation timing, so the main view is still registered and the overlay builds on Tab
         system.init({
@@ -168,6 +174,8 @@ describe('AccessibilitySystem', () =>
         const stage = new Container().addChild(new CompleteContainer());
         const system = new AccessibilitySystem(renderer);
 
+        system.viewAdded(renderer.views[0]);
+
         system.init();
 
         system['_onKeyDown'](new KeyboardEvent('keydown', { keyCode: 9, key: 'tab' }));
@@ -197,6 +205,8 @@ describe('AccessibilitySystem', () =>
         const renderer = await getWebGLRenderer();
         const system = new AccessibilitySystem(renderer);
 
+        system.viewAdded(renderer.views[0]);
+
         system.init({
             accessibilityOptions: {
                 enabledByDefault: true,
@@ -212,7 +222,7 @@ describe('AccessibilitySystem', () =>
         container.interactive = true;
         container.tabIndex = 2;
 
-        system['_addChild'](container);
+        system['_addChild'](container, system['_tracker'].mainView);
 
         const expectedInnerHTML = `type: button<br> title : myCustomTitle<br> tabIndex: 2`;
 
@@ -227,6 +237,8 @@ describe('AccessibilitySystem', () =>
         const renderer = await getWebGLRenderer();
         const system = new AccessibilitySystem(renderer);
 
+        system.viewAdded(renderer.views[0]);
+
         system.init({
             accessibilityOptions: {
                 enabledByDefault: true,
@@ -242,7 +254,7 @@ describe('AccessibilitySystem', () =>
         container.interactive = true;
         container.tabIndex = 2;
 
-        system['_addChild'](container);
+        system['_addChild'](container, system['_tracker'].mainView);
 
         expect(container._accessibleDiv.tabIndex).toBe(2);
         expect(container._accessibleDiv.type).toBe('button');
@@ -257,6 +269,8 @@ describe('AccessibilitySystem', () =>
         const renderer = await getWebGLRenderer();
 
         const system = new AccessibilitySystem(renderer);
+
+        system.viewAdded(renderer.views[0]);
 
         system.init({
             accessibilityOptions: {
@@ -274,7 +288,6 @@ describe('AccessibilitySystem', () =>
         stage.addChild(myButton);
 
         renderer.render(stage);
-        system.prerender({ container: stage, target: renderer.view.renderTarget });
         system.postrender();
 
         expect(myButton._accessibleDiv.tagName).toBe('BUTTON');
@@ -286,7 +299,6 @@ describe('AccessibilitySystem', () =>
         // Disable it so its div goes back to the pool
         myButton.accessible = false;
         renderer.render(stage);
-        system.prerender({ container: stage, target: renderer.view.renderTarget });
         system.postrender();
 
         const myOtherButton = new Container();
@@ -296,7 +308,6 @@ describe('AccessibilitySystem', () =>
         stage.addChild(myOtherButton);
 
         renderer.render(stage);
-        system.prerender({ container: stage, target: renderer.view.renderTarget });
         system.postrender();
 
         expect(myOtherButton._accessibleDiv).toBe(firstDiv);
@@ -310,6 +321,8 @@ describe('AccessibilitySystem', () =>
         const renderer = await getWebGLRenderer();
 
         const system = new AccessibilitySystem(renderer);
+
+        system.viewAdded(renderer.views[0]);
 
         system.init({
             accessibilityOptions: {
@@ -332,7 +345,6 @@ describe('AccessibilitySystem', () =>
         stage.addChild(myButton);
 
         renderer.render(stage);
-        system.prerender({ container: stage, target: renderer.view.renderTarget });
         system.postrender();
 
         expect(myButton._accessibleDiv.tagName).toBe('BUTTON');
@@ -343,7 +355,6 @@ describe('AccessibilitySystem', () =>
         // Disable the button's accessibility behaviour
         myButton.accessible = false;
         renderer.render(stage);
-        system.prerender({ container: stage, target: renderer.view.renderTarget });
         system.postrender();
 
         // Create a H1 accessible element in a later frame
@@ -355,7 +366,6 @@ describe('AccessibilitySystem', () =>
         stage.addChild(myHeading);
 
         renderer.render(stage);
-        system.prerender({ container: stage, target: renderer.view.renderTarget });
         system.postrender();
 
         // Assert that it did not reuse the <button> and instead created a <h1>
@@ -372,6 +382,8 @@ describe('AccessibilitySystem', () =>
         const renderer = await getWebGLRenderer();
 
         const system = new AccessibilitySystem(renderer);
+
+        system.viewAdded(renderer.views[0]);
 
         system.init({
             accessibilityOptions: {
@@ -394,7 +406,6 @@ describe('AccessibilitySystem', () =>
         stage.addChild(myButton1);
 
         renderer.render(stage);
-        system.prerender({ container: stage, target: renderer.view.renderTarget });
         system.postrender();
 
         expect(myButton1._accessibleDiv.tabIndex).toBe(2);
@@ -404,7 +415,6 @@ describe('AccessibilitySystem', () =>
         // Disable the button's accessibility behaviour
         myButton1.accessible = false;
         renderer.render(stage);
-        system.prerender({ container: stage, target: renderer.view.renderTarget });
         system.postrender();
 
         // Create a new accessible button with different metadata
@@ -417,7 +427,6 @@ describe('AccessibilitySystem', () =>
         stage.addChild(myButton2);
 
         renderer.render(stage);
-        system.prerender({ container: stage, target: renderer.view.renderTarget });
         system.postrender();
 
         // Assert that we don't carry over metadata from myButton1
@@ -450,5 +459,108 @@ describe('AccessibilitySystem', () =>
         expect(app.renderer.accessibility.isActive).toBe(true);
 
         app.destroy();
+    });
+
+    describe('overlay layout', () =>
+    {
+        cleanupAfterEach();
+
+        /**
+         * A renderer on the page with accessibility on and a stage of accessible children, each at its own spot
+         * @param childCount - how many accessible children the stage holds
+         * @param options - renderer options
+         */
+        async function setup(childCount: number, options: Partial<WebGLOptions> = {})
+        {
+            const renderer = trackForCleanup(await getWebGLRenderer({ width: 256, height: 256, ...options }));
+            const stage = new Container();
+            const children: Container[] = [];
+
+            attachCanvas(renderer.canvas as HTMLCanvasElement, { width: 256, height: 256 });
+            renderer.accessibility.setAccessibilityEnabled(true);
+
+            for (let i = 0; i < childCount; i++)
+            {
+                const child = stage.addChild(new Container());
+
+                child.accessible = true;
+                child.hitArea = new Rectangle(i * 12, i * 8, 10, 10);
+                children.push(child);
+            }
+
+            return { renderer, system: renderer.accessibility, stage, children };
+        }
+
+        it('creates a positioned div for every accessible child in one render', async () =>
+        {
+            const { renderer, system, stage, children } = await setup(20);
+
+            renderer.render({ container: stage });
+
+            expect(system.div.childElementCount).toBe(20);
+
+            for (const child of children)
+            {
+                const { style, parentNode } = child._accessibleDiv;
+                const hitArea = child.hitArea as Rectangle;
+
+                expect(parentNode).toBe(system.div);
+                expect([style.left, style.top]).toEqual([`${hitArea.x}px`, `${hitArea.y}px`]);
+                expect([style.width, style.height]).toEqual(['10px', '10px']);
+            }
+        });
+
+        it('removes only the div of a child hidden in the middle of the stage', async () =>
+        {
+            const { renderer, system, stage, children } = await setup(10);
+
+            renderer.render({ container: stage });
+
+            const hidden = children[4];
+            const hiddenDiv = hidden._accessibleDiv;
+
+            hidden.visible = false;
+            renderer.render({ container: stage });
+
+            expect(hidden._accessibleDiv).toBeNull();
+            expect(hiddenDiv.parentNode).toBeNull();
+            expect(system.div.childElementCount).toBe(9);
+
+            for (const child of children)
+            {
+                if (child !== hidden) expect(child._accessibleDiv.parentNode).toBe(system.div);
+            }
+        });
+
+        it('lays out the main overlay when useBackBuffer renders through a texture', async () =>
+        {
+            const { renderer, system, stage, children } = await setup(1, { useBackBuffer: true });
+
+            renderer.render({ container: stage });
+
+            expect(children[0]._accessibleDiv.parentNode).toBe(system.div);
+        });
+
+        it('lays out the main overlay on the next canvas render, not on a texture render', async () =>
+        {
+            const { renderer, system, stage, children } = await setup(1);
+            const [child] = children;
+
+            renderer.render({ container: stage });
+
+            const div = child._accessibleDiv;
+
+            child.position.set(30, 20);
+            renderer.render({ container: new Container(), target: RenderTexture.create({ width: 64, height: 64 }) });
+
+            expect(child._accessibleDiv).toBe(div);
+            expect(div.parentNode).toBe(system.div);
+            expect([div.style.left, div.style.top]).toEqual(['0px', '0px']);
+
+            renderer.render({ container: stage });
+
+            expect(child._accessibleDiv).toBe(div);
+            expect([div.style.left, div.style.top]).toEqual(['30px', '20px']);
+        });
     });
 });

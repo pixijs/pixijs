@@ -201,6 +201,8 @@ describe('GlRenderTargetAdaptor with several color attachments', () =>
 
         renderer.renderTarget.bind(bound, false);
         renderer.renderTarget.clear(other, CLEAR.COLOR);
+        // a clear outside a render leaves the cleared target's framebuffer bound
+        renderer.renderTarget.bind(bound, false);
 
         // the bound framebuffer must still write attachment 1, as its record says
         expect(gl.getParameter(gl.DRAW_BUFFER1)).toBe(gl.COLOR_ATTACHMENT1);

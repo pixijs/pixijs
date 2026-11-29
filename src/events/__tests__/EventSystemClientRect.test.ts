@@ -1,94 +1,187 @@
-import '~/scene/graphics/init';
-import '../init';
-import { getWebGLRenderer } from '@test-utils';
+import {
+    attachCanvas,
+    cleanupAfterEach,
+    getWebGLRenderer,
+    pointerEvent,
+    setupMultiViewRenderer,
+    trackForCleanup,
+} from '@test-utils';
 import { Point } from '~/maths';
 import { Container, Graphics } from '~/scene';
 
-function createScene()
+import type { FederatedPointerEvent } from '../FederatedPointerEvent';
+import type { CanvasViewOptions } from '~/rendering';
+
+/**
+ * A stage with an interactive square of the given size at its origin
+ * @param size - the width and height of the square
+ */
+function createScene(size: number): { stage: Container; graphics: Graphics }
 {
     const stage = new Container();
-    const graphics = stage.addChild(
-        new Graphics()
-            .rect(0, 0, 100, 100)
-            .fill(0xFFFFFF)
-    );
+    const graphics = stage.addChild(new Graphics().rect(0, 0, size, size).fill(0xFFFFFF));
 
     graphics.eventMode = 'static';
 
     return { stage, graphics };
 }
 
-function pointerEvent(type: string, clientX: number, clientY: number)
+/**
+ * Records the global position of every pointermove a target receives
+ * @param target - the object to listen on
+ */
+function recordMoves(target: Container): number[][]
 {
-    return new PointerEvent(type, {
-        clientX,
-        clientY,
-        pointerId: 1,
-        pointerType: 'mouse',
-        isPrimary: true,
-        bubbles: true,
-    });
+    const points: number[][] = [];
+
+    target.on('pointermove', (e: FederatedPointerEvent) => points.push([e.global.x, e.global.y]));
+
+    return points;
 }
 
-const attachedCanvases: HTMLCanvasElement[] = [];
-
-function attach(canvas: HTMLCanvasElement)
+/**
+ * Moves the pointer to a client position; the browser reports moves to the document
+ * @param clientX - the client x to move to
+ * @param clientY - the client y to move to
+ */
+function move(clientX: number, clientY: number): void
 {
-    canvas.style.cssText = 'position: fixed; left: 0px; top: 0px; width: 100px; height: 100px;';
-    document.body.appendChild(canvas);
-    attachedCanvases.push(canvas);
+    document.dispatchEvent(pointerEvent('pointermove', { clientX, clientY }));
 }
 
-afterEach(() =>
+describe('EventSystem client rect', () =>
 {
-    attachedCanvases.forEach((canvas) => canvas.remove());
-    attachedCanvases.length = 0;
-});
+    cleanupAfterEach();
 
-describe('EventSystem main canvas client rect', () =>
-{
-    it('maps against the main canvas position after it moves under a resting pointer', async () =>
+    describe('main canvas', () =>
     {
-        const renderer = await getWebGLRenderer();
-        const canvas = renderer.canvas as HTMLCanvasElement;
-        const { stage, graphics } = createScene();
+        async function setupMain()
+        {
+            const renderer = trackForCleanup(await getWebGLRenderer());
+            const canvas = attachCanvas(renderer.canvas as HTMLCanvasElement);
 
-        attach(canvas);
-        renderer.render(stage);
+            return { renderer, canvas };
+        }
 
-        const move = jest.fn();
+        it('maps against the main canvas position after it moves under a resting pointer', async () =>
+        {
+            const { renderer, canvas } = await setupMain();
+            const { stage, graphics } = createScene(100);
+            const moves = recordMoves(graphics);
 
-        graphics.on('pointermove', (e) => move(e.global.x));
+            renderer.render(stage);
 
-        canvas.dispatchEvent(pointerEvent('pointerover', 40, 10));
-        document.dispatchEvent(pointerEvent('pointermove', 40, 10));
+            canvas.dispatchEvent(pointerEvent('pointerover', { clientX: 40, clientY: 10 }));
+            move(40, 10);
 
-        // a layout shift with no scroll or resize event, while the pointer stays over the canvas
-        canvas.style.left = '30px';
+            // a layout shift with no scroll or resize event, while the pointer stays over the canvas
+            canvas.style.left = '30px';
 
-        document.dispatchEvent(pointerEvent('pointermove', 40, 10));
+            move(40, 10);
 
-        expect(move.mock.calls).toEqual([[40], [10]]);
+            expect(moves).toEqual([[40, 10], [10, 10]]);
+        });
 
-        renderer.destroy();
+        it('measures the main canvas on every mapPositionToPoint call', async () =>
+        {
+            const { renderer, canvas } = await setupMain();
+            const point = new Point();
+
+            renderer.events.mapPositionToPoint(point, 40, 10);
+            expect(point.x).toBe(40);
+
+            canvas.style.left = '30px';
+
+            renderer.events.mapPositionToPoint(point, 40, 10);
+            expect(point.x).toBe(10);
+        });
     });
 
-    it('measures the main canvas on every mapPositionToPoint call', async () =>
+    describe('added canvas', () =>
     {
-        const renderer = await getWebGLRenderer();
-        const canvas = renderer.canvas as HTMLCanvasElement;
-        const point = new Point();
+        // the added canvas sits at client (200, 0), 100x100, showing a 50x50 square
+        async function setupAdded(viewOptions: Omit<CanvasViewOptions, 'canvas'> = {})
+        {
+            const { renderer, canvases } = await setupMultiViewRenderer({ viewOptions });
+            const canvas = canvases[1];
+            const { stage, graphics } = createScene(50);
 
-        attach(canvas);
+            renderer.render({ container: stage, target: canvas });
 
-        renderer.events.mapPositionToPoint(point, 40, 10);
-        expect(point.x).toBe(40);
+            return { renderer, canvas, stage, graphics };
+        }
 
-        canvas.style.left = '30px';
+        it('measures an added canvas once across moves and a pointerleave, and again after a scroll or resize',
+            async () =>
+            {
+                const { canvas } = await setupAdded();
+                const measure = jest.spyOn(canvas, 'getBoundingClientRect');
 
-        renderer.events.mapPositionToPoint(point, 40, 10);
-        expect(point.x).toBe(10);
+                move(25, 25);
+                move(30, 30);
+                move(225, 40);
 
-        renderer.destroy();
+                expect(measure).toHaveBeenCalledTimes(1);
+
+                // only entering the canvas re-measures, so leaving it keeps the cache
+                canvas.dispatchEvent(pointerEvent('pointerleave', { clientX: 225, clientY: 40 }));
+                move(230, 30);
+
+                expect(measure).toHaveBeenCalledTimes(1);
+
+                window.dispatchEvent(new Event('scroll'));
+                move(35, 35);
+
+                expect(measure).toHaveBeenCalledTimes(2);
+
+                window.dispatchEvent(new Event('resize'));
+                move(40, 40);
+
+                expect(measure).toHaveBeenCalledTimes(3);
+            });
+
+        type Invalidate = (setup: Awaited<ReturnType<typeof setupAdded>>) => void;
+
+        const enterAt265: Invalidate = ({ canvas }) =>
+            canvas.dispatchEvent(pointerEvent('pointerover', { clientX: 265, clientY: 25 }));
+
+        it.each<[string, Omit<CanvasViewOptions, 'canvas'>, Invalidate]>([
+            ['a pointer enters it', {}, enterAt265],
+            ['a pointer enters it with click events off', { eventFeatures: { click: false } }, enterAt265],
+            ['a render to it', {}, ({ renderer, canvas, stage }) => renderer.render({ container: stage, target: canvas })],
+            ['a page scroll', {}, () => window.dispatchEvent(new Event('scroll'))],
+            ['a window resize', {}, () => window.dispatchEvent(new Event('resize'))],
+        ])('maps against an added canvas that CSS moved, after %s', async (_label, viewOptions, invalidate) =>
+        {
+            const setup = await setupAdded(viewOptions);
+            const moves = recordMoves(setup.graphics);
+
+            move(225, 25);
+
+            // a layout shift that fires no scroll or resize event leaves the cached rect stale
+            setup.canvas.style.left = '240px';
+            invalidate(setup);
+
+            // client (265, 25) is local (25, 25) only if the rect was measured again
+            move(265, 25);
+
+            expect(moves).toEqual([[25, 25], [25, 25]]);
+        });
+
+        it('maps a pointerdown on an added canvas that CSS moved', async () =>
+        {
+            const { canvas, graphics } = await setupAdded();
+            const presses: number[][] = [];
+
+            graphics.on('pointerdown', (e: FederatedPointerEvent) => presses.push([e.global.x, e.global.y]));
+
+            move(225, 25);
+            canvas.style.left = '240px';
+
+            // the press itself must map against the live rect, not the one cached by the move
+            canvas.dispatchEvent(pointerEvent('pointerdown', { clientX: 265, clientY: 25 }));
+
+            expect(presses).toEqual([[25, 25]]);
+        });
     });
 });

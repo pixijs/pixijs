@@ -7,12 +7,9 @@ import { FederatedWheelEvent } from './FederatedWheelEvent';
 
 import type { ExtensionMetadata } from '../extensions/Extensions';
 import type { PointData } from '../maths/point/PointData';
-import type { RenderOptions } from '../rendering/renderers/shared/system/AbstractRenderer';
 import type { System } from '../rendering/renderers/shared/system/System';
-import type { CanvasSource } from '../rendering/renderers/shared/texture/sources/CanvasSource';
 import type { CanvasView } from '../rendering/renderers/shared/view/CanvasView';
 import type { Renderer } from '../rendering/renderers/types';
-import type { Container } from '../scene/container/Container';
 import type { TrackingData } from './EventBoundaryTypes';
 import type { PixiTouch } from './FederatedEvent';
 import type { EventMode } from './FederatedEventTarget';
@@ -34,7 +31,7 @@ const TOUCH_TO_POINTER: Record<string, string> = {
  * registered with {@link AbstractRenderer#addView}. Each record has its own event boundary
  * (hit-testing and per-pointer state), coordinate mapping and cursor.
  * @category events
- * @advanced
+ * @internal
  */
 export interface EventsViewData extends TrackedViewData
 {
@@ -42,41 +39,16 @@ export interface EventsViewData extends TrackedViewData
     element: HTMLElement;
     /** The event boundary that performs hit-testing and event dispatch for this view. */
     boundary: EventBoundary;
-    /** The canvas source backing the element, used for per-view resolution mapping. */
-    source: CanvasSource | null;
-    /** The container last rendered to this view; used as the boundary's root target. */
-    rootContainer: Container | null;
     /** The cursor mode currently applied to the element. */
     currentCursor: string | null;
     /**
-     * The canvas view this data was registered for, or `null` for the main view when it is
-     * bound to a custom element via {@link EventSystem#setTargetElement}.
-     */
-    canvasView: CanvasView | null;
-    /**
-     * The view's event features: the renderer-wide {@link EventSystem#features} with the view's
-     * {@link CanvasView#eventFeatures} applied on top. The main view uses the renderer-wide object itself.
-     */
-    features: EventSystemFeatures;
-    /**
-     * A copy of a secondary view's client rect, measured on first use so pointer moves don't force a
-     * layout per view per event. Cleared when the view renders, the canvas resizes, the page scrolls or
-     * resizes, a pointer enters the canvas, or a gesture starts on it. Rendering catches a canvas that
-     * moved without a scroll or resize event (CSS transform, sibling reflow). The main view ignores it
-     * and measures its element on every mapping.
+     * A copy of an added view's client rect, measured on first use so pointer moves don't force a
+     * layout per view per event. Cleared when the view renders, the page scrolls or resizes, a pointer
+     * enters the canvas, or a gesture starts on it. Rendering catches a canvas that resized, or moved
+     * without a scroll or resize event (CSS transform, sibling reflow). The main view ignores it and
+     * measures its element on every mapping.
      */
     clientRect: { left: number; top: number; width: number; height: number } | null;
-    /**
-     * The canvas source `resize` listener that clears {@link EventsViewData#clientRect}, kept so it
-     * can be removed on teardown. `null` for a custom main element, which has no source.
-     */
-    onSourceResize: (() => void) | null;
-    /**
-     * Whether the pointer is over this view's canvas, from the element's native
-     * `pointerover`/`pointerleave` (or `mouseover`/`mouseout`). The document-level move fan-out
-     * uses it to skip views the pointer isn't over.
-     */
-    over: boolean;
 }
 
 /**
@@ -514,21 +486,13 @@ export class EventSystem implements System<EventSystemOptions>
      */
     private readonly _views: ViewTracker<EventsViewData>;
     /**
-     * Array copy of the tracked views for the native handlers to iterate, so a pointer event doesn't
-     * allocate. Rebuilt as a new array when a view is added or removed; handlers capture the
-     * reference, so a listener that adds or removes a view mid-dispatch doesn't disturb the loop.
+     * The view each held pointer was pressed on, until its window-level up. An added view keeps
+     * getting moves beyond its canvas only for these pointers; the boundary's own press entry can't
+     * tell, as it outlives a release on the pressed object.
      */
-    private _viewsList: EventsViewData[] = [];
+    private readonly _pressedViews = new Map<number, EventsViewData>();
     /** Whether the shared document/window level listeners are currently attached. */
     private _globalEventsAdded: boolean;
-    /**
-     * Whether any registered view enables move, click or wheel. Native handlers return early when
-     * the matching flag is false. Recomputed when a view is added or removed and when
-     * {@link EventSystem#features} changes.
-     */
-    private _anyMove = false;
-    private _anyClick = false;
-    private _anyWheel = false;
 
     /**
      * @param {Renderer} renderer
@@ -557,36 +521,20 @@ export class EventSystem implements System<EventSystemOptions>
             {
                 target[key as keyof EventSystemFeatures] = value;
 
-                // the main view reads this object directly; secondary views hold a resolved copy, so
-                // push the change to each one that didn't set this key in its own eventFeatures
-                if (key === 'move' || key === 'globalMove' || key === 'click' || key === 'wheel')
+                // boundaries hold their own flag; added views that set globalMove themselves keep it
+                if (key === 'globalMove')
                 {
-                    const featureKey = key;
-                    const resolvedValue = (target as EventSystemFeatures)[featureKey];
+                    this.rootBoundary.enableGlobalMoveEvents = value;
 
-                    if (featureKey === 'globalMove')
+                    const views = this._views.list;
+
+                    for (let i = 0; i < views.length; i++)
                     {
-                        // the main view's boundary; set even when no main view is registered yet
-                        this.rootBoundary.enableGlobalMoveEvents = resolvedValue;
+                        const view = views[i];
+
+                        view.boundary.enableGlobalMoveEvents = this._featureFor(view, 'globalMove');
                     }
-
-                    this._viewsList.forEach((view) =>
-                    {
-                        if (view === this._views.mainView) return;
-
-                        const override = view.canvasView?.eventFeatures;
-                        const resolved = override && featureKey in override ? !!override[featureKey] : resolvedValue;
-
-                        view.features[featureKey] = resolved;
-
-                        if (featureKey === 'globalMove')
-                        {
-                            view.boundary.enableGlobalMoveEvents = resolved;
-                        }
-                    });
                 }
-
-                this._recomputeFeatureUnion();
 
                 return true;
             }
@@ -595,6 +543,7 @@ export class EventSystem implements System<EventSystemOptions>
         this._onPointerDown = this._onPointerDown.bind(this);
         this._onPointerMove = this._onPointerMove.bind(this);
         this._onPointerUp = this._onPointerUp.bind(this);
+        this._onTouchMoveEnd = this._onTouchMoveEnd.bind(this);
         this._onPointerOverOut = this._onPointerOverOut.bind(this);
         this._onContextMenu = this._onContextMenu.bind(this);
         this._onClientRectInvalidate = this._onClientRectInvalidate.bind(this);
@@ -603,21 +552,18 @@ export class EventSystem implements System<EventSystemOptions>
         this._views = new ViewTracker<EventsViewData>({
             renderer,
             participates: (view) => view.events,
-            // the main view keeps the rootBoundary and the live this.features (single-canvas
-            // behavior); secondary views get their own boundary and a resolved copy of the features
+            // the main view keeps the rootBoundary (single-canvas behavior); added views get their own
             create: (view) => this._createView(
                 view.canvas as unknown as HTMLElement,
                 view.isMain ? this.rootBoundary : new EventBoundary(null),
                 view.isMain,
-                view.isMain ? (this.features as EventSystemFeatures) : this._resolveViewFeatures(view),
                 view,
-                view.source,
             ),
             destroy: (data) => this._destroyView(data),
             onChange: () =>
             {
-                this._viewsList = this._views.values();
-                this._recomputeFeatureUnion();
+                // only added views cache a client rect, so a single-canvas app listens for neither
+                this._toggleClientRectInvalidation(this._views.size > (this._views.mainView ? 1 : 0));
 
                 if (this._views.size === 0)
                 {
@@ -654,16 +600,15 @@ export class EventSystem implements System<EventSystemOptions>
     }
 
     /**
-     * Runner hook called at the start of every render. Records the container being rendered to
-     * the frame's canvas, which becomes the hit-test root for events on that canvas, and clears the
-     * canvas's cached client rect.
-     * @param options - the options the renderer was called with
+     * Runner hook called at the start of every render. Clears the cached client rect of the canvas
+     * being rendered to.
      * @ignore
      */
-    public prerender(options: RenderOptions): void
+    public prerender(): void
     {
         // ViewSystem resolved the active view in its own prerender, before the back buffer swaps the target
-        const view = this._views.setActive(this.renderer.view.activeView, options.container);
+        const target = this.renderer.view.activeView;
+        const view = target && this._views.get(target.canvas);
 
         // nothing fires when CSS moves a canvas, so re-measure once per frame
         if (view) view.clientRect = null;
@@ -699,6 +644,7 @@ export class EventSystem implements System<EventSystemOptions>
         // destroyAll doesn't fire onChange, so remove the shared global listeners here
         this._views.destroyAll();
         this._removeGlobalEvents();
+        this._toggleClientRectInvalidation(false);
         this.renderer = null;
     }
 
@@ -835,38 +781,24 @@ export class EventSystem implements System<EventSystemOptions>
     }
 
     /**
-     * Returns the {@link EventBoundary} that handles events for a canvas
+     * Returns the {@link EventBoundary} that handles events for a canvas, with its `rootTarget` set to
+     * the scene last rendered to that canvas
      *
-     * Falls back to the {@link EventSystem#rootBoundary} when the element isn't a registered canvas.
-     * Systems that dispatch synthetic events, such as accessibility, use it to target the right
-     * canvas under multiView.
+     * An element that isn't a registered canvas resolves to the main view. Accessibility uses it to
+     * dispatch an accessible div's events to the canvas the div belongs to.
      * @param element - The canvas whose view to resolve; defaults to the main view.
      * @returns The boundary for that canvas.
-     * @advanced
+     * @internal
      */
     public boundaryForElement(element?: EventTarget | null): EventBoundary
     {
         const view = (element && this._views.get(element)) || this._views.mainView;
 
-        return view ? view.boundary : this.rootBoundary;
-    }
+        if (!view) return this.rootBoundary;
 
-    /**
-     * Returns the hit-test root container for a canvas
-     *
-     * For a canvas added with {@link AbstractRenderer#addView} this is the container last rendered
-     * to it. The main canvas, and any element that isn't registered, uses
-     * {@link AbstractRenderer#lastObjectRendered}. Set it as the `rootTarget` of the boundary from
-     * {@link EventSystem#boundaryForElement} before dispatching to it.
-     * @param element - The canvas whose view to resolve; defaults to the main view.
-     * @returns The root container, or `null` when nothing has been rendered to the canvas yet.
-     * @advanced
-     */
-    public rootTargetForElement(element?: EventTarget | null): Container | null
-    {
-        const view = (element && this._views.get(element)) || this._views.mainView;
+        view.boundary.rootTarget = this._views.rootFor(view);
 
-        return view ? this._resolveRoot(view) : null;
+        return view.boundary;
     }
 
     /**
@@ -880,39 +812,17 @@ export class EventSystem implements System<EventSystemOptions>
     }
 
     /**
-     * The single view an element-scoped native event belongs to. Touch move/end listeners are bound
-     * per canvas, so a touch reaches exactly one view. Document/window-level pointer and mouse events
-     * return null and fan out to every view. `TouchEvent` is undefined on non-touch platforms.
-     * @param nativeEvent - the native event to scope
+     * Reads an event feature for a view. The main view uses {@link EventSystem#features}; an added view
+     * uses its own {@link CanvasView#eventFeatures} where it set the key. The main CanvasView's
+     * `eventFeatures` hold the init options, which are already in {@link EventSystem#features}.
+     * @param view - The view to read the feature for.
+     * @param key - The feature to read.
      */
-    private _scopedViewForEvent(nativeEvent: Event): EventsViewData | null
+    private _featureFor(view: EventsViewData, key: keyof EventSystemFeatures): boolean
     {
-        if (globalThis.TouchEvent && nativeEvent instanceof globalThis.TouchEvent)
-        {
-            return (nativeEvent.currentTarget && this._views.get(nativeEvent.currentTarget)) || null;
-        }
+        const own = view === this._views.mainView ? undefined : view.canvasView.eventFeatures?.[key];
 
-        return null;
-    }
-
-    /**
-     * The hit-test root for a view. The main view uses {@link AbstractRenderer#lastObjectRendered};
-     * other views use the container last rendered to their canvas.
-     * @param view - The view to resolve the root for.
-     */
-    private _resolveRoot(view: EventsViewData): Container
-    {
-        return this._views.rootFor(view);
-    }
-
-    /**
-     * The carrier event used to bootstrap native events for a view. Only the main view writes the
-     * public {@link EventSystem#pointer} state.
-     * @param view - The view being dispatched to.
-     */
-    private _pointerEventFor(view: EventsViewData): FederatedPointerEvent
-    {
-        return view === this._views.mainView ? this._rootPointerEvent : this._viewPointerEvent;
+        return own ?? this.features[key];
     }
 
     /**
@@ -920,17 +830,18 @@ export class EventSystem implements System<EventSystemOptions>
      * against a single view.
      * @param view - The view to dispatch into.
      * @param normalizedEvents - The normalized pointer events from one native event.
-     * @param typeSuffix - Appended to each event type (e.g. 'outside' for ups beyond the view).
-     * @param carrier - The event to bootstrap into; defaults to the view's pointer carrier.
+     * @param type - Replaces each event's type, e.g. `pointerupoutside` for a release beyond the view.
+     * @param carrier - The event to bootstrap into. Only the main view writes the public
+     * {@link EventSystem#pointer} state.
      */
     private _dispatchToView(
         view: EventsViewData,
         normalizedEvents: PointerEvent[],
-        typeSuffix = '',
-        carrier = this._pointerEventFor(view),
+        type?: string,
+        carrier = view === this._views.mainView ? this._rootPointerEvent : this._viewPointerEvent,
     ): void
     {
-        const rootTarget = this._resolveRoot(view);
+        const rootTarget = this._views.rootFor(view);
 
         if (!rootTarget) return;
 
@@ -940,7 +851,7 @@ export class EventSystem implements System<EventSystemOptions>
         {
             const event = this._bootstrapEvent(carrier, normalizedEvents[i], view);
 
-            event.type += typeSuffix;
+            if (type) event.type = type;
 
             view.boundary.mapEvent(event);
         }
@@ -954,16 +865,19 @@ export class EventSystem implements System<EventSystemOptions>
      */
     private _onPointerDown(nativeEvent: MouseEvent | PointerEvent | TouchEvent): void
     {
-        if (!this._anyClick) return;
-
         const view = this._getViewForEvent(nativeEvent);
 
-        if (!view || !view.features.click) return;
+        if (!this._featureFor(view, 'click')) return;
 
         // re-measure at the start of a gesture (see EventsViewData#clientRect)
         view.clientRect = null;
 
         const events = this._normalizeToPointerData(nativeEvent);
+
+        for (let i = 0, j = events.length; i < j; i++)
+        {
+            this._pressedViews.set(events[i].pointerId, view);
+        }
 
         /*
          * No need to prevent default on natural pointer events, as there are no side effects
@@ -1000,9 +914,10 @@ export class EventSystem implements System<EventSystemOptions>
     }
 
     /**
-     * Whether a boundary has an in-flight press for the given pointer, i.e. a `pointerdown` whose
-     * `pointerup`/`pointerupoutside` (and the resulting click) has not yet resolved. Such a boundary
-     * must keep receiving moves (drag continuity) and the up (even outside its canvas).
+     * Whether a boundary still holds a press entry for the given pointer
+     *
+     * The boundary drops the entry only on an up outside the pressed object, so it also outlives a
+     * click. A view holding one gets the next window-level up, even outside its canvas.
      * @param boundary - the view boundary to inspect
      * @param pointerId - the pointer to check for a tracked press
      */
@@ -1023,95 +938,59 @@ export class EventSystem implements System<EventSystemOptions>
     }
 
     /**
-     * Whether a boundary tracks the pointer in a way a move can affect: an in-flight press (drag) or
-     * hover state that a later move may clear with `pointerout`/`pointerleave`.
-     * @param boundary - the view boundary to inspect
-     * @param pointerId - the pointer to check
+     * Forgets the pressed view of each pointer in one native up
+     * @param normalizedEvents - the normalized pointer events from one native up
      */
-    private _hasActiveMoveTracking(boundary: EventBoundary, pointerId: number): boolean
-    {
-        const data = this._peekTrackingData(boundary, pointerId);
-
-        if (!data) return false;
-
-        if (data.overTargets && data.overTargets.length > 0) return true;
-
-        const press = data.pressTargetsByButton;
-
-        for (const button in press)
-        {
-            if (press[button]) return true;
-        }
-
-        return false;
-    }
-
-    /**
-     * Whether a view's boundary tracks any pointer in the event, so an element-scoped touch still
-     * reaches a view mid-gesture (a drag or release that crosses canvases).
-     * @param view - the view to test
-     * @param normalizedEvents - the normalized pointer events
-     * @param pressOnly - true to require an in-flight press (touch end); false to also count move tracking
-     */
-    private _viewHasActiveTracking(view: EventsViewData, normalizedEvents: PointerEvent[], pressOnly: boolean): boolean
+    private _releasePresses(normalizedEvents: PointerEvent[]): void
     {
         for (let i = 0, j = normalizedEvents.length; i < j; i++)
         {
-            const id = normalizedEvents[i].pointerId;
-
-            if (pressOnly ? this._hasActivePress(view.boundary, id) : this._hasActiveMoveTracking(view.boundary, id))
-            {
-                return true;
-            }
+            this._pressedViews.delete(normalizedEvents[i].pointerId);
         }
-
-        return false;
     }
 
     /**
-     * Whether the document-level move must be delivered to a view. The main view always gets it,
-     * since it writes the public {@link EventSystem#pointer} state. A secondary view gets it when
-     * global move is enabled on it, when the pointer is over its canvas, or when it tracks the
-     * pointer (a press to keep dragging or hover state to clear). Any other view would hit-test
-     * nothing and fire nothing.
-     * @param view - the view to test
+     * How a document-level move reaches a canvas added with {@link AbstractRenderer#addView}. It's a
+     * move while the pointer is over the canvas or a press that began on it is held. Once the pointer
+     * is outside with no press, hover left on the view is cleared with a `pointerout` instead, so the
+     * view never hovers objects that lie beyond its canvas. A canvas outside the document gets nothing.
+     * @param view - the added view
      * @param normalizedEvents - the normalized pointer events from one native move
+     * @returns the type to dispatch the move as, or `null` to skip the view
      */
-    private _viewNeedsMove(view: EventsViewData, normalizedEvents: PointerEvent[]): boolean
+    private _addedViewMoveType(view: EventsViewData, normalizedEvents: PointerEvent[]): 'pointermove' | 'pointerout' | null
     {
-        if (view === this._views.mainView) return true;
+        if (!view.element.isConnected) return null;
 
-        if (view.boundary.enableGlobalMoveEvents) return true;
+        // measure a missing rect here (dispatch would anyway) so views the pointer is outside skip the hit-test
+        if (!view.clientRect) this._measureClientRect(view);
 
-        // measure a missing rect here (dispatch would anyway) so views the pointer is outside skip the
-        // hit-test. A disconnected element has no layout box, so dispatch to it.
-        if (!view.clientRect && !this._measureClientRect(view)) return true;
+        let hovering = false;
 
         for (let i = 0, j = normalizedEvents.length; i < j; i++)
         {
             const pointerEvent = normalizedEvents[i];
+            const pointerId = pointerEvent.pointerId;
 
-            // the rect test covers views that never got a native pointerover (e.g. direct dispatch)
-            if (view.over || this._pointerInsideRect(view, pointerEvent)) return true;
+            if (this._pointerInsideRect(view, pointerEvent) || this._pressedViews.get(pointerId) === view)
+            {
+                return 'pointermove';
+            }
 
-            if (this._hasActiveMoveTracking(view.boundary, pointerEvent.pointerId)) return true;
+            hovering ||= this._peekTrackingData(view.boundary, pointerId)?.overTargets?.length > 0;
         }
 
-        return false;
+        return hovering ? 'pointerout' : null;
     }
 
     /**
-     * Whether a pointer's client position lies inside a view's cached client rect. Returns `false`
-     * when no rect is cached, so it never forces a layout.
+     * Whether a pointer's client position lies inside a view's cached client rect
      * @param view - the view whose cached rect to test against
      * @param nativeEvent - the pointer event whose client position to test
      */
     private _pointerInsideRect(view: EventsViewData, nativeEvent: PointerEvent): boolean
     {
         const rect = view.clientRect;
-
-        if (!rect) return false;
-
         const { clientX, clientY } = nativeEvent;
 
         return clientX >= rect.left
@@ -1122,34 +1001,33 @@ export class EventSystem implements System<EventSystemOptions>
 
     /**
      * Event handler for pointer move events, listened to at the document level so drags keep
-     * receiving moves outside their canvas. Pointer and mouse moves go to each view that needs them
-     * (see `_viewNeedsMove`); a touch move goes to its own canvas and any view tracking that touch.
+     * receiving moves outside their canvas. The main view gets every move, as a single canvas does;
+     * an added view gets one only when it needs it (see `_addedViewMoveType`).
      * @param nativeEvent - The native mouse/pointer/touch events.
      */
     private _onPointerMove(nativeEvent: MouseEvent | PointerEvent | TouchEvent): void
     {
-        if (!this._anyMove) return;
-
         EventsTicker.pointerMoved();
 
         const normalizedEvents = this._normalizeToPointerData(nativeEvent);
-        const scopedView = this._scopedViewForEvent(nativeEvent);
-        const views = this._viewsList;
+        const views = this._views.list;
 
         for (let i = 0, j = views.length; i < j; i++)
         {
             const view = views[i];
 
-            if (!view.features.move) continue;
+            if (!this._featureFor(view, 'move')) continue;
 
-            if (scopedView
-                ? (view !== scopedView && !this._viewHasActiveTracking(view, normalizedEvents, false))
-                : !this._viewNeedsMove(view, normalizedEvents))
+            if (view === this._views.mainView)
             {
+                this._dispatchToView(view, normalizedEvents);
+
                 continue;
             }
 
-            this._dispatchToView(view, normalizedEvents);
+            const type = this._addedViewMoveType(view, normalizedEvents);
+
+            if (type) this._dispatchToView(view, normalizedEvents, type);
         }
     }
 
@@ -1182,39 +1060,59 @@ export class EventSystem implements System<EventSystemOptions>
      */
     private _onPointerUp(nativeEvent: MouseEvent | PointerEvent | TouchEvent): void
     {
-        if (!this._anyClick) return;
-
-        let target = nativeEvent.target;
-
-        // if in shadow DOM use composedPath to access target
-        if (nativeEvent.composedPath && nativeEvent.composedPath().length > 0)
-        {
-            target = nativeEvent.composedPath()[0];
-        }
-
+        const target = this._eventTarget(nativeEvent);
         const normalizedEvents = this._normalizeToPointerData(nativeEvent);
-
-        const scopedView = this._scopedViewForEvent(nativeEvent);
-
-        const views = this._viewsList;
+        const views = this._views.list;
 
         for (let i = 0, j = views.length; i < j; i++)
         {
             const view = views[i];
 
-            if (!view.features.click) continue;
+            if (!this._featureFor(view, 'click')) continue;
 
             const isInside = target === view.element;
 
-            if (scopedView
-                ? (view !== scopedView && !this._viewHasActiveTracking(view, normalizedEvents, true))
-                : !this._viewNeedsUp(view, isInside, normalizedEvents))
-            {
-                continue;
-            }
+            if (!this._viewNeedsUp(view, isInside, normalizedEvents)) continue;
 
-            this._dispatchToView(view, normalizedEvents, isInside ? '' : 'outside');
+            this._dispatchToView(view, normalizedEvents, isInside ? undefined : 'pointerupoutside');
         }
+
+        this._releasePresses(normalizedEvents);
+    }
+
+    /**
+     * Event handler for legacy `touchmove` and `touchend`, bound to each view's element when pointer
+     * events are unsupported. A touch event always targets the element that received its `touchstart`,
+     * so it belongs to that element's view alone.
+     * @param nativeEvent - The native touch event.
+     */
+    private _onTouchMoveEnd(nativeEvent: TouchEvent): void
+    {
+        const view = this._views.get(nativeEvent.currentTarget);
+        const isMove = nativeEvent.type === 'touchmove';
+        const normalizedEvents = this._normalizeToPointerData(nativeEvent);
+
+        if (!isMove) this._releasePresses(normalizedEvents);
+
+        if (!this._featureFor(view, isMove ? 'move' : 'click')) return;
+
+        if (isMove) EventsTicker.pointerMoved();
+
+        const outside = !isMove && this._eventTarget(nativeEvent) !== view.element;
+
+        this._dispatchToView(view, normalizedEvents, outside ? 'pointerupoutside' : undefined);
+    }
+
+    /**
+     * The element a native event was dispatched to, read through `composedPath` so an element inside
+     * a shadow root is found.
+     * @param nativeEvent - The native event.
+     */
+    private _eventTarget(nativeEvent: Event): EventTarget
+    {
+        const path = nativeEvent.composedPath?.();
+
+        return path?.length > 0 ? path[0] : nativeEvent.target;
     }
 
     /**
@@ -1225,24 +1123,14 @@ export class EventSystem implements System<EventSystemOptions>
     {
         const view = this._getViewForEvent(nativeEvent);
 
-        if (!view) return;
-
-        // track over-state before the click gate, so the move fan-out still sees it on click-disabled views
-        const type = nativeEvent.type;
-
-        if (type === 'pointerover' || type === 'mouseover')
+        // re-measure on enter (see EventsViewData#clientRect), before the click gate so a
+        // click-disabled view still refreshes; leaving keeps the cache
+        if (nativeEvent.type === 'pointerover' || nativeEvent.type === 'mouseover')
         {
-            view.over = true;
-
-            // re-measure on enter (see EventsViewData#clientRect); leaving keeps the cache
             view.clientRect = null;
         }
-        else if (type === 'pointerleave' || type === 'mouseout')
-        {
-            view.over = false;
-        }
 
-        if (!this._anyClick || !view.features.click) return;
+        if (!this._featureFor(view, 'click')) return;
 
         this._dispatchToView(view, this._normalizeToPointerData(nativeEvent));
     }
@@ -1256,13 +1144,11 @@ export class EventSystem implements System<EventSystemOptions>
      */
     private _onContextMenu(nativeEvent: MouseEvent | PointerEvent): void
     {
-        if (!this._anyClick) return;
-
         const view = this._getViewForEvent(nativeEvent);
 
-        if (!view || !view.features.click) return;
+        if (!this._featureFor(view, 'click')) return;
 
-        this._dispatchToView(view, this._normalizeToPointerData(nativeEvent), '', this._rootContextMenuEvent);
+        this._dispatchToView(view, this._normalizeToPointerData(nativeEvent), undefined, this._rootContextMenuEvent);
     }
 
     /**
@@ -1271,15 +1157,16 @@ export class EventSystem implements System<EventSystemOptions>
      */
     protected onWheel(nativeEvent: WheelEvent): void
     {
-        if (!this._anyWheel) return;
-
         const view = this._getViewForEvent(nativeEvent);
 
-        if (!view || !view.features.wheel) return;
+        if (!this._featureFor(view, 'wheel')) return;
 
-        const wheelEvent = this.normalizeWheelEvent(nativeEvent, view);
+        // the main view goes through the protected method so a subclass that overrides it keeps control
+        const wheelEvent = view === this._views.mainView
+            ? this.normalizeWheelEvent(nativeEvent)
+            : this._normalizeWheelEvent(nativeEvent, view);
 
-        view.boundary.rootTarget = this._resolveRoot(view);
+        view.boundary.rootTarget = this._views.rootFor(view);
         view.boundary.mapEvent(wheelEvent);
     }
 
@@ -1336,52 +1223,10 @@ export class EventSystem implements System<EventSystemOptions>
             }
 
             // a custom element has no CanvasView, so build its data here; register() skips the create closure
-            const data = this._createView(
-                element,
-                this.rootBoundary,
-                true,
-                this.features as EventSystemFeatures,
-                null,
-                null,
-            );
+            const data = this._createView(element, this.rootBoundary, true, null);
 
             this._views.register(element, true, data);
         }
-    }
-
-    /**
-     * Resolves a secondary view's event features: a copy of the renderer-wide
-     * {@link EventSystem#features} with the view's own {@link CanvasView#eventFeatures} applied on top.
-     * Later changes to {@link EventSystem#features} are copied over, except for keys the view set itself.
-     * @param view - the canvas view to resolve features for
-     */
-    private _resolveViewFeatures(view: CanvasView): EventSystemFeatures
-    {
-        return {
-            ...(this.features as EventSystemFeatures),
-            ...view.eventFeatures,
-        };
-    }
-
-    /** Recomputes `_anyMove`, `_anyClick` and `_anyWheel` from the registered views' features. */
-    private _recomputeFeatureUnion(): void
-    {
-        let move = false;
-        let click = false;
-        let wheel = false;
-
-        for (let i = 0, j = this._viewsList.length; i < j; i++)
-        {
-            const features = this._viewsList[i].features;
-
-            move ||= features.move;
-            click ||= features.click;
-            wheel ||= features.wheel;
-        }
-
-        this._anyMove = move;
-        this._anyClick = click;
-        this._anyWheel = wheel;
     }
 
     /**
@@ -1391,45 +1236,25 @@ export class EventSystem implements System<EventSystemOptions>
      * @param element - the DOM element the view is bound to
      * @param boundary - the event boundary that owns hit-testing for the view
      * @param isMain - whether this is the main view; it owns the ticker and the public pointer state
-     * @param features - the resolved per-view event features
      * @param canvasView - the canvas view this record is for, or null for a custom main element
-     * @param source - the canvas source backing the element, or null for a custom main element
      */
     private _createView(
         element: HTMLElement,
         boundary: EventBoundary,
         isMain: boolean,
-        features: EventSystemFeatures,
         canvasView: CanvasView | null,
-        source: CanvasSource | null,
     ): EventsViewData
     {
         const view: EventsViewData = {
             element,
             boundary,
-            source,
-            rootContainer: null,
             currentCursor: null,
             canvasView,
-            features,
             clientRect: null,
-            onSourceResize: null,
-            over: false,
         };
 
-        boundary.enableGlobalMoveEvents = features.globalMove;
-
-        // a canvas resize changes its client rect
-        if (source)
-        {
-            const onSourceResize = (): void =>
-            {
-                view.clientRect = null;
-            };
-
-            view.onSourceResize = onSourceResize;
-            source.on('resize', onSourceResize);
-        }
+        // the rootBoundary already follows this.features through init and the features setter
+        if (!isMain) boundary.enableGlobalMoveEvents = this._featureFor(view, 'globalMove');
 
         this._addGlobalEvents();
         this._toggleViewEvents(view, true);
@@ -1454,16 +1279,7 @@ export class EventSystem implements System<EventSystemOptions>
     {
         this._toggleViewEvents(view, false);
 
-        if (view.source && view.onSourceResize)
-        {
-            view.source.off('resize', view.onSourceResize);
-        }
-        view.onSourceResize = null;
-        view.clientRect = null;
-
-        // release references so removed views don't pin scene graphs or sources
-        view.rootContainer = null;
-        view.source = null;
+        // the rootBoundary outlives the main view, so it mustn't keep the old scene alive
         view.boundary.rootTarget = null;
     }
 
@@ -1513,7 +1329,16 @@ export class EventSystem implements System<EventSystemOptions>
             globalThis.document[method]('mousemove', onPointerMove, true);
             globalThis[method]('mouseup', onPointerUp, true);
         }
+    }
 
+    /**
+     * Adds or removes the page scroll and resize listeners that clear cached client rects. Adding or
+     * removing twice is harmless, as the DOM ignores a duplicate listener.
+     * @param add - whether to add or remove the listeners
+     */
+    private _toggleClientRectInvalidation(add: boolean): void
+    {
+        const method = add ? 'addEventListener' : 'removeEventListener';
         const onInvalidate = this._onClientRectInvalidate as EventListener;
 
         globalThis[method]('scroll', onInvalidate, true);
@@ -1526,7 +1351,7 @@ export class EventSystem implements System<EventSystemOptions>
      */
     private _onClientRectInvalidate(): void
     {
-        const views = this._viewsList;
+        const views = this._views.list;
 
         for (let i = 0, j = views.length; i < j; i++)
         {
@@ -1545,8 +1370,7 @@ export class EventSystem implements System<EventSystemOptions>
         const method = add ? 'addEventListener' : 'removeEventListener';
         const style = element.style as CrossCSSStyleDeclaration;
         const onPointerDown = this._onPointerDown as EventListener;
-        const onPointerMove = this._onPointerMove as EventListener;
-        const onPointerUp = this._onPointerUp as EventListener;
+        const onTouchMoveEnd = this._onTouchMoveEnd as EventListener;
         const onPointerOverOut = this._onPointerOverOut as EventListener;
 
         // offscreen canvas does not have style, so check first
@@ -1581,8 +1405,8 @@ export class EventSystem implements System<EventSystemOptions>
             if (this.supportsTouchEvents)
             {
                 element[method]('touchstart', onPointerDown, true);
-                element[method]('touchend', onPointerUp, true);
-                element[method]('touchmove', onPointerMove, true);
+                element[method]('touchend', onTouchMoveEnd, true);
+                element[method]('touchmove', onTouchMoveEnd, true);
             }
         }
 
@@ -1629,25 +1453,16 @@ export class EventSystem implements System<EventSystemOptions>
     }
 
     /**
-     * Measures a connected view element's client rect and caches it on the view
+     * Measures a connected added view's client rect and caches it on the view
      * (see {@link EventsViewData#clientRect}).
      * @param view - The view whose element to measure and cache
-     * @returns The freshly cached rect, or `null` for a disconnected element (no layout box to measure)
+     * @returns The freshly cached rect
      */
     private _measureClientRect(view: EventsViewData): EventsViewData['clientRect']
     {
-        const element = view.element;
+        const { left, top, width, height } = view.element.getBoundingClientRect();
 
-        if (!element.isConnected) return null;
-
-        const domRect = element.getBoundingClientRect();
-
-        view.clientRect = {
-            left: domRect.left,
-            top: domRect.top,
-            width: domRect.width,
-            height: domRect.height,
-        };
+        view.clientRect = { left, top, width, height };
 
         return view.clientRect;
     }
@@ -1662,27 +1477,43 @@ export class EventSystem implements System<EventSystemOptions>
      */
     private _mapPositionToPoint(point: PointData, x: number, y: number, view: EventsViewData): void
     {
-        const element = view.element;
-
+        const element = view.element as HTMLCanvasElement;
         const isMain = view === this._views.mainView;
+        let rect: EventsViewData['clientRect'];
 
-        // the main view measures on every mapping, as single-canvas apps always have. A cached rect would save
-        // a layout read per event but go stale when CSS moves the canvas.
-        // A disconnected element has no layout box; fall back without caching so a later reconnect re-measures
-        const rect = (isMain ? null : view.clientRect) ?? this._measureClientRect(view) ?? {
-            left: 0,
-            top: 0,
-            width: (element as any).width,
-            height: (element as any).height,
-        };
+        // a disconnected element has no layout box. The main view measures on every mapping, as
+        // single-canvas apps always have: a cached rect would go stale when CSS moves the canvas.
+        if (!element.isConnected)
+        {
+            rect = { left: 0, top: 0, width: element.width, height: element.height };
+        }
+        else if (isMain)
+        {
+            rect = element.getBoundingClientRect();
+        }
+        else
+        {
+            rect = view.clientRect ?? this._measureClientRect(view);
+        }
 
-        // a custom main element has no canvas source, so the main view follows the renderer resolution
-        const resolution = isMain ? this.resolution : (view.source?.resolution ?? 1);
+        // a custom main element has no canvas view, so the main view follows the renderer resolution
+        const resolutionMultiplier = 1.0 / (isMain ? this.resolution : view.canvasView.resolution);
 
-        const resolutionMultiplier = 1.0 / resolution;
+        point.x = ((x - rect.left) * (element.width / rect.width)) * resolutionMultiplier;
+        point.y = ((y - rect.top) * (element.height / rect.height)) * resolutionMultiplier;
+    }
 
-        point.x = ((x - rect.left) * ((element as any).width / rect.width)) * resolutionMultiplier;
-        point.y = ((y - rect.top) * ((element as any).height / rect.height)) * resolutionMultiplier;
+    /**
+     * Maps a native event's client position into a view's space. The main view maps through the
+     * public {@link EventSystem#mapPositionToPoint}, so an app that replaces it keeps control.
+     * @param point - The point to store the mapped coordinates in
+     * @param nativeEvent - The native event whose client position to map
+     * @param view - The view to map against
+     */
+    private _mapEventToView(point: PointData, nativeEvent: MouseEvent, view: EventsViewData): void
+    {
+        if (view === this._views.mainView) this.mapPositionToPoint(point, nativeEvent.clientX, nativeEvent.clientY);
+        else this._mapPositionToPoint(point, nativeEvent.clientX, nativeEvent.clientY, view);
     }
 
     /**
@@ -1773,10 +1604,22 @@ export class EventSystem implements System<EventSystemOptions>
      * The returned {@link FederatedWheelEvent} is a shared instance. It will not persist across
      * multiple native wheel events.
      * @param nativeEvent - The native wheel event that occurred on the canvas.
-     * @param view - The view the event was scoped to; defaults to the main view.
      * @returns A federated wheel event.
      */
-    protected normalizeWheelEvent(nativeEvent: WheelEvent, view: EventsViewData = this._views.mainView): FederatedWheelEvent
+    protected normalizeWheelEvent(nativeEvent: WheelEvent): FederatedWheelEvent
+    {
+        return this._normalizeWheelEvent(nativeEvent, this._views.mainView);
+    }
+
+    /**
+     * Normalizes a native wheel event against a view's canvas
+     *
+     * See {@link EventSystem#normalizeWheelEvent}.
+     * @param nativeEvent - The native wheel event that occurred on the canvas.
+     * @param view - The view the event was scoped to.
+     * @returns A federated wheel event.
+     */
+    private _normalizeWheelEvent(nativeEvent: WheelEvent, view: EventsViewData): FederatedWheelEvent
     {
         const event = this._rootWheelEvent;
 
@@ -1794,9 +1637,7 @@ export class EventSystem implements System<EventSystemOptions>
         event.deltaZ = nativeEvent.deltaZ;
         event.deltaMode = nativeEvent.deltaMode;
 
-        // the main view goes through the public method so an app that replaces it still controls mapping
-        if (view === this._views.mainView) this.mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY);
-        else this._mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY, view);
+        this._mapEventToView(event.screen, nativeEvent, view);
         event.global.copyFrom(event.screen);
         event.offset.copyFrom(event.screen);
 
@@ -1833,8 +1674,7 @@ export class EventSystem implements System<EventSystemOptions>
         event.twist = nativeEvent.twist;
         this._transferMouseData(event, nativeEvent);
 
-        if (view === this._views.mainView) this.mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY);
-        else this._mapPositionToPoint(event.screen, nativeEvent.clientX, nativeEvent.clientY, view);
+        this._mapEventToView(event.screen, nativeEvent, view);
         event.global.copyFrom(event.screen);// global = screen for top-level
         event.offset.copyFrom(event.screen);// EventBoundary recalculates using its rootTarget
 

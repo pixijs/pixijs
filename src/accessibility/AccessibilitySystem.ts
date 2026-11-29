@@ -9,9 +9,7 @@ import { warn } from '../utils/logging/warn';
 import { type AccessibleHTMLElement } from './accessibilityTarget';
 
 import type { Rectangle } from '../maths/shapes/Rectangle';
-import type { RenderOptions } from '../rendering/renderers/shared/system/AbstractRenderer';
 import type { System } from '../rendering/renderers/shared/system/System';
-import type { CanvasSource } from '../rendering/renderers/shared/texture/sources/CanvasSource';
 import type { CanvasView } from '../rendering/renderers/shared/view/CanvasView';
 import type { Renderer } from '../rendering/renderers/types';
 import type { Container } from '../scene/container/Container';
@@ -22,16 +20,15 @@ import type { isMobileResult } from '../utils/browser/isMobile';
  *
  * There is one for the renderer's main canvas and, under multiView, one for each additional
  * registered canvas. Each has its own overlay, child list and div pools, so rendering one canvas
- * never removes divs another canvas still renders. A div stays in its overlay while that canvas's
- * scene contains its object. `div` and `observer` stay `null` until accessibility activates.
+ * never removes divs another canvas still renders. The main canvas takes the div of any object its
+ * scene contains; an added canvas keeps a div while its scene contains the object. `div` and
+ * `observer` stay `null` until accessibility activates.
  * @internal
  */
 interface AccessibilityViewData extends TrackedViewData
 {
     /** The canvas view this overlay belongs to. */
     canvasView: CanvasView;
-    /** The canvas this overlay sits over. */
-    element: HTMLCanvasElement;
     /** The overlay container the accessible divs are appended to, kept in sync with the canvas. */
     div: HTMLElement | null;
     /** Keeps the overlay div aligned with the canvas's page position and scale. */
@@ -42,10 +39,6 @@ interface AccessibilityViewData extends TrackedViewData
     pools: Record<string, AccessibleHTMLElement[]>;
     /** Per-canvas throttle timestamp for android div updates. */
     androidUpdateCount: number;
-    /** The canvas source backing the element (null for the main view, which follows the renderer). */
-    source: CanvasSource | null;
-    /** The container last rendered to this canvas; the scene graph walked for accessible objects. */
-    rootContainer: Container | null;
 }
 
 /** @ignore */
@@ -326,8 +319,6 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
      */
     public viewAdded(view: CanvasView): void
     {
-        if (!view.accessibility) return;
-
         const data = this._tracker.addFromView(view);
 
         if (!data) return;
@@ -335,7 +326,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         // a main view added after activation misses the attach and hook setup _activate does
         if (view.isMain && this._isActive)
         {
-            data.observer?.ensureAttached();
+            data.observer.ensureAttached();
             this._initAccessibilitySetup();
         }
     }
@@ -368,7 +359,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         this._isActive = true;
 
         // views are already registered through viewAdded; only their overlay DOM is built here
-        for (const data of this._tracker.values())
+        for (const data of this._tracker.list)
         {
             this._buildOverlay(data);
         }
@@ -391,7 +382,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
                     observer.disconnect();
 
                     // Add to DOM
-                    this._tracker.mainView?.observer?.ensureAttached();
+                    this._tracker.mainView.observer.ensureAttached();
                     // Only start the postrender runner after div is ready
                     this._initAccessibilitySetup();
                 }
@@ -402,7 +393,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         else
         {
             // Add to DOM
-            this._tracker.mainView?.observer?.ensureAttached();
+            this._tracker.mainView.observer.ensureAttached();
             // Div is ready, initialize accessibility
             this._initAccessibilitySetup();
         }
@@ -411,13 +402,11 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
     // New method to handle initialization after div is ready
     private _initAccessibilitySetup(): void
     {
-        // prerender resolves the target view before the back buffer can swap it; postrender then
-        // walks that view's scene and lays out its overlay
-        this._renderer.runners.prerender.add(this);
+        // Add the postrender runner to start processing accessible objects
         this._renderer.runners.postrender.add(this);
 
         // Force an initial update of accessible objects
-        if (this._renderer.lastObjectRendered && this._tracker.mainView)
+        if (this._renderer.lastObjectRendered)
         {
             this._updateView(this._tracker.mainView);
         }
@@ -444,11 +433,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
 
         data.div = div;
         this._overlayViews.set(div, data);
-        data.observer = new CanvasObserver({
-            domElement: div,
-            renderer: this._renderer,
-            source: data.source ?? undefined,
-        });
+        data.observer = new CanvasObserver({ domElement: div, source: data.canvasView.source });
 
         if (data.canvasView.isMain) return;
 
@@ -462,18 +447,13 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
      */
     private _createView(canvasView: CanvasView): AccessibilityViewData
     {
-        const source = canvasView.isMain ? null : canvasView.source;
-
         const data: AccessibilityViewData = {
             canvasView,
-            element: canvasView.canvas as HTMLCanvasElement,
             div: null,
             observer: null,
             children: [],
             pools: {},
             androidUpdateCount: 0,
-            source,
-            rootContainer: null,
         };
 
         if (this._isActive)
@@ -500,13 +480,11 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         // The keydown listener stays registered so that tab can reactivate the layer.
         globalThis.document.removeEventListener('mousemove', this._boundOnMouseMove, true);
 
-        this._renderer.runners.prerender.remove(this);
         this._renderer.runners.postrender.remove(this);
-        this._tracker.clearActive();
 
         // views stay registered so they rebuild on the next activation; the main view keeps its
         // div and observer for reuse, secondary views drop theirs
-        for (const view of this._tracker.values())
+        for (const view of this._tracker.list)
         {
             this._teardownView(view, view !== this._tracker.mainView);
         }
@@ -535,9 +513,6 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         view.pools = {};
 
         view.div?.parentNode?.removeChild(view.div);
-        view.rootContainer = null;
-        // keep view.source: _buildOverlay needs it on reactivation, or a secondary view's
-        // observer would track the main canvas
 
         if (full)
         {
@@ -571,9 +546,11 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             {
                 const owner = this._viewForDiv(container._accessibleDiv);
 
-                // another canvas keeps the div while its scene still contains the object, so a scene
-                // rendered to two canvases doesn't move it every frame
-                if (owner && owner !== view && !this._tracker.contains(owner, container))
+                // the main canvas takes the div of an object its scene contains; otherwise the canvas
+                // holding it keeps it while its scene still contains the object, so a scene rendered to
+                // several canvases doesn't move it every frame
+                if (owner && owner !== view
+                    && (view === this._tracker.mainView || !this._tracker.contains(owner, container)))
                 {
                     this._moveChild(container, owner, view);
                 }
@@ -618,20 +595,11 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             globalThis.addEventListener('keydown', this._boundOnKeyDown, false);
         }
 
-        // pick up views registered before this system subscribed to viewAdded
-        for (const view of this._renderer.view.views)
-        {
-            this.viewAdded(view);
-        }
-
         if (mergedOptions.accessibilityOptions.enabledByDefault)
         {
             this._activate();
         }
 
-        // a system is auto-added to every runner whose method it implements; stay off the render
-        // hooks until _initAccessibilitySetup adds them on activation
-        this._renderer.runners.prerender.remove(this);
         this._renderer.runners.postrender.remove(this);
     }
 
@@ -645,8 +613,9 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
      */
     public postrender(): void
     {
-        // null when this render targeted a texture or a canvas that opted out of accessibility
-        const view = this._tracker.consumeActive();
+        const target = this._renderer.view.activeView;
+        // none when this render targeted a texture or a canvas that opted out of accessibility
+        const view = target && this._tracker.get(target.canvas);
 
         if (!view) return;
 
@@ -664,19 +633,6 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         view.androidUpdateCount = now + this._androidUpdateFrequency;
 
         this._updateView(view);
-    }
-
-    /**
-     * Records the view this render targets and the container rendered to it, for
-     * {@link AccessibilitySystem#postrender}
-     *
-     * Runs in prerender because the back buffer can swap `options.target` during renderStart.
-     * @param options - the options the renderer was called with
-     * @ignore
-     */
-    public prerender(options: RenderOptions): void
-    {
-        this._tracker.setActive(this._renderer.view.activeView, options.container);
     }
 
     /**
@@ -783,8 +739,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             hitArea.y = 0;
         }
 
-        // a secondary view clamps to its own canvas's logical size
-        const { width: viewWidth, height: viewHeight } = view.source ?? this._renderer;
+        const { width: viewWidth, height: viewHeight } = view.canvasView.source;
 
         if (hitArea.x + hitArea.width > viewWidth)
         {
@@ -804,7 +759,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
      * @param {Container} container - The child to make accessible.
      * @param view - the overlay view the child belongs to
      */
-    private _addChild<T extends Container>(container: T, view: AccessibilityViewData = this._tracker.mainView): void
+    private _addChild<T extends Container>(container: T, view: AccessibilityViewData): void
     {
         const pool = this._getPool(container.accessibleType, view);
 
@@ -961,11 +916,9 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         }
 
         // a div outside any overlay (no view) routes to the main canvas
-        const element = view?.element;
-        const boundary = events.boundaryForElement(element);
+        const boundary = events.boundaryForElement(view?.canvasView.canvas as HTMLCanvasElement);
         const event: FederatedEvent = Object.assign(new FederatedEvent(boundary), { target });
 
-        boundary.rootTarget = events.rootTargetForElement(element);
         type.forEach((type) => boundary.dispatchEvent(event, type));
     }
 

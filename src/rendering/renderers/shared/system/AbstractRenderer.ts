@@ -461,7 +461,7 @@ export class AbstractRenderer<
     /**
      * Clears a render target, by default the one currently bound
      *
-     * Works outside a render too, e.g. to clear a secondary canvas.
+     * Between renders it clears any target, e.g. a secondary canvas. During a render it clears the bound one.
      * @param options - The options to use when clearing the render target.
      * @param options.target - The render target to clear.
      * @param options.clearColor - The color to clear with.
@@ -483,9 +483,6 @@ export class AbstractRenderer<
         Color.shared.setValue(clearColor ?? this.background.colorRgba);
 
         renderer.renderTarget.clear(target, clear, Color.shared.toArray() as RgbaArray, mipLevel ?? 0, layer ?? 0);
-
-        // WebGL multiView clears the shared context canvas, which then has to be copied to the target
-        renderer.renderTarget.presentRenderSurface(target);
     }
 
     /** The resolution / device pixel ratio of the renderer. */

@@ -151,7 +151,7 @@ const hud = app.addView({ canvas: hudCanvas }); // gets its own overlay
 const minimap = app.addView({ canvas: minimapCanvas, accessibility: false });
 ```
 
-Each canvas registered with `app.addView` or `renderer.addView` gets its own overlay, appended to that canvas's parent element and filled from the scene rendered to it. If one scene renders to more than one canvas, each accessible object gets a div over only one of them, so pass `accessibility: false` to the other views, such as a minimap. The option keeps a canvas out; the primary canvas always participates, and `app.renderer.accessibility.div` is only its overlay. On a view added with `events: false`, the shadow divs still exist but clicks and focus dispatch nothing.
+Each canvas registered with `app.addView` or `renderer.addView` gets its own overlay, appended to that canvas's parent element and filled from the scene rendered to it. If one scene renders to more than one canvas, each accessible object gets a div over only one of them, the main canvas whenever its scene contains the object. Pass `accessibility: false` to the other views, such as a minimap. The option keeps a canvas out; the main canvas always participates, and `app.renderer.accessibility.div` is only its overlay. On a view added with `events: false`, the shadow divs still exist but clicks and focus dispatch nothing.
 
 ## Common Mistakes
 

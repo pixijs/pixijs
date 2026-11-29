@@ -190,17 +190,17 @@ const minimap = app.addView({
 });
 minimap.stage.addChild(mapSprite);
 
-app.views; // [app.primaryView, minimap]; app.primaryView.stage === app.stage
+app.views; // [app.mainView, minimap]; app.mainView.stage === app.stage
 minimap.enabled = false; // skip it in app.render()
 app.removeView(minimap); // same as minimap.destroy()
 ```
 
 - Each `RenderView` has its own `stage`, `clearColor`, `resizeTo`, and its own events, accessibility, and `DOMContainer` overlay. A canvas created by `addView()` (no `canvas` option) isn't in the DOM; append `view.canvas` yourself.
 - Per-view `antialias` and `transparent` only apply on WebGPU. WebGL multiView renders every canvas through one shared context, so views use the renderer's settings.
-- An added view clears to its `clearColor` (default: the renderer's background) every frame. The app's `clearBeforeRender: false` only applies to the primary view; pass `clear: false` to `addView` to skip a view's clear.
+- An added view clears to its `clearColor` (default: the renderer's background) every frame. The app's `clearBeforeRender: false` only applies to the main view; pass `clear: false` to `addView` to skip a view's clear.
 - Don't rely on `clear: false` to keep an added view's previous frame; it varies by backend, antialias and GPU.
 - On WebGL, views render into one shared canvas as large as the largest view on each axis. Every render copies all of it, and clears all of it unless `clear` is `false`, so a small view beside a much larger one costs about as much as the large one. Removing or shrinking the largest view shrinks the shared canvas. WebGPU draws to each canvas directly.
-- `app.primaryView` can't be removed. Removing another view releases its canvas. A canvas you passed in stays in the DOM and can be added again, and one `addView()` created is removed.
+- `app.mainView` can't be removed. Removing another view releases its canvas. A canvas you passed in stays in the DOM and can be added again, and one `addView()` created is removed.
 
 ### Custom Application plugins
 

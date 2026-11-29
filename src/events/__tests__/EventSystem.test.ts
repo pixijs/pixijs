@@ -895,6 +895,26 @@ describe('EventSystem', () =>
         expect(eventSpy).toHaveBeenCalledTimes(3);
     });
 
+    it('should dispatch clicks again once the click feature is turned back on', async () =>
+    {
+        const renderer = await createRenderer();
+        const [stage, graphics] = createScene(false);
+        const down = jest.fn();
+
+        renderer.render(stage);
+        graphics.on('pointerdown', down);
+
+        renderer.events.features.click = false;
+        renderer.canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: 25, clientY: 25 }));
+
+        expect(down).not.toHaveBeenCalled();
+
+        renderer.events.features.click = true;
+        renderer.canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: 25, clientY: 25 }));
+
+        expect(down).toHaveBeenCalledTimes(1);
+    });
+
     it('should dispatch global pointer move event with custom hitArea', async () =>
     {
         const renderer = await createRenderer();

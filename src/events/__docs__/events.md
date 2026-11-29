@@ -242,7 +242,7 @@ app.renderer.events.features.globalMove = false;
 
 ## Multiple canvases
 
-When one renderer draws to several canvases (see {@link Application#addView}), each canvas gets its own pointer, wheel, and `contextmenu` events. Hit testing runs against the scene last rendered to that canvas (a view's `stage` when you use an `Application`), and `event.global` is in that canvas's coordinate space. A drag that starts on one canvas keeps receiving moves over another, and releasing it there fires `pointerupoutside` on the first.
+When one renderer draws to several canvases (see {@link Application#addView}), each canvas gets its own pointer, wheel, and `contextmenu` events. Hit testing runs against the scene last rendered to that canvas (a view's `stage` when you use an `Application`), and `event.global` is in that canvas's coordinate space. A drag that starts on one canvas keeps receiving moves over another, and releasing it there fires `pointerupoutside` on the first. On a canvas added with `addView`, `globalpointermove` fires only while the pointer is over that canvas or during a drag that began on it.
 
 Each canvas can override the renderer's event features, or opt out with `events: false`:
 

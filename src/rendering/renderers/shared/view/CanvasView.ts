@@ -2,6 +2,7 @@ import { Rectangle } from '../../../../maths/shapes/Rectangle';
 
 import type { ICanvas } from '../../../../environment/canvas/ICanvas';
 import type { EventSystemFeatures } from '../../../../events/EventSystem';
+import type { Container } from '../../../../scene/container/Container';
 import type { RenderTarget } from '../renderTarget/RenderTarget';
 import type { CanvasSource } from '../texture/sources/CanvasSource';
 
@@ -26,17 +27,17 @@ export interface CanvasViewOptions
      */
     autoDensity?: boolean;
     /**
-     * Whether this view participates in the event system
+     * Whether the canvas receives pointer, wheel and other interaction events
      * @default true
      */
     events?: boolean;
     /**
-     * Whether this view participates in the accessibility system
+     * Whether the canvas gets its own accessibility overlay
      * @default true
      */
     accessibility?: boolean;
     /**
-     * Whether this view participates in DOM element rendering
+     * Whether `DOMContainer` elements rendered to the canvas are positioned over it
      * @default true
      */
     dom?: boolean;
@@ -98,6 +99,14 @@ export class CanvasView
      * whole canvas.
      */
     public readonly screen: Rectangle;
+    /**
+     * The container last rendered to this canvas, recorded by {@link ViewSystem#prerender}
+     *
+     * The events, accessibility and DOM systems read it as an added view's scene; for the main view they
+     * read {@link AbstractRenderer#lastObjectRendered}.
+     * @internal
+     */
+    public lastObjectRendered: Container | null = null;
 
     /**
      * @param options - The fully resolved view. {@link AbstractRenderer#addView} applies the defaults

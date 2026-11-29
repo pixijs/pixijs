@@ -169,7 +169,7 @@ renderer.removeView(view); // destroys the CanvasSource addView made; the canvas
 ```
 
 - Passing a canvas as `target` is enough to draw to it. `addView` also gives it its own events, accessibility, and DOM elements, scoped to the container last rendered to that canvas.
-- A canvas target clears to the renderer's background by default, like the main canvas. `clearBeforeRender: false` only applies to the main canvas; pass `clear: false` to skip another canvas's clear. `renderer.clear({ target: secondCanvas })` works outside a render.
+- A canvas target clears to the renderer's background by default, like the main canvas. `clearBeforeRender: false` only applies to the main canvas; pass `clear: false` to skip another canvas's clear. Between renders, `renderer.clear({ target: secondCanvas })` clears that canvas; during a render, `renderer.clear()` clears the target being drawn to.
 - Per-view `antialias` and `transparent` only apply on WebGPU. WebGL multiView draws every canvas through one shared context, so they use the renderer's settings.
 - WebGL multiView renders into one hidden canvas as large as the largest view on each axis. Every render copies all of it, and clears all of it unless `clear` is `false`, so a small view beside a much larger one costs about as much as the large one. The hidden canvas shrinks when the largest view is removed or resized smaller. WebGPU draws to each canvas directly.
 - With an `Application`, use `app.addView`, which adds a `stage`, `clearColor`, `resizeTo`, and `enabled` per view. See `pixijs-application`.

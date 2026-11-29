@@ -294,7 +294,7 @@ const minimap = app.addView({
 });
 ```
 
-A renderer-wide `features` change reaches every canvas that didn't set that key itself. `app.renderer.events.pointer`, `mapPositionToPoint()`, and `setCursor()` always use the main canvas.
+A renderer-wide `features` change reaches every canvas that didn't set that key itself. On a canvas added with `addView`, `globalpointermove` fires only while the pointer is over that canvas or during a drag that began on it. `app.renderer.events.pointer`, `mapPositionToPoint()`, and `setCursor()` always use the main canvas.
 
 ### Performance tips
 

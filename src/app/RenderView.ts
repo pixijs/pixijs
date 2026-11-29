@@ -6,10 +6,9 @@ import { ResizeController } from './ResizeController';
 
 import type { ColorSource } from '../color/Color';
 import type { ICanvas } from '../environment/canvas/ICanvas';
-import type { EventSystemFeatures } from '../events/EventSystem';
 import type { Rectangle } from '../maths/shapes/Rectangle';
 import type { RenderOptions } from '../rendering/renderers/shared/system/AbstractRenderer';
-import type { CanvasView } from '../rendering/renderers/shared/view/CanvasView';
+import type { CanvasView, CanvasViewOptions } from '../rendering/renderers/shared/view/CanvasView';
 import type { Renderer } from '../rendering/renderers/types';
 import type { DestroyOptions } from '../scene/container/destroyTypes';
 
@@ -18,7 +17,7 @@ import type { DestroyOptions } from '../scene/container/destroyTypes';
  * @category app
  * @standard
  */
-export interface RenderViewOptions<R extends Renderer = Renderer>
+export interface RenderViewOptions<R extends Renderer = Renderer> extends Omit<CanvasViewOptions, 'canvas'>
 {
     /**
      * The canvas this view renders to. If omitted, a new canvas is created but not attached to the DOM;
@@ -43,40 +42,9 @@ export interface RenderViewOptions<R extends Renderer = Renderer>
     width?: number;
     /** If provided with `width`, resizes the view's canvas once on creation. */
     height?: number;
-    /** The resolution / device pixel ratio for this view's canvas. Defaults to the renderer's resolution. */
-    resolution?: number;
-    /** Whether the canvas's CSS size is kept independent of its resolution. Defaults to the renderer's setting. */
-    autoDensity?: boolean;
-    /**
-     * Whether this view's canvas receives pointer, wheel and other interaction events.
-     * @default true
-     */
-    events?: boolean;
-    /**
-     * Whether this view's canvas gets its own accessibility overlay.
-     * @default true
-     */
-    accessibility?: boolean;
-    /**
-     * Whether `DOMContainer` elements in this view's stage are positioned over its canvas.
-     * @default true
-     */
-    dom?: boolean;
-    /** Event system features for this canvas, merged over the renderer's `eventFeatures`. */
-    eventFeatures?: Partial<EventSystemFeatures>;
-    /**
-     * Whether this view's canvas is antialiased (MSAA). Defaults to the renderer's `antialias`.
-     * Only WebGPU applies it; WebGL multiView draws every canvas through one shared context.
-     */
-    antialias?: boolean;
-    /**
-     * Whether this view's canvas is transparent. Defaults to `true` when the renderer's background alpha
-     * is below 1. Only WebGPU applies it; WebGL multiView draws every canvas through one shared context.
-     */
-    transparent?: boolean;
     /**
      * Whether the view's canvas is cleared before each render. The app's `clearBeforeRender` applies only
-     * to the primary view, so an added view clears to its `clearColor` unless you set this.
+     * to the main view, so an added view clears to its `clearColor` unless you set this.
      *
      * Setting `false` skips the clear, but don't rely on it to keep the previous frame: WebGL multiView
      * copies each frame from a shared context canvas, and on WebGPU it depends on antialias and the GPU.
@@ -88,7 +56,7 @@ export interface RenderViewOptions<R extends Renderer = Renderer>
 /**
  * A canvas the {@link Application} renders a stage to
  *
- * Every application has a {@link Application#primaryView primaryView} wrapping the renderer's own canvas
+ * Every application has a {@link Application#mainView mainView} wrapping the renderer's own canvas
  * and {@link Application#stage}. {@link Application#addView} creates more views so one renderer can draw
  * to several canvases (multiView). Each view pairs a canvas with its own stage, clear color and resize
  * target.
@@ -102,7 +70,7 @@ export interface RenderViewOptions<R extends Renderer = Renderer>
  * const minimap = app.addView({ canvas: minimapCanvas, clearColor: 0x222222 });
  * minimap.stage.addChild(mapSprite);
  *
- * // app.render() renders the primary view and every added view each frame
+ * // app.render() renders the main view and every added view each frame
  * ```
  * @category app
  * @standard
@@ -119,12 +87,12 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
     public clearColor?: ColorSource;
     /** Whether {@link Application#render} renders this view. */
     public enabled: boolean;
-    /** Whether this is the application's primary view, which wraps the renderer's own canvas and stage. */
-    public readonly isPrimary: boolean;
+    /** Whether this is the application's main view, which wraps the renderer's own canvas and stage. */
+    public readonly isMain: boolean;
 
     private _renderer: R;
-    /** The renderer's record of a secondary canvas. Null for the primary view, which uses the renderer's main view. */
-    private _canvasView: CanvasView | null = null;
+    /** The renderer's record of this view's canvas; the main view's is `renderer.views[0]` */
+    private _canvasView: CanvasView;
     /** Whether this view created its canvas, and so removes it from the DOM on destroy. */
     private readonly _ownsCanvas: boolean;
     /** Clear flag passed to `renderer.render`; `undefined` takes the renderer's default for the canvas */
@@ -139,18 +107,18 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
     /**
      * @param renderer - the renderer all views share
      * @param options - the view configuration
-     * @param isPrimary - whether this is the application's primary view
+     * @param isMain - whether this is the application's main view
      */
-    constructor(renderer: R, options: RenderViewOptions<R> = {}, isPrimary = false)
+    constructor(renderer: R, options: RenderViewOptions<R> = {}, isMain = false)
     {
         super();
 
         this._renderer = renderer;
-        this.isPrimary = isPrimary;
+        this.isMain = isMain;
 
-        this._ownsCanvas = !options.canvas && !isPrimary;
+        this._ownsCanvas = !options.canvas && !isMain;
         this.canvas = options.canvas
-            ?? (isPrimary ? renderer.canvas : DOMAdapter.get().createCanvas() as R['canvas']);
+            ?? (isMain ? renderer.canvas : DOMAdapter.get().createCanvas() as R['canvas']);
 
         this.stage = options.stage ?? new Container();
         this.clearColor = options.clearColor;
@@ -159,7 +127,7 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
         this._clear = options.clear;
 
         // #if _DEBUG
-        if (options.clear === false && !isPrimary)
+        if (options.clear === false && !isMain)
         {
             const context = (renderer as Renderer & { context?: { multiView?: boolean } }).context;
 
@@ -181,21 +149,9 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
 
         this._renderOptions = { container: this.stage };
 
-        // registering the canvas gives it its own events, accessibility and DOM state
-        if (!isPrimary)
-        {
-            this._canvasView = renderer.addView({
-                canvas: this.canvas,
-                resolution: options.resolution,
-                autoDensity: options.autoDensity,
-                events: options.events,
-                accessibility: options.accessibility,
-                dom: options.dom,
-                eventFeatures: options.eventFeatures,
-                antialias: options.antialias,
-                transparent: options.transparent,
-            });
-        }
+        // registering the canvas gives it its own events, accessibility and DOM state; the renderer
+        // registered its own canvas when it was created
+        this._canvasView = isMain ? renderer.views[0] : renderer.addView({ ...options, canvas: this.canvas });
 
         if (options.width !== undefined && options.height !== undefined)
         {
@@ -208,11 +164,8 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
         }
     }
 
-    /**
-     * The renderer's {@link CanvasView} for this view's canvas, or null for the primary view, whose
-     * canvas is the renderer's main view at `renderer.views[0]`.
-     */
-    public get canvasView(): CanvasView | null
+    /** The renderer's {@link CanvasView} for this view's canvas; the main view's is `renderer.views[0]` */
+    public get canvasView(): CanvasView
     {
         return this._canvasView;
     }
@@ -224,7 +177,7 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
      * An element works as it does for {@link Application#resizeTo}. The canvas takes the element's content box
      * and gets `display: block`, and the element's size must come from the layout, not from the canvas.
      *
-     * The view renders again after each resize, if it's enabled. For the primary view, use
+     * The view renders again after each resize, if it's enabled. For the main view, use
      * {@link Application#resizeTo}.
      */
     public get resizeTo(): Window | HTMLElement
@@ -238,23 +191,24 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
     }
 
     /**
-     * The CSS-pixel viewport of this view, `(0, 0, width, height)`. The primary view reports the
-     * renderer's screen; a secondary view reports its own canvas size.
+     * The CSS-pixel viewport of this view, `(0, 0, width, height)`. The main view reports the
+     * renderer's screen, the same instance as {@link Application#screen}; a secondary view reports its
+     * own canvas size.
      */
     public get screen(): Rectangle
     {
-        return this.isPrimary ? this._renderer.screen : this._canvasView.screen;
+        return this.isMain ? this._renderer.screen : this._canvasView.screen;
     }
 
     /** Renders this view's stage to its canvas. Called for every enabled view by {@link Application#render}. */
     public render(): void
     {
         // renderer.render normalizes clearColor and defaults target and transform in place, so
-        // reset every field; the primary view leaves `target` unset to take the main-view path
+        // reset every field; the main view leaves `target` unset to take the main-view path
         const options = this._renderOptions;
 
         options.container = this.stage;
-        options.target = this.isPrimary ? undefined : this.canvas;
+        options.target = this.isMain ? undefined : this.canvas;
         options.clearColor = this.clearColor;
         options.clear = this._clear;
         options.transform = undefined;
@@ -263,7 +217,7 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
     }
 
     /**
-     * Resizes this view's canvas. The primary view resizes the renderer itself; a secondary view
+     * Resizes this view's canvas. The main view resizes the renderer itself; a secondary view
      * resizes only its own canvas source, leaving the renderer's main view untouched.
      * @param width - the width in CSS pixels
      * @param height - the height in CSS pixels
@@ -271,7 +225,7 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
      */
     public resize(width: number, height: number, resolution?: number): void
     {
-        if (this.isPrimary)
+        if (this.isMain)
         {
             this._renderer.resize(width, height, resolution);
 
@@ -279,7 +233,7 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
         }
 
         // CanvasSource.resize keeps the current resolution when none is passed
-        this._canvasView!.source.resize(width, height, resolution);
+        this._canvasView.source.resize(width, height, resolution);
     }
 
     /**
@@ -297,11 +251,10 @@ export class RenderView<R extends Renderer = Renderer> extends EventEmitter<{
 
         this._resizeController.destroy();
 
-        if (this._canvasView)
-        {
-            this._renderer.removeView(this._canvasView);
-            this._canvasView = null;
-        }
+        // the renderer's main view lives as long as the renderer
+        if (!this.isMain) this._renderer.removeView(this._canvasView);
+
+        this._canvasView = null;
 
         if (stageDestroyOptions !== undefined)
         {

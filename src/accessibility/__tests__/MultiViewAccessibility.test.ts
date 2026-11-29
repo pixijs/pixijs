@@ -1,373 +1,337 @@
 import '../init';
-import { getWebGLRenderer, getWebGPURenderer, itLocalOnly } from '@test-utils';
+import {
+    attachCanvas,
+    cleanupAfterEach,
+    createCanvas,
+    getWebGPURenderer,
+    itLocalOnly,
+    setupMultiViewApp,
+    setupMultiViewRenderer,
+    trackForCleanup,
+} from '@test-utils';
 import { Rectangle } from '~/maths';
-import { RenderTexture } from '~/rendering';
-import { Container } from '~/scene';
+import { Container, Graphics } from '~/scene';
 
-const attachedCanvases: HTMLCanvasElement[] = [];
+import type { FederatedEvent } from '~/events';
+import type { CanvasView, Renderer } from '~/rendering';
 
-function attachedCanvas(width = 128, height = 128): HTMLCanvasElement
+/**
+ * Moves a canvas into a wrapper of its own and returns the wrapper
+ *
+ * A canvas's accessibility overlay is appended to the canvas's parent, so the wrapper holds exactly the
+ * accessible divs laid out over that canvas.
+ * @param canvas - a canvas already on the page
+ */
+function wrap(canvas: HTMLCanvasElement): HTMLDivElement
 {
-    const canvas = document.createElement('canvas');
+    const wrapper = trackForCleanup(document.createElement('div'));
 
-    canvas.width = width;
-    canvas.height = height;
-    document.body.appendChild(canvas);
-    attachedCanvases.push(canvas);
+    document.body.appendChild(wrapper);
+    wrapper.appendChild(canvas);
 
-    return canvas;
+    return wrapper;
 }
 
-afterEach(() =>
+function accessibleButton(): Container
 {
-    attachedCanvases.forEach((canvas) => canvas.remove());
-    attachedCanvases.length = 0;
-});
+    const button = new Container();
 
-function accessibleChild(): Container
-{
-    const container = new Container();
+    button.accessible = true;
+    button.hitArea = new Rectangle(0, 0, 10, 10);
 
-    container.accessible = true;
-    container.hitArea = new Rectangle(0, 0, 10, 10);
-
-    return container;
+    return button;
 }
 
-async function setupMultiView()
+/**
+ * Accessibility turned on for a renderer whose canvases are already in their wrappers, with a stage and an
+ * accessible button for each canvas
+ * @param renderer - the renderer
+ * @param canvases - its canvases, the main one first
+ * @param views - its views, the main one first
+ */
+function scenes(renderer: Renderer, canvases: HTMLCanvasElement[], views: CanvasView[])
 {
-    const renderer = await getWebGLRenderer({ multiView: true, width: 128, height: 128 });
-    const mainCanvas = renderer.canvas as HTMLCanvasElement;
+    const [main, wrapperB] = canvases.map(wrap);
+    const stageA = new Container();
+    const stageB = new Container();
+    const childA = stageA.addChild(accessibleButton());
+    const childB = stageB.addChild(accessibleButton());
 
-    document.body.appendChild(mainCanvas);
-    attachedCanvases.push(mainCanvas);
+    renderer.accessibility.setAccessibilityEnabled(true);
 
-    const canvasB = attachedCanvas();
+    return { renderer, canvasB: canvases[1], viewB: views[1], main, wrapperB, stageA, childA, stageB, childB };
+}
+
+/**
+ * A WebGL multiView renderer with one added canvas and a scene for each canvas
+ * @param viewOptions - options for the added view
+ * @param viewOptions.events - whether the added canvas takes events
+ * @param viewOptions.accessibility - whether the added canvas gets an accessibility overlay
+ */
+async function setup(viewOptions: { events?: boolean; accessibility?: boolean } = {})
+{
+    const { renderer, canvases, views } = await setupMultiViewRenderer({ viewOptions });
+
+    return scenes(renderer, canvases, views);
+}
+
+/** A WebGPU renderer with one added canvas and a scene for each canvas */
+async function setupWebGPU()
+{
+    const renderer = trackForCleanup(await getWebGPURenderer());
+    const canvasB = createCanvas({ left: 200 });
 
     renderer.addView({ canvas: canvasB });
 
-    const system = renderer.accessibility;
+    return scenes(renderer, [attachCanvas(renderer.canvas as HTMLCanvasElement), canvasB], [...renderer.views]);
+}
 
-    system.setAccessibilityEnabled(true);
+/** An application with accessibility on and one added view, its canvas in its own wrapper */
+async function setupApp()
+{
+    const { app, canvases, views } = await setupMultiViewApp({ options: { autoStart: false } });
+    const [, wrapperB] = canvases.map(wrap);
 
-    const stageA = new Container();
-    const childA = accessibleChild();
+    app.renderer.accessibility.setAccessibilityEnabled(true);
 
-    stageA.addChild(childA);
+    return { app, panel: views[1], wrapperB };
+}
 
-    const stageB = new Container();
-    const childB = accessibleChild();
+function watchDom(): MutationObserver
+{
+    const observer = new MutationObserver(() => null);
 
-    stageB.addChild(childB);
+    observer.observe(document.body, { childList: true, subtree: true });
 
-    return { renderer, canvasB, system, stageA, childA, stageB, childB };
+    return observer;
 }
 
 describe('AccessibilitySystem multiView', () =>
 {
-    it('creates a separate overlay per canvas and parents each child to the right one', async () =>
+    cleanupAfterEach();
+
+    describe.each([
+        ['WebGL', setup, it],
+        ['WebGPU', setupWebGPU, itLocalOnly],
+    ] as const)('on %s', (_name, setupBackend, test) =>
     {
-        const { renderer, canvasB, system, stageA, childA, stageB, childB } = await setupMultiView();
+        test('lays out each accessible div over the canvas its scene was rendered to', async () =>
+        {
+            const { renderer, canvasB, main, wrapperB, stageA, childA, stageB, childB } = await setupBackend();
 
-        renderer.render({ container: stageA });
-        renderer.render({ container: stageB, target: canvasB });
+            renderer.render({ container: stageA });
+            renderer.render({ container: stageB, target: canvasB });
 
-        const views = system['_tracker'];
-
-        expect(views.size).toBe(2);
-        expect(childA._accessibleDiv).toBeTruthy();
-        expect(childB._accessibleDiv).toBeTruthy();
-        expect(childA._accessibleDiv.parentNode).toBe(system['_tracker'].mainView.div);
-        expect(childB._accessibleDiv.parentNode).toBe(views.get(canvasB).div);
-        expect(childB._accessibleDiv.parentNode).not.toBe(system['_tracker'].mainView.div);
-
-        renderer.destroy();
+            expect(childA._accessibleDiv.parentNode).toBe(renderer.accessibility.div);
+            expect(main.contains(childA._accessibleDiv)).toBe(true);
+            expect(wrapperB.contains(childB._accessibleDiv)).toBe(true);
+        });
     });
 
-    it('does not garbage-collect another canvas\'s overlay when rendering', async () =>
+    it('keeps an added canvas\'s divs while only the main canvas renders', async () =>
     {
-        const { renderer, canvasB, system, stageA, stageB, childB } = await setupMultiView();
+        const { renderer, canvasB, wrapperB, stageA, stageB, childB } = await setup();
 
         renderer.render({ container: stageA });
         renderer.render({ container: stageB, target: canvasB });
 
-        const divB = childB._accessibleDiv;
+        const div = childB._accessibleDiv;
 
-        // re-render only the main canvas; the secondary canvas's child must survive
         renderer.render({ container: stageA });
         renderer.render({ container: stageA });
 
-        expect(childB._accessibleActive).toBe(true);
-        expect(childB._accessibleDiv).toBe(divB);
-        expect(system['_tracker'].get(canvasB).children).toContain(childB);
-
-        renderer.destroy();
+        expect(childB._accessibleDiv).toBe(div);
+        expect(wrapperB.contains(div)).toBe(true);
     });
 
-    it('routes accessible div events to the owning canvas\'s boundary and root', async () =>
+    it('sends a click on an accessible div to the object it stands for', async () =>
     {
-        const { renderer, canvasB, childA, stageA, stageB, childB } = await setupMultiView();
+        const { renderer, canvasB, stageA, childA, stageB, childB } = await setup();
+        const onClickA = jest.fn();
+        const onClickB = jest.fn();
+
+        childA.eventMode = 'static';
+        childB.eventMode = 'static';
+        childA.on('click', (e: FederatedEvent) => onClickA(e.manager.rootTarget));
+        childB.on('click', (e: FederatedEvent) => onClickB(e.manager.rootTarget));
 
         renderer.render({ container: stageA });
         renderer.render({ container: stageB, target: canvasB });
-
-        const events = renderer.events;
-        const mainBoundary = events.boundaryForElement(renderer.canvas);
-        const boundaryB = events.boundaryForElement(canvasB);
-
-        // each canvas has its own boundary; the main canvas keeps the root boundary
-        expect(mainBoundary).toBe(events.rootBoundary);
-        expect(boundaryB).not.toBe(events.rootBoundary);
-        expect(events.rootTargetForElement(canvasB)).toBe(stageB);
-
-        const dispatchSpy = jest.spyOn(boundaryB, 'dispatchEvent');
 
         childB._accessibleDiv.dispatchEvent(new MouseEvent('click'));
 
-        expect(dispatchSpy).toHaveBeenCalled();
-        expect(boundaryB.rootTarget).toBe(stageB);
-        // sanity: the main child belongs to the main scene's overlay
-        expect(childA._accessibleDiv.parentNode).toBe(renderer.accessibility['_tracker'].mainView.div);
+        expect(onClickB).toHaveBeenCalledTimes(1);
+        expect(onClickB).toHaveBeenCalledWith(stageB);
+        expect(onClickA).not.toHaveBeenCalled();
 
-        renderer.destroy();
+        childA._accessibleDiv.dispatchEvent(new MouseEvent('click'));
+
+        expect(onClickA).toHaveBeenCalledTimes(1);
+        expect(onClickA).toHaveBeenCalledWith(stageA);
+        expect(onClickB).toHaveBeenCalledTimes(1);
     });
 
-    it('resolves a secondary view\'s own canvas dimensions for hit-area clamping', async () =>
+    it('drops a click on an accessible div whose canvas opted out of events', async () =>
     {
-        const { renderer, canvasB, system, stageA, stageB } = await setupMultiView();
+        const { renderer, canvasB, wrapperB, stageA, stageB, childB } = await setup({ events: false });
+        const onClick = jest.fn();
+
+        childB.eventMode = 'static';
+        childB.on('click', onClick);
 
         renderer.render({ container: stageA });
         renderer.render({ container: stageB, target: canvasB });
 
-        // the secondary view clamps to its own source dimensions, not the renderer's main view
-        expect(system['_tracker'].get(canvasB).source.width).toBe(128);
+        expect(wrapperB.contains(childB._accessibleDiv)).toBe(true);
 
-        renderer.destroy();
+        childB._accessibleDiv.dispatchEvent(new MouseEvent('click'));
+
+        expect(onClick).not.toHaveBeenCalled();
     });
 
-    it('removes a canvas overlay when its source is destroyed', async () =>
+    it('clamps a div sized from bounds to its own canvas', async () =>
     {
-        const { renderer, canvasB, system, stageA, stageB } = await setupMultiView();
+        const { renderer } = await setupMultiViewRenderer({ views: 0, options: { width: 200, height: 200 } });
+        const canvas = createCanvas({ left: 300, width: 60, height: 40 });
+        const stage = new Container();
+        const panel = stage.addChild(new Graphics().rect(10, 10, 200, 200).fill(0xff0000));
+
+        renderer.addView({ canvas });
+        renderer.accessibility.setAccessibilityEnabled(true);
+        panel.accessible = true;
+        renderer.render({ container: stage, target: canvas });
+
+        const { style } = panel._accessibleDiv;
+
+        expect([style.left, style.top, style.width, style.height]).toEqual(['10px', '10px', '50px', '30px']);
+    });
+
+    it('takes an added canvas\'s overlay off the page when its view is removed', async () =>
+    {
+        const { renderer, canvasB, viewB, wrapperB, stageB, childB } = await setup();
+
+        renderer.render({ container: stageB, target: canvasB });
+
+        const div = childB._accessibleDiv;
+
+        expect(wrapperB.contains(div)).toBe(true);
+
+        renderer.removeView(viewB);
+
+        expect(div.isConnected).toBe(false);
+        expect([...wrapperB.children]).toEqual([canvasB]);
+    });
+
+    it('gives no overlay to a canvas that opted out of accessibility', async () =>
+    {
+        const { renderer, canvasB, wrapperB, stageA, childA, stageB, childB } = await setup({ accessibility: false });
 
         renderer.render({ container: stageA });
         renderer.render({ container: stageB, target: canvasB });
 
-        expect(Boolean(system['_tracker'].get(canvasB))).toBe(true);
-
-        renderer.renderTarget.getRenderTarget(canvasB).colorTexture.destroy();
-
-        expect(Boolean(system['_tracker'].get(canvasB))).toBe(false);
-
-        renderer.destroy();
-    });
-
-    it('creates no overlay for a view registered with accessibility:false', async () =>
-    {
-        const renderer = await getWebGLRenderer({ multiView: true, width: 128, height: 128 });
-        const mainCanvas = renderer.canvas as HTMLCanvasElement;
-
-        document.body.appendChild(mainCanvas);
-        attachedCanvases.push(mainCanvas);
-
-        const canvasB = attachedCanvas();
-
-        renderer.addView({ canvas: canvasB, accessibility: false });
-
-        const system = renderer.accessibility;
-
-        system.setAccessibilityEnabled(true);
-
-        const stageA = new Container();
-        const childA = accessibleChild();
-
-        stageA.addChild(childA);
-
-        const stageB = new Container();
-        const childB = accessibleChild();
-
-        stageB.addChild(childB);
-
-        renderer.render({ container: stageA });
-        renderer.render({ container: stageB, target: canvasB });
-
-        // the opted-out canvas never gets an overlay, and its accessible child stays inert
-        expect(Boolean(system['_tracker'].get(canvasB))).toBe(false);
         expect(childB._accessibleDiv).toBeNull();
-        expect(childB._accessibleActive).toBeFalsy();
-
-        // the main canvas is unaffected and still overlays its child
-        expect(childA._accessibleDiv).toBeTruthy();
-        expect(childA._accessibleDiv.parentNode).toBe(system['_tracker'].mainView.div);
-
-        renderer.destroy();
+        expect([...wrapperB.children]).toEqual([canvasB]);
+        expect(childA._accessibleDiv.parentNode).toBe(renderer.accessibility.div);
     });
 
-    it('updates the main overlay even when useBackBuffer swaps the render target', async () =>
+    it('lays an added canvas\'s divs over it again after accessibility is turned off and on', async () =>
     {
-        // GlBackBufferSystem.renderStart swaps options.target to a back-buffer texture; accessibility
-        // must capture the canvas in prerender (before the swap), not read options.target in postrender
-        const renderer = await getWebGLRenderer({ useBackBuffer: true });
-        const mainCanvas = renderer.canvas as HTMLCanvasElement;
+        const { renderer, canvasB, wrapperB, stageB, childB } = await setup();
 
-        document.body.appendChild(mainCanvas);
-        attachedCanvases.push(mainCanvas);
-
-        const system = renderer.accessibility;
-
-        system.setAccessibilityEnabled(true);
-
-        const stage = new Container();
-        const child = accessibleChild();
-
-        stage.addChild(child);
-        renderer.render({ container: stage });
-
-        expect(child._accessibleDiv).toBeTruthy();
-        expect(child._accessibleDiv.parentNode).toBe(system.div);
-
-        renderer.destroy();
-    });
-
-    it('still works as a single-canvas overlay with no render target argument', async () =>
-    {
-        const renderer = await getWebGLRenderer();
-        const mainCanvas = renderer.canvas as HTMLCanvasElement;
-
-        document.body.appendChild(mainCanvas);
-        attachedCanvases.push(mainCanvas);
-
-        const system = renderer.accessibility;
-
-        system.setAccessibilityEnabled(true);
-
-        const stage = new Container();
-        const child = accessibleChild();
-
-        stage.addChild(child);
-        renderer.render({ container: stage });
-
-        expect(system['_tracker'].size).toBe(1);
-        expect(child._accessibleDiv.parentNode).toBe(system.div);
-
-        renderer.destroy();
-    });
-
-    it('does not re-lay-out the main overlay when rendering to an offscreen RenderTexture', async () =>
-    {
-        const renderer = await getWebGLRenderer({ width: 128, height: 128 });
-        const mainCanvas = renderer.canvas as HTMLCanvasElement;
-
-        document.body.appendChild(mainCanvas);
-        attachedCanvases.push(mainCanvas);
-
-        const system = renderer.accessibility;
-
-        system.setAccessibilityEnabled(true);
-
-        const stage = new Container();
-        const child = accessibleChild();
-
-        stage.addChild(child);
-
-        // lay the main overlay out once against the on-screen canvas
-        renderer.render({ container: stage });
-
-        const div = child._accessibleDiv;
-
-        expect(div).toBeTruthy();
-        expect(div.parentNode).toBe(system['_tracker'].mainView.div);
-
-        const left = div.style.left;
-        const top = div.style.top;
-
-        // the offscreen render has no registered view, so prerender resolves a null active view and
-        // postrender must early-return instead of re-laying-out the (stale-rooted) main overlay
-        const updateViewSpy = jest.spyOn(system as any, '_updateView');
-        const texture = RenderTexture.create({ width: 64, height: 64 });
-
-        renderer.render({ container: new Container(), target: texture });
-
-        expect(updateViewSpy).not.toHaveBeenCalled();
-        // the main overlay div is untouched: same parent, same position
-        expect(child._accessibleDiv).toBe(div);
-        expect(div.parentNode).toBe(system['_tracker'].mainView.div);
-        expect(div.style.left).toBe(left);
-        expect(div.style.top).toBe(top);
-
-        updateViewSpy.mockRestore();
-        texture.destroy(true);
-        renderer.destroy();
-    });
-
-    it('still updates the main overlay on the next on-screen render after an offscreen render', async () =>
-    {
-        const renderer = await getWebGLRenderer({ width: 128, height: 128 });
-        const mainCanvas = renderer.canvas as HTMLCanvasElement;
-
-        document.body.appendChild(mainCanvas);
-        attachedCanvases.push(mainCanvas);
-
-        const system = renderer.accessibility;
-
-        system.setAccessibilityEnabled(true);
-
-        const stage = new Container();
-        const child = accessibleChild();
-
-        stage.addChild(child);
-        renderer.render({ container: stage });
-
-        const texture = RenderTexture.create({ width: 64, height: 64 });
-
-        renderer.render({ container: new Container(), target: texture });
-
-        // the main overlay must resume updating once an on-screen render targets it again
-        const updateViewSpy = jest.spyOn(system as any, '_updateView');
-
-        renderer.render({ container: stage });
-
-        expect(updateViewSpy).toHaveBeenCalledTimes(1);
-        expect(child._accessibleDiv.parentNode).toBe(system['_tracker'].mainView.div);
-
-        updateViewSpy.mockRestore();
-        texture.destroy(true);
-        renderer.destroy();
-    });
-
-    // the per-canvas overlay logic is backend-agnostic; verify it on WebGPU (no multiView option needed)
-    itLocalOnly('creates a separate overlay per canvas on the WebGPU renderer', async () =>
-    {
-        const renderer = await getWebGPURenderer({ width: 128, height: 128 });
-        const mainCanvas = renderer.canvas as HTMLCanvasElement;
-
-        document.body.appendChild(mainCanvas);
-        attachedCanvases.push(mainCanvas);
-
-        const canvasB = attachedCanvas();
-
-        renderer.addView({ canvas: canvasB });
-
-        const system = renderer.accessibility;
-
-        system.setAccessibilityEnabled(true);
-
-        const stageA = new Container();
-        const childA = accessibleChild();
-
-        stageA.addChild(childA);
-
-        const stageB = new Container();
-        const childB = accessibleChild();
-
-        stageB.addChild(childB);
-
-        renderer.render({ container: stageA });
         renderer.render({ container: stageB, target: canvasB });
 
-        expect(system['_tracker'].size).toBe(2);
-        expect(childA._accessibleDiv.parentNode).toBe(system['_tracker'].mainView.div);
-        expect(childB._accessibleDiv.parentNode).toBe(system['_tracker'].get(canvasB).div);
+        expect(wrapperB.contains(childB._accessibleDiv)).toBe(true);
 
-        renderer.destroy();
+        renderer.accessibility.setAccessibilityEnabled(false);
+        renderer.accessibility.setAccessibilityEnabled(true);
+        renderer.render({ container: stageB, target: canvasB });
+
+        expect(wrapperB.contains(childB._accessibleDiv)).toBe(true);
+    });
+
+    it('moves a div to the canvas of the stage its object moves to', async () =>
+    {
+        const { app, panel, wrapperB } = await setupApp();
+        const button = panel.stage.addChild(accessibleButton());
+
+        for (let i = 0; i < 3; i++) app.render();
+
+        expect(wrapperB.contains(button._accessibleDiv)).toBe(true);
+
+        app.stage.addChild(button);
+
+        for (let i = 0; i < 3; i++) app.render();
+
+        expect(button._accessibleDiv.parentNode).toBe(app.renderer.accessibility.div);
+    });
+
+    it('moves a div off a paused view for good when its object moves to the main stage', async () =>
+    {
+        const { app, panel, wrapperB } = await setupApp();
+        const button = panel.stage.addChild(accessibleButton());
+
+        app.render();
+
+        expect(wrapperB.contains(button._accessibleDiv)).toBe(true);
+
+        panel.enabled = false;
+        app.stage.addChild(button);
+        app.render();
+
+        expect(button._accessibleDiv.parentNode).toBe(app.renderer.accessibility.div);
+
+        panel.enabled = true;
+        app.render();
+
+        expect(button._accessibleDiv.parentNode).toBe(app.renderer.accessibility.div);
+    });
+
+    it('keeps a div in the main overlay when one scene renders to two views', async () =>
+    {
+        const { app } = await setupApp();
+        const mirror = wrap(createCanvas({ left: 400 }));
+
+        app.addView({ canvas: mirror.firstElementChild as HTMLCanvasElement, stage: app.stage });
+
+        const button = app.stage.addChild(accessibleButton());
+
+        app.render();
+
+        const div = button._accessibleDiv;
+        const mutations = watchDom();
+
+        app.render();
+        app.render();
+
+        expect(mutations.takeRecords()).toHaveLength(0);
+        expect(button._accessibleDiv).toBe(div);
+        expect(div.parentNode).toBe(app.renderer.accessibility.div);
+        expect(mirror.contains(div)).toBe(false);
+
+        mutations.disconnect();
+    });
+
+    it('gives a shared object\'s div to the main canvas when a custom loop renders the minimap first', async () =>
+    {
+        const { renderer, canvases } = await setupMultiViewRenderer();
+        const [, minimapWrapper] = canvases.map(wrap);
+        const [, minimap] = canvases;
+        const world = new Container();
+        const button = world.addChild(accessibleButton());
+
+        renderer.accessibility.setAccessibilityEnabled(true);
+        renderer.render({ container: world, target: minimap });
+        renderer.render({ container: world });
+
+        const mutations = watchDom();
+
+        renderer.render({ container: world, target: minimap });
+        renderer.render({ container: world });
+
+        expect(mutations.takeRecords()).toHaveLength(0);
+        expect(button._accessibleDiv.parentNode).toBe(renderer.accessibility.div);
+        expect(minimapWrapper.contains(button._accessibleDiv)).toBe(false);
+
+        mutations.disconnect();
     });
 });

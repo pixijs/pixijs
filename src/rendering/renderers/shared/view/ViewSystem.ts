@@ -154,7 +154,8 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
     /**
      * The view the current render draws to, or null when the target isn't a registered canvas
      *
-     * Set in prerender, before the WebGL back buffer swaps `options.target`.
+     * Set in prerender, before the WebGL back buffer swaps `options.target`, and kept until the next
+     * render, so postrender hooks read it too.
      */
     public get activeView(): CanvasView | null
     {
@@ -435,7 +436,8 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
     }
 
     /**
-     * Resolves {@link ViewSystem#activeView}
+     * Resolves {@link ViewSystem#activeView} and records the container rendered to it in the view's
+     * `lastObjectRendered`
      *
      * Runs before the WebGL back buffer swaps `options.target` in `renderStart`, while the original
      * target is still set.
@@ -443,7 +445,11 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
      */
     public prerender(options: RenderOptions): void
     {
-        this._activeView = options.target ? this.viewForTarget(options.target) : (this._views[0] ?? null);
+        const view = options.target ? this.viewForTarget(options.target) : (this._views[0] ?? null);
+
+        if (view) view.lastObjectRendered = options.container;
+
+        this._activeView = view;
     }
 
     /**

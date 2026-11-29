@@ -162,7 +162,8 @@ Rendering to a canvas only needs `target`. Registering it also gives the canvas 
 accessibility, and DOM elements, each scoped to the container last rendered to that canvas.
 Like the main canvas, every canvas target clears to the renderer's background by default; pass `clear` or
 `clearColor` to change that. `clearBeforeRender: false` applies only to the main canvas, so other canvases
-still clear unless you pass `clear: false`. `renderer.clear({ target: secondCanvas })` clears a canvas outside a render.
+still clear unless you pass `clear: false`. Between renders, `renderer.clear({ target: secondCanvas })` clears that
+canvas. During a render, `renderer.clear()` clears the target being drawn to.
 
 In the `addView` options, `resolution` and `autoDensity` default to the renderer's settings, and `events`,
 `accessibility`, and `dom` default to `true`. Per-view `antialias` and `transparent` only apply on WebGPU;

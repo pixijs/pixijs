@@ -176,10 +176,10 @@ export class Application<R extends Renderer = Renderer>
      */
     public static _plugins: ApplicationPlugin[] = [];
 
-    /** Backing stage used before {@link Application#init}, after which the primary view owns it. */
+    /** Backing stage used before {@link Application#init}, after which the main view owns it. */
     private _stage: Container = new Container();
 
-    /** The render views driven each frame. `views[0]` is always the {@link Application#primaryView}. */
+    /** The render views driven each frame. `views[0]` is always the {@link Application#mainView}. */
     private _views: RenderView<R>[] = [];
 
     /**
@@ -188,7 +188,7 @@ export class Application<R extends Renderer = Renderer>
      * Always `views[0]`. Null before {@link Application#init} resolves.
      * @readonly
      */
-    get primaryView(): RenderView<R> | null
+    get mainView(): RenderView<R> | null
     {
         return this._views[0] ?? null;
     }
@@ -197,7 +197,7 @@ export class Application<R extends Renderer = Renderer>
      * The root display container for your application.
      * All visual elements should be added to this container or its children.
      *
-     * This is the same container as `app.primaryView.stage`.
+     * This is the same container as `app.mainView.stage`.
      * @example
      * ```ts
      * // Create a sprite and add it to the stage
@@ -211,14 +211,14 @@ export class Application<R extends Renderer = Renderer>
      */
     get stage(): Container
     {
-        return this.primaryView ? this.primaryView.stage : this._stage;
+        return this.mainView ? this.mainView.stage : this._stage;
     }
 
     set stage(value: Container)
     {
-        if (this.primaryView)
+        if (this.mainView)
         {
-            this.primaryView.stage = value;
+            this.mainView.stage = value;
         }
         else
         {
@@ -227,7 +227,7 @@ export class Application<R extends Renderer = Renderer>
     }
 
     /**
-     * Every view {@link Application#render} draws: the {@link Application#primaryView} first, then the
+     * Every view {@link Application#render} draws: the {@link Application#mainView} first, then the
      * views added with {@link Application#addView}
      * @readonly
      */
@@ -300,9 +300,9 @@ export class Application<R extends Renderer = Renderer>
         this.stage ||= new Container();
         this.renderer = await autoDetectRenderer(options as ApplicationOptions) as R;
 
-        const primary = new RenderView(this.renderer, { canvas: this.renderer.canvas, stage: this.stage }, true);
+        const main = new RenderView(this.renderer, { canvas: this.renderer.canvas, stage: this.stage }, true);
 
-        this._views = [primary];
+        this._views = [main];
 
         // install plugins here
         Application._plugins.forEach((plugin) =>
@@ -312,7 +312,7 @@ export class Application<R extends Renderer = Renderer>
     }
 
     /**
-     * Renders every enabled view: the primary view's stage, then each view added with {@link Application#addView}.
+     * Renders every enabled view: the main view's stage, then each view added with {@link Application#addView}.
      *
      * When using the default setup with {@link TickerPlugin} (enabled by default), you typically don't need to call
      * this method directly as rendering is handled automatically.
@@ -408,17 +408,17 @@ export class Application<R extends Renderer = Renderer>
      *
      * Same as `view.destroy()`. The stage is kept unless `stageDestroyOptions` is passed. The renderer stops
      * holding the canvas; one you passed in stays in the DOM and can be added again. The
-     * {@link Application#primaryView} can't be removed.
+     * {@link Application#mainView} can't be removed.
      * @param view - the view to remove
      * @param stageDestroyOptions - if provided, the view's stage is destroyed with these options
      * @returns whether the view was removed
      */
     public removeView(view: RenderView<R>, stageDestroyOptions?: DestroyOptions): boolean
     {
-        if (view === this.primaryView)
+        if (view === this.mainView)
         {
             // #if _DEBUG
-            warn('Application#removeView: the primary view cannot be removed.');
+            warn('Application#removeView: the main view cannot be removed.');
             // #endif
 
             return false;
@@ -508,7 +508,7 @@ export class Application<R extends Renderer = Renderer>
     }
 
     /**
-     * Get the html div element that holds the primary canvas's DOMContainer elements.
+     * Get the html div element that holds the main canvas's DOMContainer elements.
      * Canvases added with {@link Application#addView} get their own overlay, which isn't exposed.
      * @readonly
      * @type {HTMLDivElement}
@@ -572,7 +572,7 @@ export class Application<R extends Renderer = Renderer>
             plugin.destroy.call(this);
         });
 
-        // the primary view's stage is destroyed below and its canvas by the renderer
+        // the main view's stage is destroyed below and its canvas by the renderer
         for (let i = this._views.length - 1; i >= 1; i--)
         {
             this._views[i].destroy(options);
