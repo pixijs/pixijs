@@ -18,6 +18,7 @@ import type { WebGLRenderer } from '../../gl/WebGLRenderer';
 import type { RenderSurface } from '../renderTarget/RenderTargetSystem';
 import type { RenderOptions } from '../system/AbstractRenderer';
 import type { System } from '../system/System';
+import type { TEXTURE_FORMATS } from '../texture/const';
 import type { Texture } from '../texture/Texture';
 import type { CanvasViewOptions } from './CanvasView';
 
@@ -67,6 +68,15 @@ export interface ViewSystemOptions
      * @default false
      */
     transient?: boolean;
+    /**
+     * WebGPU only. The format the canvas is set up with: `bgra8unorm`, `rgba8unorm` or `rgba16float`.
+     * WebGL and the canvas renderer ignore it.
+     * Defaults to the browser's preferred canvas format (`bgra8unorm` on most desktops, `rgba8unorm` on Android),
+     * as the other 8-bit format can cost the browser an extra full-screen copy every frame.
+     * Pass `rgba16float` for an HDR canvas; it never costs that copy.
+     * @default navigator.gpu.getPreferredCanvasFormat()
+     */
+    format?: TEXTURE_FORMATS;
 }
 
 /**
@@ -237,6 +247,12 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
         // `depth` asks for a depth buffer here, but on a TextureSource it's a 3D texture's depth,
         // so it goes to the render target and not to the canvas source
         const { depth, ...canvasOptions } = options;
+
+        // only WebGPU sets up the canvas with a format
+        if (!canvasOptions.format && this._renderer.type === RendererType.WEBGPU)
+        {
+            canvasOptions.format = DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat() as TEXTURE_FORMATS;
+        }
 
         this.texture = getCanvasTexture(this.canvas, canvasOptions);
         this.renderTarget = new RenderTarget({

@@ -37,8 +37,9 @@ export class CanvasObserver
 
         const canvas = this._source.resource as HTMLCanvasElement;
 
-        // We need to ensure that the canvas is not an OffscreenCanvas
+        // Only a canvas element can be measured and observed
         if (globalThis.OffscreenCanvas && canvas instanceof OffscreenCanvas) return;
+        if (typeof canvas.getBoundingClientRect !== 'function') return;
         this._canvas = canvas;
         this._attachObserver();
     }
@@ -52,10 +53,7 @@ export class CanvasObserver
     /** Attaches the DOM element to the canvas parent if it is not already attached. */
     public ensureAttached()
     {
-        // unset for an OffscreenCanvas (see the constructor)
-        if (!this._canvas) return;
-
-        if (!this._domElement.parentNode && this._canvas.parentNode)
+        if (!this._domElement.parentNode && this._canvas?.parentNode)
         {
             this._canvas.parentNode.appendChild(this._domElement);
             this.updateTranslation();

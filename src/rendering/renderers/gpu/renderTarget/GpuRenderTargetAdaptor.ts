@@ -1,3 +1,4 @@
+import { DOMAdapter } from '../../../../environment/adapter';
 import { warn } from '../../../../utils/logging/warn';
 import { CLEAR } from '../../gl/const';
 import { CanvasSource } from '../../shared/texture/sources/CanvasSource';
@@ -14,9 +15,12 @@ import type { RenderTargetAdaptor, RenderTargetSystem } from '../../shared/rende
 import type { Texture } from '../../shared/texture/Texture';
 import type { WebGPURenderer } from '../WebGPURenderer';
 
-// WebGPU's `GPUCanvasContext.configure` only accepts these formats. Anything else on a
-// CanvasSource falls back to the platform-preferred format with a warning.
-const canvasAllowedFormats: Record<string, true> = {
+/**
+ * WebGPU's `GPUCanvasContext.configure` only accepts these formats. Anything else on a
+ * CanvasSource falls back to the platform-preferred format with a warning.
+ * @internal
+ */
+export const canvasAllowedFormats: Record<string, true> = {
     bgra8unorm: true,
     rgba8unorm: true,
     rgba16float: true,
@@ -26,7 +30,7 @@ function getCanvasContextFormat(format: GPUTextureFormat): GPUTextureFormat
 {
     if (canvasAllowedFormats[format]) return format;
 
-    const preferred = navigator.gpu.getPreferredCanvasFormat();
+    const preferred = DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat();
 
     warn(`[WebGPU] CanvasSource format '${format}' is not a valid GPUCanvasContext format. `
         + `Falling back to '${preferred}'. Allowed formats are: bgra8unorm, rgba8unorm, rgba16float.`);
@@ -522,7 +526,8 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
                 view: this._renderer.texture.getTextureRenderTargetView(
                     attachment.texture,
                     mipLevel,
-                    layer,
+                    // a single-layer depth/stencil is shared by every layer of the colour target, as on WebGL
+                    attachment.texture.depthOrArrayLayers > 1 ? layer : 0,
                     attachment.viewDescriptor
                 ),
             };

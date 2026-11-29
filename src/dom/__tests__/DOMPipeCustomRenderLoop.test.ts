@@ -13,7 +13,7 @@ async function setup()
     attachCanvas(renderer.canvas as HTMLCanvasElement, { width: 128, height: 128 });
     world.addChild(new DOMContainer({ element: input }));
 
-    return { renderer, world, input, overlay: renderer.renderPipes.dom['_domElement'] as HTMLDivElement };
+    return { renderer, world, input, overlay: renderer.renderPipes.dom.domElement };
 }
 
 describe('DOMPipe custom render loops on one canvas', () =>

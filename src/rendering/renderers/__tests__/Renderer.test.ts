@@ -6,6 +6,7 @@ import {
     getWebGPURenderer,
     readPixel,
     trackForCleanup,
+    withEnumerableArrayPrototypeProperty,
 } from '@test-utils';
 import { GlContextSystem } from '~/rendering';
 import { Container } from '~/scene';
@@ -47,6 +48,17 @@ describe('Renderer', () =>
         const context = new GlContextSystem(new WebGLRenderer());
 
         expect(() => context.destroy()).not.toThrow();
+    });
+
+    it('should init when Array.prototype has an enumerable property', async () =>
+    {
+        const renderer = new WebGLRenderer();
+
+        await withEnumerableArrayPrototypeProperty(() => renderer.init({ width: 1, height: 1 }));
+
+        expect(renderer.width).toBe(1);
+
+        renderer.destroy();
     });
 });
 

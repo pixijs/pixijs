@@ -21,10 +21,10 @@ import type { DOMContainer } from './DOMContainer';
  */
 interface DOMViewData extends TrackedViewData
 {
-    /** The container the DOM elements rendered to this canvas are appended to. */
-    overlay: HTMLDivElement;
-    /** Keeps the overlay aligned with the canvas's page position and scale. */
-    observer: CanvasObserver;
+    /** The container the DOM elements rendered to this canvas are appended to, created on first use */
+    overlay: HTMLDivElement | null;
+    /** Keeps the overlay aligned with the canvas's page position and scale, created with the first element */
+    observer: CanvasObserver | null;
 }
 
 /**
@@ -51,8 +51,8 @@ export class DOMPipe implements RenderPipe<DOMContainer>
 
     /** Array to keep track of attached DOM elements */
     private readonly _attachedDomElements: DOMContainer[] = [];
-    /** The overlay for the main canvas's DOM elements, exposed as `app.domContainerRoot` */
-    public readonly _domElement: HTMLDivElement;
+    /** The overlay for the main canvas's DOM elements, created on first use */
+    private _domElement: HTMLDivElement = null;
 
     /** Per-canvas overlays, keyed by canvas. */
     private readonly _tracker: ViewTracker<DOMViewData>;
@@ -65,17 +65,15 @@ export class DOMPipe implements RenderPipe<DOMContainer>
     {
         this._renderer = renderer;
 
-        // the main view reuses this as its overlay
-        this._domElement = this._createOverlay();
-
         this._tracker = new ViewTracker<DOMViewData>({
             renderer,
             participates: (view) => view.dom,
-            create: (view) => this._createViewData(view),
+            // a renderer that never renders a DOMContainer builds no overlay and observes no canvas
+            create: (view) => ({ canvasView: view, overlay: view.isMain ? this._domElement : null, observer: null }),
             destroy: (data) =>
             {
-                data.overlay.remove();
-                data.observer.destroy();
+                data.overlay?.remove();
+                data.observer?.destroy();
             },
         });
 
@@ -84,8 +82,23 @@ export class DOMPipe implements RenderPipe<DOMContainer>
         this._renderer.runners.viewRemoved.add(this);
     }
 
+    /** The overlay for the main canvas's DOM elements, exposed as `app.domContainerRoot` and created on first use */
+    public get domElement(): HTMLDivElement
+    {
+        if (!this._domElement)
+        {
+            this._domElement = this._createOverlay();
+
+            const main = this._tracker.mainView;
+
+            if (main) main.overlay = this._domElement;
+        }
+
+        return this._domElement;
+    }
+
     /**
-     * Creates the overlay for a newly added view
+     * Tracks a newly added view; its overlay is created when an element is first placed on it
      * @param view - The view that was added to the renderer.
      */
     public viewAdded(view: CanvasView): void
@@ -187,11 +200,13 @@ export class DOMPipe implements RenderPipe<DOMContainer>
                 continue;
             }
 
-            if (element.parentNode !== home.overlay)
+            const overlay = this._overlayOf(home);
+
+            if (element.parentNode !== overlay)
             {
                 element.style.position = 'absolute';
                 element.style.pointerEvents = 'auto';
-                home.overlay.appendChild(element);
+                overlay.appendChild(element);
             }
 
             const wt = domContainer.worldTransform;
@@ -239,7 +254,7 @@ export class DOMPipe implements RenderPipe<DOMContainer>
             if (view !== main && tracker.contains(view, domContainer)) return view;
         }
 
-        if (domContainer.element.parentNode === main.overlay) return main;
+        if (main.overlay && domContainer.element.parentNode === main.overlay) return main;
 
         for (let node: Container = domContainer; node; node = node.parent)
         {
@@ -255,32 +270,30 @@ export class DOMPipe implements RenderPipe<DOMContainer>
      */
     private _syncOverlay(view: DOMViewData | null): void
     {
-        if (!view) return;
+        const overlay = view?.overlay;
 
-        if (view.overlay.childElementCount === 0)
+        if (!overlay) return;
+
+        if (!overlay.childElementCount)
         {
-            view.overlay.remove();
+            if (overlay.parentNode) overlay.remove();
+
+            return;
         }
-        else
-        {
-            view.observer.ensureAttached();
-        }
+
+        view.observer ??= new CanvasObserver({ domElement: overlay, source: view.canvasView.source });
+        view.observer.ensureAttached();
     }
 
     /**
-     * Builds the overlay and observer for a view; the main view reuses `_domElement`
-     * @param view - the view to build an overlay for
-     * @returns the tracked data for the view
+     * The overlay of a view, created on first use; the main view's is {@link DOMPipe#domElement}
+     * @param view - the view whose overlay to get
      */
-    private _createViewData(view: CanvasView): DOMViewData
+    private _overlayOf(view: DOMViewData): HTMLDivElement
     {
-        const overlay = view.isMain ? this._domElement : this._createOverlay();
+        view.overlay ??= view.canvasView.isMain ? this.domElement : this._createOverlay();
 
-        return {
-            canvasView: view,
-            overlay,
-            observer: new CanvasObserver({ domElement: overlay, source: view.source }),
-        };
+        return view.overlay;
     }
 
     /** Creates an absolutely positioned, click-through overlay container. */
@@ -312,6 +325,8 @@ export class DOMPipe implements RenderPipe<DOMContainer>
 
         this._tracker.destroyAll();
 
+        this._domElement?.remove();
+        this._domElement = null;
         this._renderer = null;
     }
 }

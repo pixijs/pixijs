@@ -11,3 +11,4 @@ export * from './loseContext';
 export * from './multiView';
 export * from './toArrayBuffer';
 export * from './waitForPendingHTMLText';
+export * from './withEnumerableArrayPrototypeProperty';
