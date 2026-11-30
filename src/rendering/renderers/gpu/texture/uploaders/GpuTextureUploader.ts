@@ -12,6 +12,13 @@ export interface GpuTextureUploader<T extends TextureSource = TextureSource>
      * @param {GPU} gpu - The GPU device wrapper.
      * @param {number} originZOverride - Optional destination array-layer (z) override (e.g. cube face index).
      * Defaults to 0.
+     * @param {PredefinedColorSpace} colorSpace - Optional color space to convert images to. Defaults to `srgb`.
      */
-    upload(source: T, gpuTexture: GPUTexture, gpu: GPU, originZOverride?: number): void;
+    upload(
+        source: T,
+        gpuTexture: GPUTexture,
+        gpu: GPU,
+        originZOverride?: number,
+        colorSpace?: PredefinedColorSpace
+    ): void;
 }
