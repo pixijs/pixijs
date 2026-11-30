@@ -1,4 +1,6 @@
 import { canvasUtils } from '../../../rendering/renderers/canvas/utils/canvasUtils';
+import { bgr2rgb } from '../../container/container-mixins/getGlobalMixin';
+import { multiplyHexColors } from '../../container/utils/multiplyHexColors';
 
 import type { CanvasRenderer } from '../../../rendering/renderers/canvas/CanvasRenderer';
 import type { ParticleContainer } from '../shared/ParticleContainer';
@@ -13,17 +15,32 @@ export class CanvasParticleContainerAdaptor implements ParticleContainerAdaptor
     public execute(particleContainerPipe: ParticleContainerPipe, container: ParticleContainer)
     {
         const renderer = particleContainerPipe.renderer as CanvasRenderer;
-        const context = renderer.canvasContext.activeContext;
+        const contextSystem = renderer.canvasContext;
+        const context = contextSystem.activeContext;
         const children = container.particleChildren;
         const texture = container.texture;
 
-        context.save();
-        renderer.canvasContext.setContextTransform(container.worldTransform, container.roundPixels);
-        renderer.canvasContext.setBlendMode(container.groupBlendMode);
-
+        const globalColor = renderer.globalUniforms.globalUniformData?.worldColor ?? 0xFFFFFFFF;
         const groupColorAlpha = container.groupColorAlpha;
+
+        const globalAlpha = ((globalColor >>> 24) & 0xFF) / 255;
+        const groupAlphaValue = ((groupColorAlpha >>> 24) & 0xFF) / 255;
         const filterAlpha = (renderer.filter as { alphaMultiplier?: number } | null)?.alphaMultiplier ?? 1;
-        const groupAlpha = (((groupColorAlpha >>> 24) & 0xFF) / 255) * filterAlpha;
+        const groupAlpha = globalAlpha * groupAlphaValue * filterAlpha;
+
+        if (groupAlpha <= 0) return;
+
+        const globalTint = globalColor & 0xFFFFFF;
+        const groupTintBGR = groupColorAlpha & 0xFFFFFF;
+        const containerTintBGR = multiplyHexColors(groupTintBGR, globalTint);
+
+        const roundPixels = (renderer._roundPixels | container._roundPixels) as 0 | 1;
+
+        context.save();
+        // CanvasContextSystem.setContextTransform already prepends the active render group's
+        // worldTransformMatrix, so pass container.groupTransform rather than worldTransform.
+        contextSystem.setContextTransform(container.groupTransform, roundPixels === 1);
+        contextSystem.setBlendMode(container.groupBlendMode);
 
         for (let i = 0; i < children.length; i++)
         {
@@ -37,21 +54,19 @@ export class CanvasParticleContainerAdaptor implements ParticleContainerAdaptor
 
             if (alpha <= 0) continue;
 
-            const bgr = color & 0xFFFFFF;
-            const tint = ((bgr & 0xFF) << 16) + (bgr & 0xFF00) + ((bgr >> 16) & 0xFF);
+            const bgr = multiplyHexColors(color & 0xFFFFFF, containerTintBGR);
+            const tint = bgr2rgb(bgr);
 
-            let drawSource: CanvasImageSource = pTexture.source.resource as CanvasImageSource;
-
-            if (tint !== 0xFFFFFF)
-            {
-                drawSource = canvasUtils.getTintedCanvas({ texture: pTexture }, tint) as CanvasImageSource;
-            }
+            const isTinted = tint !== 0xFFFFFF;
+            const drawSource = isTinted
+                ? canvasUtils.getTintedCanvas({ texture: pTexture }, tint) as CanvasImageSource
+                : pTexture.source.resource as CanvasImageSource;
 
             const frame = pTexture.frame;
             const resolution = pTexture.source.resolution;
 
-            const sx = frame.x * resolution;
-            const sy = frame.y * resolution;
+            const sx = isTinted ? 0 : frame.x * resolution;
+            const sy = isTinted ? 0 : frame.y * resolution;
             const sw = frame.width * resolution;
             const sh = frame.height * resolution;
 
