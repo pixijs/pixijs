@@ -666,7 +666,7 @@ export class GlTextureSystem implements System, CanvasGenerator
         canvas.width = width;
         canvas.height = height;
 
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { colorSpace: this._renderer.view.colorSpace });
 
         if (ctx)
         {

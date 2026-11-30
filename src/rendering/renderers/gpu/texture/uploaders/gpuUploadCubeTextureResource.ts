@@ -15,7 +15,13 @@ export function createGpuUploadCubeTextureResource(
 {
     return {
         type: 'cube',
-        upload(source: CubeTextureSource, gpuTexture: GPUTexture, gpu: GPU)
+        upload(
+            source: CubeTextureSource,
+            gpuTexture: GPUTexture,
+            gpu: GPU,
+            _originZOverride?: number,
+            colorSpace?: PredefinedColorSpace
+        )
         {
             const faces = source.faces;
 
@@ -26,7 +32,7 @@ export function createGpuUploadCubeTextureResource(
 
                 const uploader = uploaders[face.uploadMethodId] || uploaders.image;
 
-                uploader.upload(face as any, gpuTexture, gpu, i);
+                uploader.upload(face as any, gpuTexture, gpu, i, colorSpace);
             }
         }
     };

@@ -205,6 +205,9 @@ export class GlContextSystem implements System<ContextSystemOptions>
     {
         this.gl = gl;
         this._renderer.gl = gl;
+
+        gl.drawingBufferColorSpace = this._renderer.view.colorSpace;
+        gl.unpackColorSpace = this._renderer.view.colorSpace;
     }
 
     public init(options: ContextSystemOptions): void
@@ -224,6 +227,8 @@ export class GlContextSystem implements System<ContextSystemOptions>
 
         if (multiView)
         {
+            this._renderer.view.colorSpace = 'srgb';
+
             this.canvas = DOMAdapter.get()
                 .createCanvas(this._renderer.canvas.width, this._renderer.canvas.height);
         }

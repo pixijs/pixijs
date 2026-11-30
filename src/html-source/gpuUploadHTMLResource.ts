@@ -62,7 +62,13 @@ export const gpuUploadHTMLResource: GpuTextureUploader<HTMLUploadableSource> & {
 
     type: 'html',
 
-    upload(source: HTMLUploadableSource, gpuTexture: GPUTexture, gpu: GPU, originZOverride = 0)
+    upload(
+        source: HTMLUploadableSource,
+        gpuTexture: GPUTexture,
+        gpu: GPU,
+        originZOverride = 0,
+        colorSpace?: PredefinedColorSpace
+    )
     {
         const queue = gpu.device.queue as GpuCopyElementImageQueue;
         const { drawElementImageToTexture, copyElementImageToTexture } = queue;
@@ -90,6 +96,7 @@ export const gpuUploadHTMLResource: GpuTextureUploader<HTMLUploadableSource> & {
             texture: gpuTexture,
             origin: { x: 0, y: 0, z: originZOverride },
             premultipliedAlpha,
+            colorSpace,
         };
 
         const width = Math.min(gpuTexture.width, source.pixelWidth);

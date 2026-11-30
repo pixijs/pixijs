@@ -672,6 +672,7 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
                             | GPUTextureUsage.COPY_SRC,
                         format: canvasFormat,
                         alphaMode,
+                        colorSpace: this._renderer.view.colorSpace,
                         ...(canvasFormat === 'rgba16float'
                             ? { toneMapping: { mode: 'extended' } }
                             : {}),
