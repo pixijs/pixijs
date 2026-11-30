@@ -48,6 +48,8 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
 {
     private _renderTargetSystem: RenderTargetSystem<GpuRenderTarget>;
     private _renderer: WebGPURenderer<HTMLCanvasElement>;
+    // Reopening a canvas pass in the same frame uses the same swap-chain texture.
+    private readonly _canvasViews = new WeakMap<GPUTexture, GPUTextureView>();
     /**
      * The render target the currently open render pass is rendering to (plus the subresource it is
      * bound to). Used to make {@link startRenderPass} idempotent: binding the same target/mip/layer
@@ -422,9 +424,20 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
                     newCanvasFrame = gpuRenderTarget.canvasTextures[i] !== currentTexture;
                     gpuRenderTarget.canvasTextures[i] = currentTexture;
 
-                    const canvasTextureView = currentTexture.createView(colorAttachment.viewDescriptor);
+                    if (colorAttachment.viewDescriptor)
+                    {
+                        view = currentTexture.createView(colorAttachment.viewDescriptor);
+                    }
+                    else
+                    {
+                        view = this._canvasViews.get(currentTexture);
 
-                    view = canvasTextureView;
+                        if (!view)
+                        {
+                            view = currentTexture.createView();
+                            this._canvasViews.set(currentTexture, view);
+                        }
+                    }
                 }
                 else
                 {

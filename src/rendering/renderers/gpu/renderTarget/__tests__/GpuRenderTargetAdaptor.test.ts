@@ -648,6 +648,55 @@ describeLocalOnly('GpuRenderTargetAdaptor clear values', () =>
     });
 });
 
+describeLocalOnly('GpuRenderTargetAdaptor canvas texture views', () =>
+{
+    it.each([false, true])('reuses canvas views until the texture changes (MSAA: %s)', async (antialias) =>
+    {
+        const renderer = await getWebGPURenderer({ antialias });
+        const { device } = renderer.gpu;
+        const shape = new Graphics().rect(0, 0, 10, 10).fill('red');
+
+        try
+        {
+            device.pushErrorScope('validation');
+            renderer.render(shape);
+
+            const root = renderer.renderTarget.rootRenderTarget;
+            const gpuTarget = renderer.renderTarget.getGpuRenderTarget(root);
+            const attachmentView = () =>
+            {
+                const attachment = gpuTarget.descriptor.colorAttachments[0];
+
+                return antialias ? attachment.resolveTarget : attachment.view;
+            };
+            const texture = gpuTarget.canvasTextures[0];
+            const defaultView = attachmentView();
+
+            renderer.render(shape);
+            expect(gpuTarget.canvasTextures[0]).toBe(texture);
+            expect(attachmentView()).toBe(defaultView);
+
+            // An explicit descriptor must bypass the cached default view.
+            root.colorAttachments[0].viewDescriptor = { label: 'explicit canvas view' };
+            renderer.render(shape);
+            expect(attachmentView().label).toBe('explicit canvas view');
+            expect(attachmentView()).not.toBe(defaultView);
+            delete root.colorAttachments[0].viewDescriptor;
+
+            renderer.resize(80, 80);
+            renderer.render(shape);
+            expect(gpuTarget.canvasTextures[0]).not.toBe(texture);
+            expect(attachmentView()).not.toBe(defaultView);
+            expect(await device.popErrorScope()).toBeNull();
+        }
+        finally
+        {
+            shape.destroy();
+            renderer.destroy();
+        }
+    });
+});
+
 describeLocalOnly('GpuRenderTargetAdaptor canvas format', () =>
 {
     it('should take the fallback canvas format from DOMAdapter when there is no global navigator', async () =>
