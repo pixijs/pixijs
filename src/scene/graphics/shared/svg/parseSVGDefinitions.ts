@@ -6,6 +6,9 @@ import type { ColorSource } from '../../../../color/Color';
 import type { TextureSpace } from '../FillTypes';
 import type { Session } from './SVGParser';
 
+/** Per the SVG specification, the initial value of `stop-color` is black. */
+const DEFAULT_STOP_COLOR = 0x000000;
+
 /**
  * Parses SVG gradient definitions and stores them in the session for later use.
  * Supports both linear and radial gradients.
@@ -82,6 +85,94 @@ function parseGradientTextureSpace(svg: SVGElement): TextureSpace
 }
 
 /**
+ * Reads a style property from an SVG `<stop>` element, preferring inline `style`
+ * declarations over presentation attributes.
+ * @param stop - The SVG `<stop>` element
+ * @param property - The lowercase CSS/SVG property name (eg `'stop-color'`)
+ * @returns The trimmed property value, or `null` if not specified
+ */
+function getStopStyleProperty(stop: SVGElement, property: string): string | null
+{
+    const style = stop.getAttribute('style');
+
+    if (style)
+    {
+        const declarations = style.split(';');
+        let value: string | null = null;
+
+        for (let i = 0; i < declarations.length; i++)
+        {
+            const declaration = declarations[i];
+            const colonIndex = declaration.indexOf(':');
+
+            if (colonIndex === -1) continue;
+
+            const key = declaration.slice(0, colonIndex).trim().toLowerCase();
+
+            if (key === property)
+            {
+                const parsedValue = declaration.slice(colonIndex + 1).trim();
+
+                if (parsedValue)
+                {
+                    value = parsedValue;
+                }
+            }
+        }
+
+        if (value !== null)
+        {
+            return value;
+        }
+    }
+
+    const attribute = stop.getAttribute(property)?.trim();
+
+    return attribute || null;
+}
+
+/**
+ * Parses an SVG `stop-opacity` value (number or percentage), defaulting to `1`
+ * and clamping the result to `[0, 1]`.
+ * @param value - The raw `stop-opacity` string, or `null` if omitted
+ * @returns A clamped opacity value between 0 and 1
+ */
+function parseStopOpacity(value: string | null): number
+{
+    if (!value)
+    {
+        return 1;
+    }
+
+    const trimmed = value.trim();
+
+    if (!trimmed)
+    {
+        return 1;
+    }
+
+    let opacity: number;
+
+    if (trimmed.endsWith('%'))
+    {
+        const numericPart = trimmed.slice(0, -1).trim();
+
+        opacity = numericPart ? Number(numericPart) / 100 : Number.NaN;
+    }
+    else
+    {
+        opacity = Number(trimmed);
+    }
+
+    if (Number.isNaN(opacity))
+    {
+        return 1;
+    }
+
+    return Math.min(Math.max(opacity, 0), 1);
+}
+
+/**
  * Parses the `<stop>` children of a gradient element into color stops.
  * @param svg - The gradient element to parse the stops from
  * @returns The color stops in the order they are declared
@@ -94,9 +185,16 @@ function parseGradientColorStops(svg: SVGElement): { offset: number, color: Colo
     {
         const stop = svg.children[i] as SVGElement;
 
-        // Get stop position (0-1) and color
-        const offset = parseGradientCoordinate(stop, 'offset', 0);
-        const color = Color.shared.setValue(stop.getAttribute('stop-color')).toNumber();
+        if (stop.nodeName.toLowerCase() !== 'stop') continue;
+
+        // Per SVG spec, stop offsets are clamped to [0, 1]
+        const rawOffset = parseGradientCoordinate(stop, 'offset', 0);
+        const offset = Math.min(Math.max(Number.isNaN(rawOffset) ? 0 : rawOffset, 0), 1);
+
+        const colorValue = getStopStyleProperty(stop, 'stop-color') ?? DEFAULT_STOP_COLOR;
+        const stopOpacity = parseStopOpacity(getStopStyleProperty(stop, 'stop-opacity'));
+        const parsedColor = Color.shared.setValue(colorValue);
+        const color = parsedColor.setAlpha(parsedColor.alpha * stopOpacity).toHexa();
 
         colorStops.push({ offset, color });
     }
