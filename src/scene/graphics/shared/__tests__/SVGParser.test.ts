@@ -296,4 +296,52 @@ describe('SVGParser points', () =>
 
         expect(poly.data[0]).toEqual([479.84, 279.78, 480.19, 279.81, 480, 280.09, 479.84, 279.78]);
     });
+
+    it('should skip a polygon or polyline without points and keep parsing', () =>
+    {
+        const context = new GraphicsContext();
+
+        expect(() => SVGParser(`
+            <svg xmlns="http://www.w3.org/2000/svg">
+                <polygon fill="red" />
+                <polygon points="" fill="red" />
+                <polyline stroke="red" />
+                <rect x="10" y="10" width="100" height="50" fill="red" />
+            </svg>
+        `, context)).not.toThrow();
+
+        // only the rect is drawn
+        expect(context.instructions).toHaveLength(1);
+        expect(context.bounds.rectangle).toMatchObject({ x: 10, y: 10, width: 100, height: 50 });
+    });
+});
+
+describe('SVGParser lengths', () =>
+{
+    it('should read lengths given in px', () =>
+    {
+        const context = new GraphicsContext();
+
+        SVGParser(`
+            <svg xmlns="http://www.w3.org/2000/svg">
+                <rect x="10px" y="10px" width="100px" height="50px" fill="red" />
+                <circle cx="200px" cy="35px" r="25PX" fill="red" />
+            </svg>
+        `, context);
+
+        expect(context.bounds.rectangle).toMatchObject({ x: 10, y: 10, width: 215, height: 50 });
+    });
+
+    it('should use the default for a length that is not a number', () =>
+    {
+        const context = new GraphicsContext();
+
+        SVGParser(`
+            <svg xmlns="http://www.w3.org/2000/svg">
+                <rect x="oops" y="10" width="100" height="50" fill="red" />
+            </svg>
+        `, context);
+
+        expect(context.bounds.rectangle).toMatchObject({ x: 0, y: 10, width: 100, height: 50 });
+    });
 });

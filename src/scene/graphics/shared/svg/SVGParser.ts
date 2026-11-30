@@ -76,6 +76,19 @@ export function SVGParser(
 }
 
 /**
+ * Reads the numbers of a polygon or polyline `points` attribute. A missing or empty
+ * attribute gives no points rather than throwing.
+ * @param svg - The polygon or polyline element
+ * @returns The point coordinates, as x, y pairs
+ */
+function parseSVGPoints(svg: SVGElement): number[]
+{
+    const pointsString = svg.getAttribute('points') ?? '';
+
+    return pointsString.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi)?.map(Number) ?? [];
+}
+
+/**
  * Recursively renders SVG elements and their children.
  * Handles styling inheritance and different SVG shape types.
  * @param svg - The SVG element to render
@@ -129,7 +142,6 @@ function renderChildren(svg: SVGElement, session: Session, fillStyle: FillStyle,
     let rx;
     let ry;
     let points;
-    let pointsString;
     let d;
     let graphicsPath;
     let width;
@@ -282,16 +294,17 @@ function renderChildren(svg: SVGElement, session: Session, fillStyle: FillStyle,
             break;
 
         case 'polygon':
-            pointsString = svg.getAttribute('points') as string;
-            points = pointsString.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(Number);
+            points = parseSVGPoints(svg);
+            // nothing to draw without at least two points
+            if (points.length < 4) break;
             session.context.poly(points, true);
             if (fillStyle) session.context.fill(fillStyle);
             if (strokeStyle) session.context.stroke(strokeStyle);
             break;
 
         case 'polyline':
-            pointsString = svg.getAttribute('points') as string;
-            points = pointsString.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(Number);
+            points = parseSVGPoints(svg);
+            if (points.length < 4) break;
             session.context.poly(points, false);
             if (strokeStyle) session.context.stroke(strokeStyle);
             break;
