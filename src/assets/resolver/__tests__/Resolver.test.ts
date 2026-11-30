@@ -385,6 +385,19 @@ describe('Resolver', () =>
         expect(resolver.resolveUrl('test-2')).not.toBe('my-image.png');
     });
 
+    it('should resolve the new src when an alias is added again', () =>
+    {
+        const resolver = new Resolver();
+
+        resolver.add({ alias: 'test', src: 'my-image.png?t=1' });
+
+        expect(resolver.resolveUrl('test')).toBe('my-image.png?t=1');
+
+        resolver.add({ alias: 'test', src: 'my-image.png?t=2' });
+
+        expect(resolver.resolveUrl('test')).toBe('my-image.png?t=2');
+    });
+
     it('should be not remove an alias if the asset is not matching', () =>
     {
         const resolver = new Resolver();
