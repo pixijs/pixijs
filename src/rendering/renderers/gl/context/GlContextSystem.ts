@@ -175,6 +175,7 @@ export class GlContextSystem implements System<ContextSystemOptions>
 
     private _renderer: WebGLRenderer;
     private _contextLossForced: boolean;
+    private _manageColorSpace: boolean;
 
     /** @param renderer - The renderer this System works for. */
     constructor(renderer: WebGLRenderer)
@@ -222,6 +223,8 @@ export class GlContextSystem implements System<ContextSystemOptions>
             multiView = false;
         }
 
+        this._manageColorSpace = !options.context && !multiView;
+
         if (multiView)
         {
             this.canvas = DOMAdapter.get()
@@ -253,6 +256,22 @@ export class GlContextSystem implements System<ContextSystemOptions>
                 powerPreference: options.powerPreference ?? 'default',
             });
         }
+    }
+
+    protected prerender(): void
+    {
+        const { gl, canvas } = this;
+        const { colorSpace } = this._renderer.view;
+
+        if (!this._manageColorSpace || gl.drawingBufferColorSpace === colorSpace) return;
+
+        gl.drawingBufferColorSpace = colorSpace;
+
+        if (gl.drawingBufferColorSpace !== colorSpace) return;
+
+        const { width } = canvas;
+
+        canvas.width = width;
     }
 
     public ensureCanvasSize(targetCanvas: ICanvas): void

@@ -399,6 +399,11 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
 
         const gpuRenderTarget = renderTargetSystem.getGpuRenderTarget(renderTarget);
 
+        if (gpuRenderTarget.colorSpace !== this._renderer.view.colorSpace)
+        {
+            this._configureCanvasContexts(renderTarget, gpuRenderTarget);
+        }
+
         const colorAttachments = renderTarget.colorAttachments.map(
             (colorAttachment, i) =>
             {
@@ -646,48 +651,11 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
         // the user's single-pass promise, read from the colour texture once, like `msaa`
         gpuRenderTarget.transient = !!renderTarget.colorTexture?.antialias && !!renderTarget.colorTexture.transient;
 
-        // create a context...
-        // is a canvas...
-        renderTarget.colorAttachments.forEach((colorAttachment, i) =>
-        {
-            const colorTexture = colorAttachment.texture;
+        this._configureCanvasContexts(renderTarget, gpuRenderTarget);
 
-            if (colorTexture instanceof CanvasSource)
-            {
-                const context = colorTexture._gpuContext ??= colorTexture.resource.getContext(
-                    'webgpu'
-                ) as unknown as GPUCanvasContext;
-
-                const alphaMode = colorTexture.transparent ? 'premultiplied' : 'opaque';
-                const canvasFormat = getCanvasContextFormat(colorTexture.format);
-
-                // configured every time, as a device replaced after a loss needs it configured again
-                try
-                {
-                    context.configure({
-                        device: this._renderer.gpu.device,
-                        usage: GPUTextureUsage.TEXTURE_BINDING
-                            | GPUTextureUsage.COPY_DST
-                            | GPUTextureUsage.RENDER_ATTACHMENT
-                            | GPUTextureUsage.COPY_SRC,
-                        format: canvasFormat,
-                        alphaMode,
-                        ...(canvasFormat === 'rgba16float'
-                            ? { toneMapping: { mode: 'extended' } }
-                            : {}),
-                    });
-                }
-                catch (e)
-                {
-                    console.error(e);
-                }
-
-                gpuRenderTarget.contexts[i] = context;
-            }
-
-            // any antialiased attachment makes the pass multisampled
-            gpuRenderTarget.msaa ||= colorTexture.source.antialias;
-        });
+        // any antialiased attachment makes the pass multisampled
+        gpuRenderTarget.msaa = renderTarget.colorAttachments.some((colorAttachment) =>
+            colorAttachment.texture.source.antialias);
 
         if (gpuRenderTarget.msaa)
         {
@@ -712,6 +680,63 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
 
         texture.sampleCount = 4;
         texture.transient = gpuRenderTarget.transient;
+    }
+
+    /**
+     * Configures the context of each canvas attachment, with the view's current color space.
+     * Configured every time, as a device replaced after a loss needs it configured again.
+     * @param renderTarget - the render target whose canvases to configure
+     * @param gpuRenderTarget - the GPU data the contexts are stored on
+     */
+    private _configureCanvasContexts(renderTarget: RenderTarget, gpuRenderTarget: GpuRenderTarget): void
+    {
+        const colorSpace = this._renderer.view.colorSpace;
+
+        renderTarget.colorAttachments.forEach((colorAttachment, i) =>
+        {
+            const colorTexture = colorAttachment.texture;
+
+            if (!(colorTexture instanceof CanvasSource)) return;
+
+            const context = colorTexture._gpuContext ??= colorTexture.resource.getContext(
+                'webgpu'
+            ) as unknown as GPUCanvasContext;
+
+            const alphaMode = colorTexture.transparent ? 'premultiplied' : 'opaque';
+            const canvasFormat = getCanvasContextFormat(colorTexture.format);
+
+            if (gpuRenderTarget.colorSpace)
+            {
+                const { width } = colorTexture.resource;
+
+                colorTexture.resource.width = width;
+            }
+
+            try
+            {
+                context.configure({
+                    device: this._renderer.gpu.device,
+                    usage: GPUTextureUsage.TEXTURE_BINDING
+                        | GPUTextureUsage.COPY_DST
+                        | GPUTextureUsage.RENDER_ATTACHMENT
+                        | GPUTextureUsage.COPY_SRC,
+                    format: canvasFormat,
+                    alphaMode,
+                    colorSpace,
+                    ...(canvasFormat === 'rgba16float'
+                        ? { toneMapping: { mode: 'extended' } }
+                        : {}),
+                });
+            }
+            catch (e)
+            {
+                console.error(e);
+            }
+
+            gpuRenderTarget.contexts[i] = context;
+        });
+
+        gpuRenderTarget.colorSpace = colorSpace;
     }
 
     public destroyGpuRenderTarget(gpuRenderTarget: GpuRenderTarget)

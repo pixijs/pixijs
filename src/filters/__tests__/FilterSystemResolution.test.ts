@@ -182,7 +182,9 @@ async function worstError(
 {
     const { rendererResolution, textureResolution, filterResolution, origin, size } = setup;
     const resolution = textureResolution ?? rendererResolution;
-    const renderer = await createRenderer({ width: SIZE, height: SIZE, resolution: rendererResolution });
+    const renderer = await createRenderer({
+        width: SIZE, height: SIZE, resolution: rendererResolution, colorSpace: 'srgb',
+    });
     const target = textureResolution === null
         ? null
         : RenderTexture.create({ width: SIZE, height: SIZE, resolution });

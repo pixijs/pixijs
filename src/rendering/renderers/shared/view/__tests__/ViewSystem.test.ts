@@ -1,5 +1,8 @@
 import { getWebGLRenderer, getWebGPURenderer, itLocalOnly } from '@test-utils';
 import { CanvasPool, TexturePool, TextureSource } from '~/rendering';
+import { Container } from '~/scene';
+
+import type { Renderer } from '~/rendering';
 
 describe('ViewSystem', () =>
 {
@@ -135,6 +138,60 @@ describe('ViewSystem', () =>
         const renderer = await getWebGPURenderer({ format: 'rgba16float' });
 
         expect(renderer.view.texture.source.format).toBe('rgba16float');
+
+        renderer.destroy();
+    });
+
+    function readCanvas(canvas: HTMLCanvasElement): number[]
+    {
+        const context = document.createElement('canvas').getContext('2d');
+
+        context.drawImage(canvas, 0, 0, 1, 1);
+
+        return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    }
+
+    function renderColorSpaces(renderer: Renderer): number[][]
+    {
+        const container = new Container();
+        const readings: number[][] = [];
+
+        for (const colorSpace of ['display-p3', 'srgb', 'display-p3'] as const)
+        {
+            renderer.view.colorSpace = colorSpace;
+            renderer.render(container);
+            readings.push(readCanvas(renderer.canvas));
+        }
+
+        return readings;
+    }
+
+    it('should display the WebGL canvas in display-p3 and follow runtime changes', async () =>
+    {
+        const renderer = await getWebGLRenderer({ width: 4, height: 4, background: 0x40c080 });
+
+        expect(renderer.view.colorSpace).toBe('display-p3');
+
+        const [p3, srgb, p3Again] = renderColorSpaces(renderer);
+
+        expect(srgb).toEqual([0x40, 0xc0, 0x80]);
+        expect(p3).not.toEqual(srgb);
+        expect(p3Again).toEqual(p3);
+
+        renderer.destroy();
+    });
+
+    itLocalOnly('should display the WebGPU canvas in display-p3 and follow runtime changes', async () =>
+    {
+        const renderer = await getWebGPURenderer({ width: 4, height: 4, background: 0x40c080 });
+
+        expect(renderer.view.colorSpace).toBe('display-p3');
+
+        const [p3, srgb, p3Again] = renderColorSpaces(renderer);
+
+        expect(srgb).toEqual([0x40, 0xc0, 0x80]);
+        expect(p3).not.toEqual(srgb);
+        expect(p3Again).toEqual(p3);
 
         renderer.destroy();
     });

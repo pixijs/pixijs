@@ -11,6 +11,8 @@ import type { GpuMsaaTexture } from '../texture/GpuMsaaTexture';
 export class GpuRenderTarget
 {
     public contexts: GPUCanvasContext[] = [];
+    /** The color space the canvas contexts were last configured with. */
+    public colorSpace: PredefinedColorSpace;
     /**
      * Per canvas attachment, the canvas texture the last pass drew into. A canvas hands out a new, empty
      * texture each frame, so a different one means nothing has been drawn this frame yet.

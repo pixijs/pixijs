@@ -70,6 +70,13 @@ export interface ViewSystemOptions
      * @default navigator.gpu.getPreferredCanvasFormat()
      */
     format?: TEXTURE_FORMATS;
+    /**
+     * WebGL and WebGPU only. The color space the canvas is displayed in. `display-p3` uses the wider gamut
+     * of displays that support it. Can be changed at runtime with {@link ViewSystem.colorSpace}.
+     * WebGL leaves it unchanged with `multiView` or a user-provided `context`.
+     * @default 'display-p3'
+     */
+    colorSpace?: PredefinedColorSpace;
 }
 
 /**
@@ -124,6 +131,11 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
          * @default false
          */
         antialias: false,
+        /**
+         * {@link WebGLOptions.colorSpace}
+         * @default 'display-p3'
+         */
+        colorSpace: 'display-p3',
     };
 
     /** The canvas element that everything is drawn to. */
@@ -148,6 +160,9 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
 
     /** Whether to enable anti-aliasing. This may affect performance. */
     public antialias: boolean;
+
+    /** WebGL and WebGPU only. The color space the canvas is displayed in. Changes apply on the next render. */
+    public colorSpace: PredefinedColorSpace;
 
     /**
      * Measurements of the screen. (0, 0, screenWidth, screenHeight).
@@ -203,6 +218,7 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
         this.screen = new Rectangle(0, 0, options.width, options.height);
         this.canvas = options.canvas || DOMAdapter.get().createCanvas();
         this.antialias = !!options.antialias;
+        this.colorSpace = options.colorSpace;
 
         // `depth` asks for a depth buffer here, but on a TextureSource it's a 3D texture's depth,
         // so it goes to the render target and not to the canvas source
