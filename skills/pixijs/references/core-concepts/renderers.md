@@ -183,6 +183,8 @@ pixiRenderer.render({ container: stage });
 
 Call each library's `resetState()` before it renders. Both leave GPU state (bound textures, blend modes, active shaders) that conflicts with the other; without it, objects disappear or blend incorrectly.
 
+This is for an existing Three.js scene or other GPU library sharing the context. New 3D in a PixiJS app is `@pixi/3d` (the `pixijs-3d` skill), which draws through the PixiJS renderer and needs no `resetState()`.
+
 ### Context and device loss
 
 ```ts

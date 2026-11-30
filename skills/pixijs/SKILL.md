@@ -1,6 +1,6 @@
 ---
 name: pixijs
-description: "PixiJS v8 (pixi.js) reference. Use it before writing, fixing or porting any PixiJS code, from a one-line fix to a whole app or game. Routes to topic files: Application (app.init, resizeTo, resolution), Container scene graph (addChild, zIndex, RenderLayer, mask, destroy), Sprite, Texture, AnimatedSprite, TilingSprite, NineSliceSprite, Graphics (fill, stroke, FillGradient, SVG, SmoothGraphics), Text, BitmapText, HTMLText, SplitText, Mesh, MeshRope, ParticleContainer, Assets (load, bundles, Spritesheet, fonts, video), Ticker and onRender, events (eventMode, pointertap, drag, hitArea), filters and shaders (BlurFilter, Filter.from, GlProgram), blendMode and erasing into a RenderTexture, generateTexture, cacheAsTexture, Color, Point, Matrix, DOMContainer, GifSprite, HTMLSource, accessibility, performance and teardown, WebGL/WebGPU/Canvas renderers, Web Workers, custom builds, project setup, migration from v7."
+description: "PixiJS v8 (pixi.js) reference. Use it before writing, fixing or porting any PixiJS code, from a one-line fix to a whole app or game. Routes to topic files: Application (app.init, resizeTo, resolution), Container scene graph (addChild, zIndex, RenderLayer, mask, destroy), Sprite, Texture, AnimatedSprite, TilingSprite, NineSliceSprite, Graphics (fill, stroke, FillGradient, SVG, SmoothGraphics), Text, BitmapText, HTMLText, SplitText, Mesh, MeshRope, ParticleContainer, Assets (load, bundles, Spritesheet, fonts, video), Ticker and onRender, events (eventMode, pointertap, drag, hitArea), filters and shaders (BlurFilter, Filter.from, GlProgram), blendMode and erasing into a RenderTexture, generateTexture, cacheAsTexture, Color, Point, Matrix, DOMContainer, GifSprite, HTMLSource, accessibility, performance and teardown, WebGL/WebGPU/Canvas renderers, Web Workers, custom builds, project setup, migration from v7, and 3D (models, cameras, lights) through @pixi/3d."
 license: MIT
 ---
 
@@ -148,3 +148,9 @@ Each line is the fix; its link owns the rule and the code. These run without err
 | [filters](references/filters.md) | `BlurFilter`, `ColorMatrixFilter`, `DisplacementFilter`, `NoiseFilter`, `AlphaFilter`, custom `Filter.from` (GLSL, WGSL), filter uniforms, `padding`, `filterArea`, `resolution`, `blendRequired`, `pixi-filters`, multi-pass filters (bloom). |
 | [custom-rendering](references/custom-rendering.md) | Custom shaders on a `Mesh`: `Shader.from`, `GlProgram`/`GpuProgram`, `UniformGroup` and uniform types, textures as `resources`, built-in shader inputs (`aPosition`, `uProjectionMatrix`); custom batchers, pipes, render bundles, 3D/array/storage textures. |
 | [performance](references/performance.md) | FPS, draw calls, memory leaks, first-frame hitches: teardown (`destroy`, `Assets.unload`), `GCSystem`, `PrepareSystem`, render groups, `cacheAsTexture`, batching order, culling (`cullable`), pooling, filter and mask cost. |
+
+### 3D
+
+| Reference | Read when your code touches... |
+|---|---|
+| `pixijs-3d` skill | Anything 3D: models and glTF, cameras, lights and shadows, depth, porting a Three.js scene. Build it with PixiJS 3D (`npm install @pixi/3d`), the official 3D extension; its `View3D` sits on the stage like a sprite, so the rows above still cover the 2D around it. Read the `pixijs-3d` skill, or `node_modules/@pixi/3d/skills/pixijs-3d/SKILL.md` when it isn't installed. The older `pixi3d` npm package is unrelated. |
