@@ -11,6 +11,13 @@ declare global
         {
             /**
              * Element to automatically resize the renderer to.
+             * @remarks
+             * - The window is followed on `resize` events, using its `innerWidth` and `innerHeight`
+             * - An element is watched with a `ResizeObserver`, and the renderer takes its content box
+             *   (`clientWidth` and `clientHeight` minus padding)
+             * - Following an element gives the canvas `display: block`, unless it has an inline `display` already
+             * - The element's size must come from the page layout, not from the canvas inside it. A `flex: 1` item
+             *   or grid `1fr` row can't shrink below its content, so give it `min-width: 0; min-height: 0`
              * @example
              * ```ts
              * const app = new Application();
@@ -34,7 +41,8 @@ declare global
              * - Automatically resizes the renderer to match the size of the `resizeTo` element
              * - If `resizeTo` is `null`, auto-resizing is disabled
              * - If `resizeTo` is a `Window`, it resizes to the full window size
-             * - If `resizeTo` is an `HTMLElement`, it resizes to the element's bounding client rectangle
+             * - If `resizeTo` is an `HTMLElement`, it resizes to the element's content box (`clientWidth` and
+             *   `clientHeight` minus padding), and follows the element's own size changes with a `ResizeObserver`
              * @example
              * ```ts
              * const app = new Application();

@@ -136,6 +136,53 @@ for (let z = 0; z < 4; z++) {
 
 Custom render code can bind a layer the same way with `renderer.renderTarget.push({ target, layer })`.
 
+## Rendering to multiple canvases (multiView)
+
+One renderer can draw to several canvases. Its own canvas is the main view at `renderer.views[0]`.
+Register another canvas with {@link AbstractRenderer#addView | renderer.addView}, then pass it as the
+`target` of `render()`. Always pass `multiView: true` at init. On WebGL, `addView` throws without it.
+WebGPU ignores the option, but WebGPU-first code needs it when the renderer falls back to WebGL.
+
+```ts
+const renderer = await autoDetectRenderer({ multiView: true });
+const view = renderer.addView({ canvas: secondCanvas });
+
+renderer.render({ container: sceneA }); // draws to the main canvas
+renderer.render({ container: sceneB, target: secondCanvas });
+
+view.source.resize(400, 300); // renderer.resize() only resizes the main canvas
+renderer.removeView(view); // stops tracking it; your canvas stays in the DOM
+```
+
+`removeView` destroys the canvas source `addView` created for the canvas, so the renderer stops holding it
+and the canvas can be added again. A source that existed before `addView`, because the canvas was already
+rendered to, is kept.
+
+Rendering to a canvas only needs `target`. Registering it also gives the canvas its own events,
+accessibility, and DOM elements, each scoped to the container last rendered to that canvas.
+Like the main canvas, every canvas target clears to the renderer's background by default; pass `clear` or
+`clearColor` to change that. `clearBeforeRender: false` applies only to the main canvas, so other canvases
+still clear unless you pass `clear: false`. Between renders, `renderer.clear({ target: secondCanvas })` clears that
+canvas. During a render, `renderer.clear()` clears the target being drawn to.
+
+In the `addView` options, `resolution` and `autoDensity` default to the renderer's settings, and `events`,
+`accessibility`, and `dom` default to `true`. Per-view `antialias` and `transparent` only apply on WebGPU;
+WebGL multiView draws every canvas through one shared context, so every canvas uses the renderer's settings.
+On WebGPU every canvas is set up in the main canvas's `format`.
+
+WebGL multiView renders into one hidden canvas and copies each render to its target. That canvas is as large
+as the largest view on each axis. Every render copies all of it, and clears all of it unless `clear` is
+`false`, so a small view beside a much larger one costs about as much to render as the large one. WebGPU draws
+to each canvas directly, which suits views of very different sizes better.
+
+The hidden canvas shrinks when the largest view is removed or resized smaller, and grows when a larger canvas
+is rendered. Resizing it clears it, so a `clear: false` render right after a resize starts from an empty
+canvas, not from the previous render's output.
+
+> [!NOTE]
+> With an {@link Application}, use {@link Application#addView} instead. It wraps `renderer.addView` and adds
+> a `stage`, `clearColor`, `resizeTo`, and `enabled` per view.
+
 ## Flipping the output (advanced)
 
 By default a texture render is stored in PixiJS's Y-down orientation, which the 2D pipeline samples upright but 3D UV conventions read upside down. Pass `flipY: true` to invert the Y orientation of the render. Back-face culling stays correct because the winding order flips together with the projection.
@@ -423,6 +470,8 @@ This removes all `EventEmitter` listeners attached to the renderer and nullifies
 - {@link WebGPURenderer}
 - {@link CanvasRenderer}
 - {@link autoDetectRenderer}
+- {@link CanvasView}
+  - {@link CanvasViewOptions}
 - {@link ExtractSystem}
 - {@link GenerateTextureSystem}
 - {@link RenderTexture}

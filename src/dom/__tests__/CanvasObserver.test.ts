@@ -1,10 +1,9 @@
 import { CanvasObserver } from '../CanvasObserver';
 import { DOMContainer } from '../DOMContainer';
 import { getWebGLRenderer } from '@test-utils';
+import { CanvasSource } from '~/rendering';
 import { Container } from '~/scene';
 import { Ticker } from '~/ticker';
-
-import type { Renderer } from '~/rendering';
 
 describe('CanvasObserver', () =>
 {
@@ -41,20 +40,35 @@ describe('CanvasObserver', () =>
 
         try
         {
-            const renderer = { resolution: 1, canvas: document.createElement('canvas') } as unknown as Renderer;
+            const source = new CanvasSource({ resource: document.createElement('canvas') });
             const before = Ticker.shared.count;
-            const observer = new CanvasObserver({ domElement: document.createElement('div'), renderer });
+            const observer = new CanvasObserver({ domElement: document.createElement('div'), source });
 
             expect(Ticker.shared.count).toBe(before + 1);
 
             observer.destroy();
 
             expect(Ticker.shared.count).toBe(before);
+            source.destroy();
         }
         finally
         {
             globalThis.ResizeObserver = originalRO;
         }
+    });
+
+    it('leaves the DOM element detached for an OffscreenCanvas', () =>
+    {
+        const source = new CanvasSource({ resource: new OffscreenCanvas(64, 64) });
+        const domElement = document.createElement('div');
+        const observer = new CanvasObserver({ domElement, source });
+
+        observer.ensureAttached();
+
+        expect(domElement.parentNode).toBeNull();
+
+        observer.destroy();
+        source.destroy();
     });
 
     it('does not measure a canvas that has no getBoundingClientRect', () =>
@@ -63,9 +77,9 @@ describe('CanvasObserver', () =>
 
         delete globalThis.ResizeObserver;
 
-        const renderer = { resolution: 1, canvas: { width: 100, height: 100 } } as unknown as Renderer;
+        const source = { resolution: 1, resource: { width: 100, height: 100 } } as unknown as CanvasSource;
         const before = Ticker.shared.count;
-        const observer = new CanvasObserver({ domElement: document.createElement('div'), renderer });
+        const observer = new CanvasObserver({ domElement: document.createElement('div'), source });
 
         try
         {

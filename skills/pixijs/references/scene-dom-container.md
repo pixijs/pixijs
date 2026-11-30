@@ -49,7 +49,7 @@ const dom = new DOMContainer({ element: label });
 app.stage.addChild(dom);
 ```
 
-The shared root `<div>` is `pointer-events: none`, but each time the pipe attaches an element (first render, and again after every hide/show or remove/add) it sets the element's inline `position = "absolute"` and `pointerEvents = "auto"`. An inline `element.style.pointerEvents = "none"` (even with `"important"` priority) set before that is silently replaced, and the overlay keeps swallowing clicks meant for the canvas. Use a stylesheet rule with `!important`, as above; it beats the inline value and survives re-attach.
+The overlay `<div>` is `pointer-events: none`, but each time the pipe attaches an element (first render, and again after every hide/show or remove/add) it sets the element's inline `position = "absolute"` and `pointerEvents = "auto"`. An inline `element.style.pointerEvents = "none"` (even with `"important"` priority) set before that is silently replaced, and the overlay keeps swallowing clicks meant for the canvas. Use a stylesheet rule with `!important`, as above; it beats the inline value and survives re-attach.
 
 ## Detaching and destroy
 
@@ -61,7 +61,7 @@ Removing only an ancestor (`panel.removeFromParent()`) does NOT detach it: the e
 
 ## The DOM container root
 
-Every attached element lives in one shared root `<div>` with `z-index: 1000`, exposed as `app.domContainerRoot`. All `DOMContainer` elements render above canvas content; you can't interleave them between PixiJS draws.
+The main canvas's attached elements live in one shared root `<div>` with `z-index: 1000`, exposed as `app.domContainerRoot`. All `DOMContainer` elements render above canvas content; you can't interleave them between PixiJS draws.
 
 On the first render that has an attached `DOMContainer`, the pipe appends the root to the canvas's parent node (unless the root already has a parent). The root is `position: absolute; top: 0; left: 0` and is translated by the canvas's viewport position (`getBoundingClientRect().left/top`), recomputed only when the canvas's CSS size changes. If the canvas's parent (or an ancestor between it and the page) is positioned (`position: relative/absolute`) and offset from the page origin, that offset is applied twice and every overlay is misplaced by it. Append the root to `document.body` yourself before the first render so it is positioned against the page:
 
@@ -72,4 +72,16 @@ declare const app: Application;
 
 document.getElementById("game-wrapper")!.appendChild(app.canvas);
 document.body.appendChild(app.domContainerRoot);
+```
+
+## Multiple canvases (multiView)
+
+`app.domContainerRoot` holds only the main canvas's elements. Each canvas added with `app.addView` or `renderer.addView` gets its own overlay, appended to that canvas's parent on the first render that has a `DOMContainer`. An element sits in the overlay of the canvas its stage renders to. If one stage renders to more than one canvas, such as a minimap that renders the world, each element appears over only one of them: the main canvas whenever its stage contains the `DOMContainer`. Pass `dom: false` to the other views:
+
+```ts
+import type { Application } from "pixi.js";
+
+declare const app: Application, previewCanvas: HTMLCanvasElement;
+
+const preview = app.addView({ canvas: previewCanvas, dom: false });
 ```

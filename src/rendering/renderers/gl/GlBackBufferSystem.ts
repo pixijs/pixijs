@@ -3,6 +3,7 @@ import { warn } from '../../../utils/logging/warn';
 import { Geometry } from '../shared/geometry/Geometry';
 import { Shader } from '../shared/shader/Shader';
 import { State } from '../shared/state/State';
+import { CanvasSource } from '../shared/texture/sources/CanvasSource';
 import { TextureSource } from '../shared/texture/sources/TextureSource';
 import { Texture } from '../shared/texture/Texture';
 import { GlProgram } from './shader/GlProgram';
@@ -75,6 +76,15 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
     /** if true, the back buffer is used */
     public useBackBuffer = false;
 
+    /**
+     * One back-buffer texture per target color source. With multiView the renderer alternates between
+     * canvases of different sizes, and a single shared texture would reallocate its GL texture and MSAA
+     * renderbuffers on every switch.
+     */
+    private readonly _backBufferTextures: Map<TextureSource, Texture> = new Map();
+    /** Per-source 'destroy' handlers, kept so the map entry can be evicted and the listener detached. */
+    private readonly _sourceDestroyHandlers: Map<TextureSource, () => void> = new Map();
+    /** The back-buffer texture for the current render, drawn to the real target in renderEnd */
     private _backBufferTexture: Texture;
     private readonly _renderer: WebGLRenderer;
     private _targetTexture: TextureSource;
@@ -152,10 +162,19 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
         if (this._useBackBufferThisRender)
         {
             const renderTarget = this._renderer.renderTarget.getRenderTarget(options.target);
+            const resource = renderTarget.colorTexture.resource;
+
+            // swapping in the back buffer hides the real canvas from the GL adaptor's prerender, which
+            // grows the shared multiView canvas, so grow it here or a resized canvas gets clipped
+            if (this._renderer.context.multiView && CanvasSource.test(resource))
+            {
+                this._renderer.context.ensureCanvasSize(resource);
+            }
 
             this._targetTexture = renderTarget.colorTexture;
+            this._backBufferTexture = this._getBackBufferTexture(renderTarget.colorTexture);
 
-            options.target = this._getBackBufferTexture(renderTarget.colorTexture);
+            options.target = this._backBufferTexture;
         }
     }
 
@@ -181,36 +200,74 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
             shader: this._bigTriangleShader,
             state: this._state,
         });
+
+        // RenderTargetSystem.postrender only sees the back-buffer texture, so present the real target here
+        renderer.renderTarget.presentRenderSurface(this._targetTexture);
     }
 
     private _getBackBufferTexture(targetSourceTexture: TextureSource)
     {
-        this._backBufferTexture = this._backBufferTexture || new Texture({
-            source: new TextureSource({
-                width: targetSourceTexture.width,
-                height: targetSourceTexture.height,
-                resolution: targetSourceTexture._resolution,
-                antialias: this._antialias,
-            }),
-        });
+        let backBufferTexture = this._backBufferTextures.get(targetSourceTexture);
+
+        if (!backBufferTexture)
+        {
+            backBufferTexture = new Texture({
+                source: new TextureSource({
+                    width: targetSourceTexture.width,
+                    height: targetSourceTexture.height,
+                    resolution: targetSourceTexture._resolution,
+                    antialias: this._antialias,
+                }),
+            });
+
+            this._backBufferTextures.set(targetSourceTexture, backBufferTexture);
+
+            // drop the back buffer when its target source is destroyed
+            const onSourceDestroy = (): void => this._releaseBackBufferTexture(targetSourceTexture);
+
+            targetSourceTexture.once('destroy', onSourceDestroy);
+            this._sourceDestroyHandlers.set(targetSourceTexture, onSourceDestroy);
+        }
 
         // this will not resize if its the same size already! No extra check required
-        this._backBufferTexture.source.resize(
+        backBufferTexture.source.resize(
             targetSourceTexture.width,
             targetSourceTexture.height,
             targetSourceTexture._resolution,
         );
 
-        return this._backBufferTexture;
+        return backBufferTexture;
+    }
+
+    private _releaseBackBufferTexture(source: TextureSource): void
+    {
+        const backBufferTexture = this._backBufferTextures.get(source);
+
+        if (!backBufferTexture) return;
+
+        const onSourceDestroy = this._sourceDestroyHandlers.get(source);
+
+        if (onSourceDestroy)
+        {
+            source.off('destroy', onSourceDestroy);
+            this._sourceDestroyHandlers.delete(source);
+        }
+
+        // the present shader can still hold this source, and destroying a bound source warns
+        this._bigTriangleShader.resources.uTexture = Texture.WHITE.source;
+        // the source is this system's own, and keeps its GL texture and framebuffer until destroyed
+        backBufferTexture.destroy(true);
+        this._backBufferTextures.delete(source);
+
+        if (this._backBufferTexture === backBufferTexture)
+        {
+            this._backBufferTexture = null;
+        }
     }
 
     /** destroys the back buffer */
     public destroy()
     {
-        if (this._backBufferTexture)
-        {
-            this._backBufferTexture.destroy();
-            this._backBufferTexture = null;
-        }
+        this._backBufferTextures.forEach((_, source) => this._releaseBackBufferTexture(source));
     }
 }

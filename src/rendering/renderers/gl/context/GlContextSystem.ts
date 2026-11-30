@@ -5,6 +5,7 @@ import { type GpuPowerPreference } from '../../types';
 
 import type { ICanvas } from '../../../../environment/canvas/ICanvas';
 import type { System } from '../../shared/system/System';
+import type { CanvasView } from '../../shared/view/CanvasView';
 import type { WebGLRenderer } from '../WebGLRenderer';
 import type { WebGLExtensions } from './WebGLExtensions';
 
@@ -62,8 +63,24 @@ export interface ContextSystemOptions
     preferWebGLVersion?: 1 | 2;
 
     /**
-     * Whether to enable multi-view rendering. Set to true when rendering to multiple
-     * canvases on the dom.
+     * Whether one renderer can draw to several canvases
+     *
+     * Pass it whenever you render to more than one canvas. {@link AbstractRenderer#addView}, which gives a
+     * canvas its own events, throws on WebGL without it. WebGPU ignores the option, but a WebGPU-first app
+     * needs it when it falls back to WebGL. Can't be combined with a `context` you pass in.
+     *
+     * The context draws to a hidden canvas, and each render is copied to its target canvas. Because every
+     * canvas shares that one context, per-view `antialias` and `transparent` are ignored. The hidden canvas
+     * is as large as the largest view on each axis, and every render copies all of it, so a small view
+     * beside a much larger one costs about as much to render as the large one. It shrinks when the largest
+     * view is removed or resized smaller. WebGPU draws to each canvas directly.
+     * @example
+     * ```ts
+     * await renderer.init({ multiView: true });
+     *
+     * renderer.render({ container: sceneA, target: canvasA });
+     * renderer.render({ container: sceneB, target: canvasB });
+     * ```
      * @default false
      */
     multiView: boolean;
@@ -159,8 +176,8 @@ export class GlContextSystem implements System<ContextSystemOptions>
     public webGLVersion: 1 | 2;
 
     /**
-     * Whether to enable multi-view rendering. Set to true when rendering to multiple
-     * canvases on the dom.
+     * Whether multi-view rendering is active. False when a `context` was passed, even if
+     * `multiView` was requested.
      * @default false
      */
     public multiView: boolean;
@@ -211,8 +228,7 @@ export class GlContextSystem implements System<ContextSystemOptions>
     {
         options = { ...GlContextSystem.defaultOptions, ...options };
 
-        // TODO add to options
-        let multiView = this.multiView = options.multiView;
+        let multiView = options.multiView;
 
         if (options.context && multiView)
         {
@@ -221,6 +237,8 @@ export class GlContextSystem implements System<ContextSystemOptions>
 
             multiView = false;
         }
+
+        this.multiView = multiView;
 
         if (multiView)
         {
@@ -269,10 +287,70 @@ export class GlContextSystem implements System<ContextSystemOptions>
 
         const { canvas } = this;
 
+        // grow-only here, to fit the largest target on each axis: resizing reallocates the drawing buffer,
+        // so shrinking per render would resize again every time rendering switches canvases.
+        // _fitCanvasToViews shrinks it when a view is removed or resized
         if (canvas.width < targetCanvas.width || canvas.height < targetCanvas.height)
         {
-            canvas.width = Math.max(targetCanvas.width, targetCanvas.width);
-            canvas.height = Math.max(targetCanvas.height, targetCanvas.height);
+            canvas.width = Math.max(canvas.width, targetCanvas.width);
+            canvas.height = Math.max(canvas.height, targetCanvas.height);
+        }
+    }
+
+    /**
+     * Runner hook called when a view is registered
+     *
+     * Follows the view's size so the shared multiView canvas can shrink with it.
+     * @param view - the view being registered
+     * @ignore
+     */
+    public viewAdded(view: CanvasView): void
+    {
+        view.source.on('resize', this._fitCanvasToViews, this);
+    }
+
+    /**
+     * Runner hook called when a view is removed
+     *
+     * Shrinks the shared multiView canvas to fit the views that remain.
+     * @param view - the view being removed
+     * @ignore
+     */
+    public viewRemoved(view: CanvasView): void
+    {
+        view.source.off('resize', this._fitCanvasToViews, this);
+
+        // ViewSystem's destroy removes every view after this system is destroyed
+        if (this._renderer) this._fitCanvasToViews();
+    }
+
+    /**
+     * Sizes the shared multiView canvas to the largest registered view on each axis
+     *
+     * Unregistered canvas targets grow it again when they render, through
+     * {@link GlContextSystem#ensureCanvasSize}.
+     */
+    private _fitCanvasToViews(): void
+    {
+        // the main view registers before init sets multiView
+        if (!this.multiView) return;
+
+        const { canvas } = this;
+        const views = this._renderer.view.views;
+        let width = 0;
+        let height = 0;
+
+        for (let i = 0; i < views.length; i++)
+        {
+            width = Math.max(width, views[i].source.pixelWidth);
+            height = Math.max(height, views[i].source.pixelHeight);
+        }
+
+        // setting the size reallocates and clears the drawing buffer, even when it doesn't change
+        if (canvas.width !== width || canvas.height !== height)
+        {
+            canvas.width = width;
+            canvas.height = height;
         }
     }
 
@@ -293,7 +371,9 @@ export class GlContextSystem implements System<ContextSystemOptions>
 
         this._renderer.runners.contextChange.emit(gl);
 
-        const element = this._renderer.view.canvas;
+        // context loss events fire on the canvas that owns the context, which under
+        // multiView (or with a user-provided context) is not necessarily the view canvas
+        const element = gl.canvas as ICanvas;
 
         (element as any).addEventListener('webglcontextlost', this.handleContextLost, false);
         element.addEventListener('webglcontextrestored', this.handleContextRestored, false);
@@ -424,15 +504,15 @@ export class GlContextSystem implements System<ContextSystemOptions>
 
     public destroy(): void
     {
-        const element = this._renderer.view.canvas;
+        const element = this.gl?.canvas as ICanvas | undefined;
 
         this._renderer = null;
 
         // remove listeners
-        (element as any).removeEventListener('webglcontextlost', this.handleContextLost);
-        element.removeEventListener('webglcontextrestored', this.handleContextRestored);
+        (element as any)?.removeEventListener('webglcontextlost', this.handleContextLost);
+        element?.removeEventListener('webglcontextrestored', this.handleContextRestored);
 
-        this.gl.useProgram(null);
+        this.gl?.useProgram(null);
 
         this.extensions.loseContext?.loseContext();
     }

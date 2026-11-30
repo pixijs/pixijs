@@ -1,5 +1,5 @@
 import { Application } from '../Application';
-import { basePath, getApp, nextTick } from '@test-utils';
+import { basePath, cleanupAfterEach, getApp, nextTick, trackForCleanup } from '@test-utils';
 import { Assets } from '~/assets';
 import { extensions, ExtensionType } from '~/extensions';
 import { Container, Graphics, Sprite, Text } from '~/scene';
@@ -138,6 +138,8 @@ describe('Application', () =>
 
     describe('resizeTo', () =>
     {
+        cleanupAfterEach();
+
         const getAppWithDiv = async (options?: Partial<ApplicationOptions>) =>
         {
             const div: HTMLDivElement = document.createElement('div');
@@ -268,6 +270,20 @@ describe('Application', () =>
                 cleanup(false); // don't destroy, we already did
                 done();
             });
+        });
+
+        it('should drop a queued resize on cancelResize', async () =>
+        {
+            const app = trackForCleanup(await getApp({ resizeTo: globalThis.window }));
+
+            // a size the queued resize would replace with the window's
+            app.renderer.resize(10, 10);
+            app.queueResize();
+            app.cancelResize();
+
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+            expect(app.screen.width).toBe(10);
         });
 
         it('should resizeTo with resolution', async () =>
