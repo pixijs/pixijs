@@ -83,6 +83,28 @@ export function bakeOverridesIntoSource(source: string, overrides: Record<string
 // state = 64; // 6 bits // 64 states // value 0-63;
 // blendMode = 32; // 5 bits // 32 states // value 0-31;
 // topology = 8; // 3 bits // 8 states // value 0-7;
+// The graphics key is split in two halves that each stay below 2^30, so V8 keeps them as small
+// integers: a Map lookup with a larger number boxes it into a heap number on every draw.
+// getGraphicsStateKey() is the two halves joined: layout * 2^29 + draw.
+function getGraphicsLayoutKey(geometryLayout: number, shaderKey: number): number
+{
+    return (geometryLayout * 65536) // 2^16 - 8 bits space for geometry (256)
+    + shaderKey; // 16 bits space for shader (65,536)
+}
+
+function getGraphicsDrawKey(
+    state: number,
+    blendMode: number,
+    topology: number,
+    overrideId: number
+): number
+{
+    return (overrideId * 16384) // 2^14 - 15 bits space for overrides (32,768)
+    + (state << 8)
+    + (blendMode << 3)
+    + topology;
+}
+
 function getGraphicsStateKey(
     geometryLayout: number,
     shaderKey: number,
@@ -92,12 +114,8 @@ function getGraphicsStateKey(
     overrideId: number
 ): number
 {
-    return (geometryLayout * 35184372088832) // 2^45 - 8 bits space for geometry (256)
-    + (shaderKey * 536870912) // 2^29 - 16 bits space for shader (65,536)
-    + (overrideId * 16384) // 2^14 - 15 bits space for overrides (32,768)
-    + (state << 8)
-    + (blendMode << 3)
-    + topology;
+    return (getGraphicsLayoutKey(geometryLayout, shaderKey) * 536870912) // 2^29
+    + getGraphicsDrawKey(state, blendMode, topology, overrideId);
 }
 
 // Module-local interner for the formats of a render target's color attachments, joined with '|'
@@ -179,10 +197,9 @@ function getBundleStateKey(
          | multiSampleCount;
 }
 
-// a Map, not a plain object: the combined graphics key exceeds 2^31, and big numeric
-// keys on objects get stringified per lookup (dictionary mode) — Map hashes numbers
-// natively, which benchmarks ~3x faster on this per-draw path
-type PipeHash = Map<number, GPURenderPipeline>;
+// Maps, not plain objects: Map hashes numbers natively, which benchmarks ~3x faster on this
+// per-draw path. Keyed by getGraphicsLayoutKey, then by getGraphicsDrawKey.
+type PipeHash = Map<number, Map<number, GPURenderPipeline>>;
 
 /**
  * A system that creates and manages the GPU pipelines.
@@ -429,21 +446,28 @@ export class PipelineSystem implements System
         overrides ||= emptyOverrides;
 
         // now we have set the Ids - the key is different...
-        const key = getGraphicsStateKey(
-            geometry._layoutKey,
-            program._layoutKey,
+        const layoutKey = getGraphicsLayoutKey(geometry._layoutKey, program._layoutKey);
+        const drawKey = getGraphicsDrawKey(
             state.data,
             state._blendModeId,
             topologyStringToId[topology],
             overrides.id,
         );
 
-        let pipeline = this._pipeCache.get(key);
+        let pipesForLayout = this._pipeCache.get(layoutKey);
+
+        if (!pipesForLayout)
+        {
+            pipesForLayout = new Map();
+            this._pipeCache.set(layoutKey, pipesForLayout);
+        }
+
+        let pipeline = pipesForLayout.get(drawKey);
 
         if (!pipeline)
         {
             pipeline = this._createPipeline(geometry, program, state, topology, overrides);
-            this._pipeCache.set(key, pipeline);
+            pipesForLayout.set(drawKey, pipeline);
         }
 
         return pipeline;
