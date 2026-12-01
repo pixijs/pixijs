@@ -254,9 +254,11 @@ export class GCSystem implements System<GCSystemOptions>
         renderGroup.instructionSet.gcTick = gcTick;
         renderGroup.gcTick = gcTick;
 
-        for (const child of renderGroup.renderGroupChildren)
+        const children = renderGroup.renderGroupChildren;
+
+        for (let i = 0; i < children.length; i++)
         {
-            this._updateInstructionGCTick(child, gcTick);
+            this._updateInstructionGCTick(children[i], gcTick);
         }
     }
 
