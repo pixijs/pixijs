@@ -1,8 +1,21 @@
+import { CanvasTextMetrics } from '../../text/canvas/CanvasTextMetrics';
 import { Text } from '../../text/Text';
 import { TextStyle } from '../../text/TextStyle';
 import { BitmapText } from '../../text-bitmap/BitmapText';
 import { SplitBitmapText } from '../SplitBitmapText';
 import { SplitText } from '../SplitText';
+
+/**
+ * The characters of each line of a split text, joined, without the spaces between its words.
+ * @param text - The split text
+ * @returns One string per line
+ */
+function getLineCharacters(text: SplitText): string[]
+{
+    return text.lines.map((line) => line.children
+        .map((word) => word.children.map((char) => (char as Text).text).join(''))
+        .join(''));
+}
 
 describe('SegmentedText', () =>
 {
@@ -146,6 +159,124 @@ describe('SegmentedText', () =>
             expect(text.words.length).toBe(2); // 'Foo' on line 1, 'Bar' on line 2
             expect(text.chars.length).toBe(6); // 'Foo' (3) + 'Bar' (3)
         });
+
+        it.each([
+            ['a newline', 'Hello, world!\n'],
+            ['a carriage return and a newline', 'Hello, world!\r\n'],
+            ['a space and a newline', 'Hello, world! \n'],
+            ['a newline and a space', 'Hello, world!\n '],
+        ])('should handle word-wrapped text ending with %s', (_label, content) =>
+        {
+            const text = new SplitText({
+                text: content,
+                style: { fontSize: 24, wordWrap: true, wordWrapWidth: 1000 },
+            });
+
+            expect(text.lines.length).toBe(1); // wordWrap measures no line after the last newline
+            expect(text.words.length).toBe(2);
+            expect(text.chars.length).toBe(12); // 'Hello,' (6) + 'world!' (6)
+        });
+
+        it('should handle word-wrapped text ending with two newlines', () =>
+        {
+            const text = new SplitText({
+                text: 'Hello, world!\n\n',
+                style: { fontSize: 24, wordWrap: true, wordWrapWidth: 1000 },
+            });
+
+            expect(text.lines.length).toBe(2); // 'Hello, world!' and the empty line after it
+            expect(text.words.length).toBe(2);
+            expect(text.chars.length).toBe(12);
+        });
+
+        it.each([
+            ['a space', 'Hello, \n world!'],
+            ['two spaces', 'Hello,  \n world!'],
+        ])('should handle word-wrapped text with %s before a newline and a space after it', (_label, content) =>
+        {
+            const text = new SplitText({
+                text: content,
+                style: { fontSize: 24, wordWrap: true, wordWrapWidth: 1000 },
+            });
+
+            expect(text.lines.length).toBe(2);
+            expect(text.words.length).toBe(2); // 'Hello,' on line 1, 'world!' on line 2
+            expect(text.chars.length).toBe(12);
+        });
+
+        it('should keep a line whole when a space comes before its newline and one after it', () =>
+        {
+            const text = new SplitText({
+                text: 'Hello, \n world!\n\n',
+                style: { fontSize: 24, wordWrap: true, wordWrapWidth: 1000 },
+            });
+
+            const [, secondLine, thirdLine] = text.lines;
+
+            expect(text.lines.length).toBe(3); // 'Hello,', ' world!' and the empty line after it
+            expect(secondLine.children.length).toBe(1); // the word 'world!'
+            expect(secondLine.children[0].children.length).toBe(6);
+            expect(thirdLine.children.length).toBe(0);
+        });
+
+        it('should handle a word-wrapped blank line of spaces before a line that starts with a space', () =>
+        {
+            const text = new SplitText({
+                text: 'Hello,\n \n world!',
+                style: { fontSize: 24, wordWrap: true, wordWrapWidth: 1000 },
+            });
+
+            expect(text.lines.length).toBe(3); // 'Hello,', the blank line and ' world!'
+            expect(text.words.length).toBe(2);
+            expect(text.chars.length).toBe(12);
+        });
+
+        it.each(['normal', 'pre-line'] as const)('should handle spaces that whiteSpace %s collapses', (whiteSpace) =>
+        {
+            const text = new SplitText({
+                text: 'Hello,  world!',
+                style: { fontSize: 24, wordWrap: true, wordWrapWidth: 1000, whiteSpace },
+            });
+
+            expect(text.lines.length).toBe(1); // 'Hello, world!'
+            expect(text.words.length).toBe(2);
+            expect(text.chars.length).toBe(12);
+        });
+
+        it('should draw a newline that whiteSpace normal turns into a space', () =>
+        {
+            const text = new SplitText({
+                text: 'Hello,\nworld!',
+                style: { fontSize: 24, wordWrap: true, wordWrapWidth: 1000, whiteSpace: 'normal' },
+            });
+
+            expect(text.lines.length).toBe(1); // 'Hello, world!'
+            expect(text.words.length).toBe(2);
+            expect(text.chars.length).toBe(12);
+        });
+
+        it.each(['pre', 'normal', 'pre-line'] as const)(
+            'should split the lines CanvasTextMetrics measures, with whiteSpace %s',
+            (whiteSpace) =>
+            {
+                const style = new TextStyle({ fontSize: 24, wordWrap: true, wordWrapWidth: 80, whiteSpace });
+
+                for (const content of [
+                    'Hello, world!\n',
+                    'Hello, \n world!\n\n',
+                    'Hello,\n \n world!',
+                    'Hello,  big   world!',
+                    'Hello,\nbig\n\nworld!',
+                ])
+                {
+                    const text = new SplitText({ text: content, style });
+                    const measuredLines = CanvasTextMetrics.measureText(content, style).lines;
+
+                    // as many lines as measured, each with the measured line's characters
+                    expect(getLineCharacters(text)).toEqual(measuredLines.map((line) => line.replace(/ /g, '')));
+                }
+            },
+        );
 
         it('should respect autoSegment option', () =>
         {
