@@ -7,7 +7,7 @@ import '../app/init';
 
 import type { Rectangle } from '../maths/shapes/Rectangle';
 import type { AutoDetectOptions } from '../rendering/renderers/autoDetectRenderer';
-import type { RendererDestroyOptions } from '../rendering/renderers/shared/system/AbstractRenderer';
+import type { RendererDestroyOptions, RenderOptions } from '../rendering/renderers/shared/system/AbstractRenderer';
 import type { Renderer } from '../rendering/renderers/types';
 import type { DestroyOptions } from '../scene/container/destroyTypes';
 
@@ -210,6 +210,9 @@ export class Application<R extends Renderer = Renderer>
      */
     public renderer: R;
 
+    /** the options render() passes every frame, reused */
+    private readonly _renderOptions: RenderOptions = { container: null };
+
     /** Create new Application instance */
     constructor();
 
@@ -288,7 +291,16 @@ export class Application<R extends Renderer = Renderer>
      */
     public render(): void
     {
-        this.renderer.render({ container: this.stage });
+        // one options object for every frame: render() fills in what is unset
+        const options = this._renderOptions;
+
+        options.container = this.stage;
+        options.target = undefined;
+        options.clearColor = undefined;
+        options.clear = undefined;
+        options.transform = undefined;
+
+        this.renderer.render(options);
     }
 
     /**

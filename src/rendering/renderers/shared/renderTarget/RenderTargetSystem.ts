@@ -309,6 +309,9 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
     private _gpuRenderTargetHash: Record<number, RENDER_TARGET> = Object.create(null);
     /** the pushed bindings; each entry is a replayable BindOptions that pop() re-binds */
     private readonly _renderTargetStack: BindOptions[] = [];
+    // the stack's entries and their frames, reused by depth so a push allocates nothing
+    private readonly _stackEntries: BindOptions[] = [];
+    private readonly _stackFrames: Rectangle[] = [];
     /**
      * the state of the current binding, written on every bind — backs the `renderSurface`,
      * `mipLevel` and `layer` getters and `getBindState`. Its `frame` aliases `_bindFrame`
@@ -363,8 +366,9 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
      */
     public renderStart(options: BindOptions): void
     {
-        // TODO no need to reset this - use optimised index instead
-        this._renderTargetStack.length = 0;
+        // emptied with pop: setting `length = 0` drops the array's backing store,
+        // so the next push would allocate a new one every frame
+        while (this._renderTargetStack.length > 0) this._renderTargetStack.pop();
 
         this.push(options);
 
@@ -806,15 +810,18 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         // the entry is replayed by pop(): the target is stored as passed (a Texture keeps its
         // frame fallback), the frame is copied (callers reuse their rects), and clear is false
         // (restoring must not wipe the target)
-        this._renderTargetStack.push({
-            target: options.target,
-            clear: false,
-            clearColor: undefined,
-            frame: options.frame ? options.frame.clone() : undefined,
-            mipLevel: options.mipLevel,
-            layer: options.layer,
-            flipY: options.flipY,
-        });
+        const depth = this._renderTargetStack.length;
+        const entry = this._stackEntries[depth] ||= { target: null };
+
+        entry.target = options.target;
+        entry.clear = false;
+        entry.clearColor = undefined;
+        entry.frame = options.frame ? (this._stackFrames[depth] ||= new Rectangle()).copyFrom(options.frame) : undefined;
+        entry.mipLevel = options.mipLevel;
+        entry.layer = options.layer;
+        entry.flipY = options.flipY;
+
+        this._renderTargetStack.push(entry);
 
         return renderTarget;
     }
