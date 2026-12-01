@@ -134,4 +134,4 @@ Keywords: jank, level teardown, `releaseGlobalResources`, `gcMaxUnusedTime`/`gcF
 ## 3D
 
 ### `pixijs-3d` skill
-PixiJS 3D (`@pixi/3d`); the 3D row in `SKILL.md` says where the skill lives. Keywords: 3D scene, `View3D`, `Mesh3D`, `Model3D`, glTF/GLB, perspective camera, depth buffer, lights, shadows, PBR materials, skinned animation, orbit controls, Three.js port, `pixi3d`.
+PixiJS 3D (`@pixi/3d`); the 3D row in `SKILL.md` says where the skill lives. Keywords: 3D scene, `View3D`, `Mesh3D`, `Model3D`, glTF/GLB, perspective camera, depth buffer, lights, shadows, PBR materials, skinned animation, orbit controls, first person, third person, model viewer, `pixi3d`.
