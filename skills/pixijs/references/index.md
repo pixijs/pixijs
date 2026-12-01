@@ -130,3 +130,8 @@ Keywords: `uWorldTransformMatrix`, `uTransformMatrix`, `uColor`, `uWorldColorAlp
 
 ### [performance](performance.md)
 Keywords: jank, level teardown, `releaseGlobalResources`, `gcMaxUnusedTime`/`gcFrequency`/`gcActive`, deprecated `textureGC`, `texture.source.unload()`, `pixi.js/prepare`, `prepare.upload`, staggered destroy, `updateCacheTexture`, max texture size, `maxBatchableTextures`, `@0.5x`, `Culler`, `cullArea`, `cullableChildren`, culled one frame late, `filterArea`, `repeatEdgePixels`, mask cost, `interactiveChildren`, transient MSAA `RenderTexture`, `tileBased`, `Buffer.update` range, render bundles, `generateTexture` of a `Graphics`.
+
+## 3D
+
+### `pixijs-3d` skill
+PixiJS 3D (`@pixi/3d`); the 3D row in `SKILL.md` says where the skill lives. Keywords: 3D scene, `View3D`, `Mesh3D`, `Model3D`, glTF/GLB, perspective camera, depth buffer, lights, shadows, PBR materials, skinned animation, orbit controls, first person, third person, model viewer, `pixi3d`.
