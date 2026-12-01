@@ -25,6 +25,11 @@ export interface BufferSourceOptions extends TextureSourceOptions<TypedArray | A
  * Integer formats default to `alphaMode: 'no-premultiply-alpha'`, since integer data can't be
  * premultiplied on upload; an explicit `alphaMode` still wins.
  *
+ * Other 2D buffers default to `'premultiply-alpha-on-upload'`. WebGL premultiplies them as they upload, but WebGPU
+ * uploads the bytes unchanged. This mismatch is known and accepted, because premultiplying on the CPU would slow
+ * every buffer upload. Set `alphaMode` to describe your bytes: `'no-premultiply-alpha'` for straight color or data,
+ * or `'premultiplied-alpha'` if you premultiplied them yourself.
+ *
  * Pass `depth` for a 3D texture, or `arrayLayerCount` for a 2D array. The buffer holds the slices (or layers)
  * one after another, each in row-major order, so texel `(x, y, z)` sits at index
  * `x + (y * width) + (z * width * height)`. These upload whole, so {@link BufferImageSource#update} takes no range.

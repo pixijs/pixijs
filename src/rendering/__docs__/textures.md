@@ -93,6 +93,8 @@ PixiJS supports multiple `TextureSource` types depending on the input data:
 
 `HTMLSource` and `ElementImageSource` are experimental and only register when you import `pixi.js/html-source`. See the [HTML Source guide](../../html-source/__docs__/html-source.md).
 
+A 2D `BufferImageSource` defaults to `alphaMode: 'premultiply-alpha-on-upload'` unless its format is an integer one. WebGL premultiplies it as it uploads, but WebGPU uploads the bytes unchanged. This mismatch is known and accepted, because premultiplying on the CPU would slow every buffer upload. Set `alphaMode` to describe your bytes: `'no-premultiply-alpha'` for straight color or data, or `'premultiplied-alpha'` if you premultiplied them yourself.
+
 ### Updating part of a buffer texture
 
 A `BufferImageSource` holds texels in row-major order, so texel `i` sits at `x = i % width`, `y = floor(i / width)`. After changing the data, call `update(start, end)` with the texel range you changed to upload only that part. `end` is exclusive, like `TypedArray.subarray`. With no arguments, `update()` uploads the whole texture.
