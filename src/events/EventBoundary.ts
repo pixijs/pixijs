@@ -761,7 +761,14 @@ export class EventBoundary
 
                 leaveEvent.eventPhase = leaveEvent.AT_TARGET;
 
-                while (leaveEvent.target && !e.composedPath().includes(leaveEvent.target))
+                // Stop above the root the pointer entered under, as the root may have changed since.
+                const aboveRoot = trackingData.overTargets[0].parent;
+
+                while (
+                    leaveEvent.target
+                    && leaveEvent.target !== aboveRoot
+                    && !e.composedPath().includes(leaveEvent.target)
+                )
                 {
                     leaveEvent.currentTarget = leaveEvent.target;
 
@@ -996,7 +1003,8 @@ export class EventBoundary
         }
 
         const trackingData = this.trackingData(from.pointerId);
-        const pressTarget = this.findMountedTarget(trackingData.pressTargetsByButton[from.button]);
+        const pressPath = trackingData.pressTargetsByButton[from.button];
+        const pressTarget = this.findMountedTarget(pressPath);
 
         let clickTarget = pressTarget;
 
@@ -1005,8 +1013,14 @@ export class EventBoundary
         if (pressTarget && !e.composedPath().includes(pressTarget))
         {
             let currentTarget = pressTarget;
+            // Stop above the root the press was made under, as the root may have changed since.
+            const aboveRoot = pressPath[0].parent;
 
-            while (currentTarget && !e.composedPath().includes(currentTarget))
+            while (
+                currentTarget
+                && currentTarget !== aboveRoot
+                && !e.composedPath().includes(currentTarget)
+            )
             {
                 e.currentTarget = currentTarget;
 
@@ -1028,8 +1042,13 @@ export class EventBoundary
 
             delete trackingData.pressTargetsByButton[from.button];
 
-            // currentTarget is the most specific ancestor holding both the pointerdown and pointerup
-            // targets. That is - it's our click target!
+            // The click goes to the most specific ancestor holding both the pointerdown and pointerup
+            // targets, which may be above the root the walk stopped at.
+            while (currentTarget && !e.composedPath().includes(currentTarget))
+            {
+                currentTarget = currentTarget.parent;
+            }
+
             clickTarget = currentTarget;
         }
 
@@ -1109,14 +1128,17 @@ export class EventBoundary
         }
 
         const trackingData = this.trackingData(from.pointerId);
-        const pressTarget = this.findMountedTarget(trackingData.pressTargetsByButton[from.button]);
+        const pressPath = trackingData.pressTargetsByButton[from.button];
+        const pressTarget = this.findMountedTarget(pressPath);
         const e = this.createPointerEvent(from);
 
         if (pressTarget)
         {
             let currentTarget = pressTarget;
+            // Stop above the root the press was made under, as the root may have changed since.
+            const aboveRoot = pressPath[0].parent;
 
-            while (currentTarget)
+            while (currentTarget && currentTarget !== aboveRoot)
             {
                 e.currentTarget = currentTarget;
 
