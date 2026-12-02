@@ -81,8 +81,6 @@ export class GlStateSystem implements System
      */
     private _invertFrontFace: boolean = false;
     private _glFrontFace: boolean;
-    private _cullFace: boolean;
-    private _frontFaceDirty: boolean;
     private _frontFace: boolean;
     private readonly _renderer: WebGLRenderer;
 
@@ -122,17 +120,8 @@ export class GlStateSystem implements System
         // back-face culling stays correct
         this._invertFrontFace = this._renderer.renderTarget.isFrontFaceInverted(renderTarget, renderTarget.flipY);
 
-        // mini optimization to avoid setting the front face if culling is disabled
-        if (this._cullFace)
-        {
-            // need to set the front face to the requested value as it matters because of the culling is active!
-            this.setFrontFace(this._frontFace);
-        }
-        else
-        {
-            // if culling is disabled, we need to set the front face dirty
-            this._frontFaceDirty = true;
-        }
+        // gl_FrontFacing uses the winding even when face culling is disabled.
+        this.setFrontFace(this._frontFace);
     }
 
     protected contextChange(gl: GlRenderingContext): void
@@ -260,14 +249,7 @@ export class GlStateSystem implements System
      */
     public setCullFace(value: boolean): void
     {
-        this._cullFace = value;
         this.gl[value ? 'enable' : 'disable'](this.gl.CULL_FACE);
-
-        if (this._cullFace && this._frontFaceDirty)
-        {
-            // need to set the front face to the requested value as it matters because of the culling is active!
-            this.setFrontFace(this._frontFace);
-        }
     }
 
     /**
@@ -277,7 +259,6 @@ export class GlStateSystem implements System
     public setFrontFace(value: boolean): void
     {
         this._frontFace = value;
-        this._frontFaceDirty = false;
         // If invertFrontFace is true, we invert the face direction
         const faceMode = this._invertFrontFace ? !value : value;
 
@@ -345,8 +326,6 @@ export class GlStateSystem implements System
     {
         this._glFrontFace = false;
         this._frontFace = false;
-        this._cullFace = false;
-        this._frontFaceDirty = false;
         this._invertFrontFace = false;
 
         this.gl.frontFace(this.gl.CCW);
