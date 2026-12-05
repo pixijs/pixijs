@@ -25,6 +25,8 @@ interface BoundBindGroupSlot
     entry: GpuBindGroupEntry;
 }
 
+const RESOLVED_PROMISE = Promise.resolve();
+
 /**
  * The system that handles encoding commands for the GPU.
  * @category rendering
@@ -49,9 +51,10 @@ export class GpuEncoderSystem implements System
      * stencil, executeBundles, end) are not part of that shared API and go through the private pass encoder.
      */
     public renderPassEncoder: GPURenderPassEncoder | GPURenderBundleEncoder;
-    public commandFinished: Promise<void>;
 
-    private _resolveCommandFinished: (value: void) => void;
+    private _commandFinished: Promise<void> = null;
+    private _resolveCommandFinished: (value: void) => void = null;
+    private readonly _commandBuffers: GPUCommandBuffer[] = [null];
 
     private _gpu: GPU;
     /**
@@ -92,12 +95,28 @@ export class GpuEncoderSystem implements System
         }
     }
 
+    public get commandFinished(): Promise<void>
+    {
+        if (!this._commandFinished)
+        {
+            if (!this.commandEncoder)
+            {
+                return RESOLVED_PROMISE;
+            }
+
+            this._commandFinished = new Promise((resolve) =>
+            {
+                this._resolveCommandFinished = resolve;
+            });
+        }
+
+        return this._commandFinished;
+    }
+
     public renderStart(): void
     {
-        this.commandFinished = new Promise((resolve) =>
-        {
-            this._resolveCommandFinished = resolve;
-        });
+        this._commandFinished = null;
+        this._resolveCommandFinished = null;
 
         // generate a render pass description..
         // create an encoder..
@@ -522,11 +541,20 @@ export class GpuEncoderSystem implements System
     {
         this.finishRenderPass();
 
-        this._gpu.device.queue.submit([this.commandEncoder.finish()]);
-
-        this._resolveCommandFinished();
+        this._commandBuffers[0] = this.commandEncoder.finish();
+        this._gpu.device.queue.submit(this._commandBuffers);
+        this._commandBuffers[0] = null;
 
         this.commandEncoder = null;
+
+        if (this._resolveCommandFinished)
+        {
+            const resolve = this._resolveCommandFinished;
+
+            this._commandFinished = null;
+            this._resolveCommandFinished = null;
+            resolve();
+        }
     }
 
     private _clearCache()
@@ -555,6 +583,10 @@ export class GpuEncoderSystem implements System
         this._boundPipeline = null;
         this.renderPassEncoder = null;
         this._passEncoder = null;
+        this.commandEncoder = null;
+        this._commandFinished = null;
+        this._resolveCommandFinished = null;
+        this._commandBuffers.length = 0;
     }
 
     protected contextChange(gpu: GPU): void
