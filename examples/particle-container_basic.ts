@@ -28,7 +28,7 @@ import { Application, Assets, Container, Rectangle, Sprite } from 'pixi.js';
     // Create a new maggot Sprite
     const dude: any = new Sprite(texture);
 
-    // Set the anchor point so the texture is centerd on the sprite
+    // Set the anchor point so the texture is centered on the sprite
     dude.anchor.set(0.5);
 
     // Different maggots, different sizes
