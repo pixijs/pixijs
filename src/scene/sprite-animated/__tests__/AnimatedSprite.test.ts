@@ -491,6 +491,65 @@ describe('AnimatedSprite', () =>
             }));
     });
 
+    describe('.update()', () =>
+    {
+        // the number of updates each frame stays on screen, after the first frame
+        function ticksPerFrame(sprite: AnimatedSprite, updates: number): number[]
+        {
+            const counts: number[] = [];
+            let frame = sprite.currentFrame;
+            let count = 0;
+
+            for (let i = 0; i < updates; i++)
+            {
+                sprite.update(ticker1);
+
+                if (sprite.currentFrame === frame)
+                {
+                    count++;
+                }
+                else
+                {
+                    if (frame !== 0 || counts.length > 0) counts.push(count);
+                    frame = sprite.currentFrame;
+                    count = 1;
+                }
+            }
+
+            return counts;
+        }
+
+        it('should show each frame for the same number of updates', () =>
+        {
+            for (const [animationSpeed, expected] of [[0.1, 10], [0.2, 5], [1 / 3, 3], [0.05, 20]])
+            {
+                const sprite = new AnimatedSprite(new Array(8).fill(Texture.EMPTY));
+
+                sprite.animationSpeed = animationSpeed;
+                sprite.autoUpdate = false;
+                sprite.play();
+
+                expect(new Set(ticksPerFrame(sprite, 400))).toEqual(new Set([expected]));
+                sprite.destroy();
+            }
+        });
+
+        it('should show each frame for the same number of updates with durations', () =>
+        {
+            for (const [duration, expected] of [[50, 3], [100, 6], [200, 12]])
+            {
+                const frames = new Array(8).fill(0).map(() => ({ texture: Texture.EMPTY, time: duration }));
+                const sprite = new AnimatedSprite(frames);
+
+                sprite.autoUpdate = false;
+                sprite.play();
+
+                expect(new Set(ticksPerFrame(sprite, 400))).toEqual(new Set([expected]));
+                sprite.destroy();
+            }
+        });
+    });
+
     describe('.onLoop()', () =>
     {
         let sprite: AnimatedSprite;

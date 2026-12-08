@@ -681,6 +681,15 @@ export class AnimatedSprite extends Sprite
             this._currentTime += elapsed;
         }
 
+        // Adding steps like 0.1 can leave the time a hair below a whole frame (0.9999999999999999),
+        // which would show the previous frame for one more tick. Snap it to the frame.
+        const wholeFrame = Math.round(this._currentTime);
+
+        if (Math.abs(this._currentTime - wholeFrame) < 1e-9)
+        {
+            this._currentTime = wholeFrame;
+        }
+
         // Handle scenarios when animation reaches the start or the end.
         if (this._currentTime < 0 && !this.loop)
         {
