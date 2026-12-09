@@ -41,13 +41,18 @@ const contextSettings: ICanvasRenderingContext2DSettings = {
     willReadFrequently: true,
 };
 
+/**
+ * Measures a small system font to detect width differences between canvas types.
+ * Firefox 159 on macOS 27.2.1 measured 14px system-ui narrower on OffscreenCanvas.
+ * @param context
+ * @see https://bugzilla.mozilla.org/show_bug.cgi?id=2020917#c5
+ */
 function measureSystemFontWidth(context: ICanvasRenderingContext2D): number
 {
     const previousFont = context.font;
 
     try
     {
-        // Some engines report different system-ui metrics across canvas types at small sizes.
         context.font = '14px system-ui';
 
         return context.measureText('M').width;
