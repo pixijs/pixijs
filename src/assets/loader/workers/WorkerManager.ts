@@ -4,6 +4,8 @@ import LoadImageBitmapWorker from 'worker:./loadImageBitmap.worker.ts';
 import type { TextureSourceOptions } from '../../../rendering/renderers/shared/texture/sources/TextureSource';
 import type { ResolvedAsset } from '../../types';
 
+const RESET_MESSAGE = 'WorkerManager has been reset before completion';
+
 let UUID = 0;
 let MAX_WORKERS: number;
 
@@ -23,6 +25,7 @@ class WorkerManagerClass
      */
     private _resolveHash: {
         [key: string]: {
+            worker: Worker;
             resolve: (...param: any[]) => void;
             reject: (...param: any[]) => void;
         }
@@ -136,14 +139,21 @@ class WorkerManagerClass
         if (!worker && this._createdWorkers < MAX_WORKERS)
         {
             // only create as many as MAX_WORKERS allows..
-            this._createdWorkers++;
             worker = new LoadImageBitmapWorker().worker;
+            this._createdWorkers++;
 
-            worker.addEventListener('message', (event: MessageEvent) =>
+            worker.addEventListener('message', (event: MessageEvent<LoadImageBitmapResult>) =>
             {
+                if (this._resolveHash[event.data.uuid]?.worker !== worker)
+                {
+                    event.data.data?.close();
+
+                    return;
+                }
+
                 this._complete(event.data);
 
-                this._returnWorker(event.target as Worker);
+                this._returnWorker(worker);
                 this._next();
             });
         }
@@ -194,17 +204,21 @@ class WorkerManagerClass
      */
     private async _run(id: string, args: any[]): Promise<any>
     {
-        await this._initWorkers();
-        // push into the queue...
+        const requests = this._resolveHash;
 
-        const promise = new Promise((resolve, reject) =>
+        await this._initWorkers();
+
+        // A reset can occur before this request reaches the queue.
+        if (requests !== this._resolveHash)
+        {
+            throw new Error(RESET_MESSAGE);
+        }
+
+        return new Promise((resolve, reject) =>
         {
             this._queue.push({ id, arguments: args, resolve, reject });
+            this._next();
         });
-
-        this._next();
-
-        return promise;
     }
 
     /**
@@ -230,7 +244,7 @@ class WorkerManagerClass
 
         const id = toDo.id;
 
-        this._resolveHash[UUID] = { resolve: toDo.resolve, reject: toDo.reject };
+        this._resolveHash[UUID] = { worker, resolve: toDo.resolve, reject: toDo.reject };
 
         worker.postMessage({
             data: toDo.arguments,
@@ -240,12 +254,12 @@ class WorkerManagerClass
     }
 
     /**
-     * Resets the worker manager, terminating all workers and clearing the queue.
+     * Terminates image-loading workers and rejects outstanding image loads.
      *
      * This method:
-     * - Terminates all active workers
-     * - Rejects all pending promises with an error
-     * - Clears all internal state
+     * - Terminates all idle and active image-loading workers
+     * - Rejects all active and queued promises with an error
+     * - Clears the loading queue and worker pool
      * - Resets initialization flags
      *
      * This should be called when the worker manager is no longer needed
@@ -258,16 +272,23 @@ class WorkerManagerClass
      */
     public reset(): void
     {
-        // Terminate all workers
+        const active = this._resolveHash;
+
+        this._resolveHash = {};
+
+        // Terminate idle workers
         this._workerPool.forEach((worker) => worker.terminate());
         this._workerPool.length = 0;
 
-        // Reject pending promises
-        Object.values(this._resolveHash).forEach(({ reject }) =>
+        // Terminate active workers and reject in-flight promises
+        Object.values(active).forEach(({ worker, reject }) =>
         {
-            reject?.(new Error('WorkerManager has been reset before completion'));
+            worker.terminate();
+            reject(new Error(RESET_MESSAGE));
         });
-        this._resolveHash = {};
+
+        // Reject queued promises waiting for a worker
+        this._queue.forEach(({ reject }) => reject(new Error(RESET_MESSAGE)));
         this._queue.length = 0;
 
         this._initialized = false;
