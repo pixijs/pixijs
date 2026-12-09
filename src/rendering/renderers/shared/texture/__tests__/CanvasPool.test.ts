@@ -159,22 +159,45 @@ describe('CanvasPool', () =>
         expect(pool.getOptimalCanvasAndContext(1280, 720).canvas).not.toBe(canvasAndContext.canvas);
     });
 
-    it('should create 2D contexts with willReadFrequently', () =>
+    const getContextArgumentsFor = (options?: { willReadFrequently?: boolean }): unknown[] =>
     {
-        // Regression test: without willReadFrequently, Firefox's GPU-accelerated 2D canvas
-        // can hand texImage2D a stale or blank snapshot of a freshly drawn glyph canvas,
-        // making Text objects intermittently render blank.
         const canvas = DOMAdapter.get().createCanvas();
         const getContextSpy = jest.spyOn(canvas, 'getContext');
         const createCanvasSpy = jest.spyOn(DOMAdapter.get(), 'createCanvas')
             .mockReturnValue(canvas);
 
-        pool.getOptimalCanvasAndContext(16, 16);
+        pool.getOptimalCanvasAndContext(16, 16, 1, options);
 
-        expect(getContextSpy).toHaveBeenCalledWith('2d', expect.objectContaining({ willReadFrequently: true }));
+        const contextArguments = getContextSpy.mock.calls[0];
 
         createCanvasSpy.mockRestore();
         getContextSpy.mockRestore();
+
+        return contextArguments;
+    };
+
+    it('should create 2D contexts with willReadFrequently only when requested', () =>
+    {
+        // Regression test: without willReadFrequently, Firefox's GPU-accelerated 2D canvas
+        // can hand texImage2D a stale or blank snapshot of a freshly drawn text canvas,
+        // making Text objects intermittently render blank.
+        expect(getContextArgumentsFor({ willReadFrequently: true }))
+            .toEqual(['2d', expect.objectContaining({ willReadFrequently: true })]);
+        expect(getContextArgumentsFor()).toEqual(['2d']);
+        expect(getContextArgumentsFor({ willReadFrequently: false })).toEqual(['2d']);
+    });
+
+    it('should pool willReadFrequently canvases separately from default canvases', () =>
+    {
+        const readCanvas = pool.getOptimalCanvasAndContext(256, 256, 1, { willReadFrequently: true });
+        const defaultCanvas = pool.getOptimalCanvasAndContext(256, 256);
+
+        pool.returnCanvasAndContext(readCanvas);
+        pool.returnCanvasAndContext(defaultCanvas);
+
+        expect(pool.getOptimalCanvasAndContext(256, 256).canvas).toBe(defaultCanvas.canvas);
+        expect(pool.getOptimalCanvasAndContext(256, 256, 1, { willReadFrequently: true }).canvas)
+            .toBe(readCanvas.canvas);
     });
 
     it('should keep enableFullScreen as a deprecated accessor', () =>
