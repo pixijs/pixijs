@@ -41,6 +41,23 @@ const contextSettings: ICanvasRenderingContext2DSettings = {
     willReadFrequently: true,
 };
 
+function measureSystemFontWidth(context: ICanvasRenderingContext2D): number
+{
+    const previousFont = context.font;
+
+    try
+    {
+        // Some engines report different system-ui metrics across canvas types at small sizes.
+        context.font = '14px system-ui';
+
+        return context.measureText('M').width;
+    }
+    finally
+    {
+        context.font = previousFont;
+    }
+}
+
 /**
  * The TextMetrics object represents the measurement of a block of text with a specified style.
  * @example
@@ -681,34 +698,34 @@ export class CanvasTextMetrics
     {
         if (!CanvasTextMetrics.__canvas)
         {
-            let canvas: ICanvas;
+            const canvas = DOMAdapter.get().createCanvas();
+
+            canvas.width = canvas.height = 10;
+            CanvasTextMetrics.__canvas = canvas;
 
             try
             {
-                const { userAgent } = DOMAdapter.get().getNavigator();
-                // Firefox on macOS can measure narrower text on OffscreenCanvas than on HTMLCanvasElement.
-                const isMacFirefox = (/Macintosh.*Firefox\//).test(userAgent);
+                if (canvas instanceof OffscreenCanvas) return canvas;
 
                 // OffscreenCanvas2D measureText can be up to 40% faster.
-                const c = isMacFirefox ? null : new OffscreenCanvas(0, 0);
-                const context = c?.getContext('2d', contextSettings);
+                const offscreen = new OffscreenCanvas(0, 0) as ICanvas;
+                const offscreenContext = offscreen.getContext('2d', contextSettings);
 
-                // Measure once here: a context can have measureText and still be unable to measure.
-                if (context?.measureText('M').width >= 0)
+                if (offscreenContext)
                 {
-                    CanvasTextMetrics.__canvas = c as ICanvas;
+                    const width = measureSystemFontWidth(offscreenContext);
+                    const context = canvas.getContext('2d', contextSettings);
 
-                    return c as ICanvas;
+                    if (width >= 0 && (!context || width === measureSystemFontWidth(context)))
+                    {
+                        CanvasTextMetrics.__canvas = offscreen;
+                    }
                 }
-
-                canvas = DOMAdapter.get().createCanvas();
             }
             catch (_cx)
             {
-                canvas = DOMAdapter.get().createCanvas();
+                // OffscreenCanvas or its text measurement support may be unavailable.
             }
-            canvas.width = canvas.height = 10;
-            CanvasTextMetrics.__canvas = canvas;
         }
 
         return CanvasTextMetrics.__canvas;

@@ -1,7 +1,6 @@
 import '~/environment-browser/browserAll';
 import { TextStyle } from '../../TextStyle';
 import { CanvasTextMetrics } from '../CanvasTextMetrics';
-import { DOMAdapter } from '~/environment';
 
 describe('CanvasTextMetrics', () =>
 {
@@ -750,14 +749,13 @@ describe('CanvasTextMetrics', () =>
                 expect(CanvasTextMetrics._canvas).toBeInstanceOf(OffscreenCanvas);
             });
 
-            it('should measure small system-ui text with the rendering canvas type in Firefox on macOS', () =>
+            it('should measure small system-ui text with the rendering canvas type when widths differ', () =>
             {
-                const navigatorMock = jest.spyOn(DOMAdapter.get(), 'getNavigator').mockReturnValue({
-                    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:161.0) Gecko/20100101 Firefox/161.0',
-                    gpu: null,
-                });
                 const offscreenMeasure = jest.spyOn(OffscreenCanvasRenderingContext2D.prototype, 'measureText')
-                    .mockReturnValue({ width: 115.89 } as TextMetrics);
+                    .mockImplementation(function measureText(this: OffscreenCanvasRenderingContext2D)
+                    {
+                        return { width: this.font === '14px system-ui' ? 115.89 : 129.47 } as TextMetrics;
+                    });
                 const browserMeasure = jest.spyOn(CanvasRenderingContext2D.prototype, 'measureText')
                     .mockReturnValue({ width: 129.47 } as TextMetrics);
 
@@ -772,7 +770,24 @@ describe('CanvasTextMetrics', () =>
                 {
                     browserMeasure.mockRestore();
                     offscreenMeasure.mockRestore();
-                    navigatorMock.mockRestore();
+                }
+            });
+
+            it('should compare measuring canvases only once when their widths match', () =>
+            {
+                const browserMeasure = jest.spyOn(CanvasRenderingContext2D.prototype, 'measureText');
+
+                try
+                {
+                    const canvas = CanvasTextMetrics._canvas;
+
+                    expect(canvas).toBeInstanceOf(OffscreenCanvas);
+                    expect(CanvasTextMetrics._canvas).toBe(canvas);
+                    expect(browserMeasure).toHaveBeenCalledTimes(1);
+                }
+                finally
+                {
+                    browserMeasure.mockRestore();
                 }
             });
 
