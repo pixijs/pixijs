@@ -685,9 +685,13 @@ export class CanvasTextMetrics
 
             try
             {
+                const { userAgent } = DOMAdapter.get().getNavigator();
+                // Firefox on macOS can measure narrower text on OffscreenCanvas than on HTMLCanvasElement.
+                const isMacFirefox = (/Macintosh.*Firefox\//).test(userAgent);
+
                 // OffscreenCanvas2D measureText can be up to 40% faster.
-                const c = new OffscreenCanvas(0, 0);
-                const context = c.getContext('2d', contextSettings);
+                const c = isMacFirefox ? null : new OffscreenCanvas(0, 0);
+                const context = c?.getContext('2d', contextSettings);
 
                 // Measure once here: a context can have measureText and still be unable to measure.
                 if (context?.measureText('M').width >= 0)

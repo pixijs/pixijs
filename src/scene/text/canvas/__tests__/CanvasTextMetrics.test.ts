@@ -1,6 +1,7 @@
 import '~/environment-browser/browserAll';
 import { TextStyle } from '../../TextStyle';
 import { CanvasTextMetrics } from '../CanvasTextMetrics';
+import { DOMAdapter } from '~/environment';
 
 describe('CanvasTextMetrics', () =>
 {
@@ -747,6 +748,32 @@ describe('CanvasTextMetrics', () =>
             it('should use an OffscreenCanvas when it can measure text', () =>
             {
                 expect(CanvasTextMetrics._canvas).toBeInstanceOf(OffscreenCanvas);
+            });
+
+            it('should measure small system-ui text with the rendering canvas type in Firefox on macOS', () =>
+            {
+                const navigatorMock = jest.spyOn(DOMAdapter.get(), 'getNavigator').mockReturnValue({
+                    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:161.0) Gecko/20100101 Firefox/161.0',
+                    gpu: null,
+                });
+                const offscreenMeasure = jest.spyOn(OffscreenCanvasRenderingContext2D.prototype, 'measureText')
+                    .mockReturnValue({ width: 115.89 } as TextMetrics);
+                const browserMeasure = jest.spyOn(CanvasRenderingContext2D.prototype, 'measureText')
+                    .mockReturnValue({ width: 129.47 } as TextMetrics);
+
+                try
+                {
+                    const style = new TextStyle({ fontFamily: 'system-ui', fontSize: 14 });
+                    const metrics = CanvasTextMetrics.measureText('Notebook Navigator', style);
+
+                    expect(metrics.width).toBe(129.47);
+                }
+                finally
+                {
+                    browserMeasure.mockRestore();
+                    offscreenMeasure.mockRestore();
+                    navigatorMock.mockRestore();
+                }
             });
 
             it.each([
