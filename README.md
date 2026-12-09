@@ -88,6 +88,28 @@ import { Application, Assets, Sprite } from 'pixi.js';
     });
 })();
 ```
+
+### TypeScript
+
+PixiJS supports WebGPU, so its type declarations depend on the WebGPU types. Where those come from depends on your TypeScript version.
+
+**TypeScript 5:** no WebGPU types are built in, so PixiJS adds [`@webgpu/types`](https://github.com/gpuweb/types) for you. No additional setup required.
+
+**TypeScript 6 and 7:** the WebGPU types are built into the `"dom"` library, but some releases leave parts out, such as `GPUTextureUsage`. Use [`@types/web`](https://www.npmjs.com/package/@types/web), which has the full set, in place of `"dom"`. Remove `@webgpu/types` from `types` if it's there, since it conflicts with the built-in types.
+
+```bash
+npm install --save-dev @types/web
+```
+
+```json
+{
+  "compilerOptions": {
+    "lib": ["esnext"],
+    "types": ["@types/web"]
+  }
+}
+```
+
 ### Contribute
 
 Want to be part of the PixiJS project? Great! All are welcome! We will get there quicker
@@ -104,10 +126,21 @@ This content is released under the [MIT License](http://opensource.org/licenses/
 ### Change Log
 [Releases](https://github.com/pixijs/pixijs/releases)
 
-### Support
-We're passionate about making PixiJS the best graphics library possible. Our dedication comes from our love for the project and community. If you'd like to support our efforts, please consider contributing to our open collective.
-<div>
-  <a href="https://opencollective.com/pixijs" target="_blank">
-    <img src="https://opencollective.com/pixijs/donate/button@2x.png?color=blue" width=200 />
-  </a>
-</div>
+<br/>
+
+<h2 align="center">PixiJS Sponsors</h2>
+
+<p align="center">
+  We're passionate about making PixiJS the best graphics library possible. Our dedication comes from our love for the project and community.
+</p>
+<br/>
+<p align="center">
+  <a href="https://pixijs.com/sponsor"><img src="https://pixijs.com/sponsors-readme.svg" alt="PixiJS sponsors"></a>
+</p>
+<p align="center">
+  <a href="https://namespace.so/github-actions/?utm_source=oss&utm_campaign=pixijs"><img alt="CI powered by Namespace" src="https://namespace.so/oss/badge.svg" height="32" /></a>
+</p>
+<br/>
+<p align="center">
+  If you'd like to support our efforts, please consider <a href="https://pixijs.com/sponsor"><b>becoming a sponsor</b></a>.
+</p>

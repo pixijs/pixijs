@@ -1,6 +1,6 @@
 {
   "name": "pixi.js",
-  "version": "8.19.0",
+  "version": "8.23.0",
   "author": "PixiJS Team",
   "homepage": "http://pixijs.com/",
   "bugs": "https://github.com/pixijs/pixijs/issues",
@@ -20,6 +20,13 @@
   "main": "lib/index.js",
   "module": "lib/index.mjs",
   "types": "lib/index.d.ts",
+  "typesVersions": {
+    "<6.0": {
+      "lib/index.d.ts": [
+        "lib/index.legacy.d.ts"
+      ]
+    }
+  },
   "files": [
     "lib",
     "dist",
@@ -42,6 +49,7 @@
     "test:visual": "node ./scripts/test.mts visual",
     "test:unit": "node ./scripts/test.mts unit",
     "test:types": "node ./scripts/test.mts types",
+    "test:dts": "node ./scripts/test.mts dts",
     "test:lint": "node ./scripts/test.mts lint",
     "lint": "node ./scripts/test.mts lint --fix",
     "release": "node ./scripts/release.mts"
@@ -50,10 +58,10 @@
     "!(src/**/index).{ts,js,mjs}": "eslint --cache --max-warnings 0 --fix"
   },
   "dependencies": {
-    "@pixi/colord": "^2.9.6",
     "@types/earcut": "^3.0.0",
     "@webgpu/types": "^0.1.69",
-    "@xmldom/xmldom": "^0.8.13",
+    "@xmldom/xmldom": "^0.8.15",
+    "colord": "^2.11.0",
     "earcut": "^3.0.2",
     "eventemitter3": "^5.0.1",
     "gifuct-js": "^2.1.2",
@@ -111,13 +119,13 @@
     "semver": "^7.6.3",
     "tree-kill": "^1.2.2",
     "ts-jest": "^26.0.0",
-    "typedoc": "^0.28.16",
+    "typedoc": "^0.28.20",
     "typedoc-plugin-ga": "^1.1.1",
     "typedoc-plugin-markdown": "^4.9.0",
     "typedoc-plugin-mdn-links": "^5.0.10",
     "typedoc-plugin-no-inherit": "^1.6.1",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.53.0"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.67.0"
   },
   "bundles": [
     {
@@ -194,6 +202,7 @@
     "./lib/accessibility/init.*",
     "./lib/advanced-blend-modes/init.*",
     "./lib/app/init.*",
+    "./lib/compressed-textures/astc/init.*",
     "./lib/compressed-textures/dds/init.*",
     "./lib/compressed-textures/ktx/init.*",
     "./lib/compressed-textures/ktx2/init.*",
@@ -207,6 +216,7 @@
     "./lib/scene/text-bitmap/init.*",
     "./lib/scene/text-html/init.*",
     "./lib/scene/graphics/init.*",
+    "./lib/scene/graphics-smooth/init.*",
     "./lib/scene/mesh/init.*",
     "./lib/prepare/init.*",
     "./lib/unsafe-eval/init.*",
@@ -216,10 +226,12 @@
   "exports": {
     ".": {
       "import": {
+        "types@<6.0": "./lib/index.legacy.d.ts",
         "types": "./lib/index.d.ts",
         "default": "./lib/index.mjs"
       },
       "require": {
+        "types@<6.0": "./lib/index.legacy.d.ts",
         "types": "./lib/index.d.ts",
         "default": "./lib/index.js"
       }
@@ -242,20 +254,24 @@
     },
     "./gif": {
       "import": {
+        "types@<6.0": "./lib/gif/init.legacy.d.ts",
         "types": "./lib/gif/init.d.ts",
         "default": "./lib/gif/init.mjs"
       },
       "require": {
+        "types@<6.0": "./lib/gif/init.legacy.d.ts",
         "types": "./lib/gif/init.d.ts",
         "default": "./lib/gif/init.js"
       }
     },
     "./html-source": {
       "import": {
+        "types@<6.0": "./lib/html-source/init.legacy.d.ts",
         "types": "./lib/html-source/init.d.ts",
         "default": "./lib/html-source/init.mjs"
       },
       "require": {
+        "types@<6.0": "./lib/html-source/init.legacy.d.ts",
         "types": "./lib/html-source/init.d.ts",
         "default": "./lib/html-source/init.js"
       }
@@ -282,6 +298,14 @@
       },
       "require": {
         "default": "./lib/app/init.js"
+      }
+    },
+    "./astc": {
+      "import": {
+        "default": "./lib/compressed-textures/astc/init.mjs"
+      },
+      "require": {
+        "default": "./lib/compressed-textures/astc/init.js"
       }
     },
     "./dds": {
@@ -386,6 +410,14 @@
       },
       "require": {
         "default": "./lib/scene/graphics/init.js"
+      }
+    },
+    "./graphics-smooth": {
+      "import": {
+        "default": "./lib/scene/graphics-smooth/init.mjs"
+      },
+      "require": {
+        "default": "./lib/scene/graphics-smooth/init.js"
       }
     },
     "./mesh": {

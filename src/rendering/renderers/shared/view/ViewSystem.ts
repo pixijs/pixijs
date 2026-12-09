@@ -2,13 +2,16 @@ import { DOMAdapter } from '../../../../environment/adapter';
 import { ExtensionType } from '../../../../extensions/Extensions';
 import { Rectangle } from '../../../../maths/shapes/Rectangle';
 import { deprecation, v8_0_0 } from '../../../../utils/logging/deprecation';
-import { type RendererOptions } from '../../types';
+import { type Renderer, type RendererOptions, RendererType } from '../../types';
 import { RenderTarget } from '../renderTarget/RenderTarget';
+import { CanvasPool } from '../texture/CanvasPool';
+import { TexturePool } from '../texture/TexturePool';
 import { getCanvasTexture } from '../texture/utils/getCanvasTexture';
 
 import type { ICanvas } from '../../../../environment/canvas/ICanvas';
 import type { TypeOrBool } from '../../../../scene/container/destroyTypes';
 import type { System } from '../system/System';
+import type { TEXTURE_FORMATS } from '../texture/const';
 import type { CanvasSource } from '../texture/sources/CanvasSource';
 import type { Texture } from '../texture/Texture';
 
@@ -49,6 +52,24 @@ export interface ViewSystemOptions
     antialias?: boolean;
     /** Whether to ensure the main view has can make use of the depth buffer. Always true for WebGL renderer. */
     depth?: boolean;
+    /**
+     * WebGPU only, with `antialias`. WebGL ignores it. Discards the canvas's multisample buffers at the end of each pass
+     * instead of writing them to memory: depth/stencil, and colour on GPUs that aren't tile-based (tile-based GPUs
+     * already discard colour). Only for apps that never reopen the canvas pass while still needing its depth or stencil:
+     * no filters or masks popping back onto it, no second `render` with `clear: false`.
+     * See {@link TextureSourceOptions.transient}.
+     * @default false
+     */
+    transient?: boolean;
+    /**
+     * WebGPU only. The format the canvas is set up with: `bgra8unorm`, `rgba8unorm` or `rgba16float`.
+     * WebGL and the canvas renderer ignore it.
+     * Defaults to the browser's preferred canvas format (`bgra8unorm` on most desktops, `rgba8unorm` on Android),
+     * as the other 8-bit format can cost the browser an extra full-screen copy every frame.
+     * Pass `rgba16float` for an HDR canvas; it never costs that copy.
+     * @default navigator.gpu.getPreferredCanvasFormat()
+     */
+    format?: TEXTURE_FORMATS;
 }
 
 /**
@@ -137,6 +158,8 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
     /** The render target that the view is drawn to. */
     public renderTarget: RenderTarget;
 
+    private readonly _renderer: Renderer;
+
     /** The resolution / device pixel ratio of the renderer. */
     get resolution(): number
     {
@@ -150,6 +173,11 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
             this.texture.source.height,
             value
         );
+    }
+
+    constructor(renderer: Renderer)
+    {
+        this._renderer = renderer;
     }
 
     /**
@@ -175,15 +203,32 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
         this.screen = new Rectangle(0, 0, options.width, options.height);
         this.canvas = options.canvas || DOMAdapter.get().createCanvas();
         this.antialias = !!options.antialias;
-        this.texture = getCanvasTexture(this.canvas, options);
+
+        // `depth` asks for a depth buffer here, but on a TextureSource it's a 3D texture's depth,
+        // so it goes to the render target and not to the canvas source
+        const { depth, ...canvasOptions } = options;
+
+        // only WebGPU sets up the canvas with a format
+        if (!canvasOptions.format && this._renderer.type === RendererType.WEBGPU)
+        {
+            canvasOptions.format = DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat() as TEXTURE_FORMATS;
+        }
+
+        this.texture = getCanvasTexture(this.canvas, canvasOptions);
         this.renderTarget = new RenderTarget({
             colorTextures: [this.texture],
-            depth: !!options.depth,
+            depth: !!depth,
             isRoot: true,
         });
 
         this.texture.source.transparent = (options as RendererOptions).backgroundAlpha < 1;
+
+        // the pools follow every change of pixel size, the resolution setter's included
+        this.texture.source.on('resize', this._updateScreenSize, this);
+
         this.resolution = options.resolution;
+
+        this._updateScreenSize();
     }
 
     /**
@@ -195,6 +240,9 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
     public resize(desiredScreenWidth: number, desiredScreenHeight: number, resolution: number): void
     {
         this.texture.source.resize(desiredScreenWidth, desiredScreenHeight, resolution);
+
+        // a new resolution that leaves the pixel size as it was raises no resize event
+        this._updateScreenSize();
 
         this.screen.width = this.texture.frame.width;
         this.screen.height = this.texture.frame.height;
@@ -217,9 +265,28 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
             this.canvas.parentNode.removeChild(this.canvas);
         }
 
+        this.texture.source.off('resize', this._updateScreenSize, this);
+
+        TexturePool.removeScreen(this._renderer.uid);
+        CanvasPool.removeScreen(this._renderer.uid);
+
         this.texture.destroy();
 
         // note: don't nullify the element
         //       other systems may need to unbind from it during the destroy iteration (eg. GLContextSystem)
+    }
+
+    /**
+     * Tells the texture and canvas pools how big this renderer's screen is, in physical pixels, so they
+     * can hand out screen sized resources instead of rounding every request up to a power of two. The
+     * texture pool is told the resolution as well, to fit textures of other resolutions to the screen.
+     */
+    private _updateScreenSize(): void
+    {
+        const { pixelWidth, pixelHeight } = this.texture.source;
+        const uid = this._renderer.uid;
+
+        TexturePool.setScreenSize(uid, pixelWidth, pixelHeight, this.resolution);
+        CanvasPool.setScreenSize(uid, pixelWidth, pixelHeight);
     }
 }

@@ -23,8 +23,26 @@ export const canvasUtils = {
     canvas: null as ICanvas | null,
     convertTintToImage: false,
     cacheStepsPerColorChannel: 8,
-    canUseMultiply: canUseNewCanvasBlendModes(),
-    tintMethod: null as (texture: Texture, color: number, canvas: ICanvas) => void,
+    // Resolved on first use rather than at module load: the probe draws to 2D canvases and reads a pixel back,
+    // which can stall the main thread (for example on GPU-rasterized canvases) even when canvas tinting is never used.
+    _canUseMultiply: undefined as boolean | undefined,
+    get canUseMultiply(): boolean
+    {
+        return (this._canUseMultiply ??= canUseNewCanvasBlendModes());
+    },
+    set canUseMultiply(value: boolean)
+    {
+        this._canUseMultiply = value;
+    },
+    _tintMethod: null as ((texture: Texture, color: number, canvas: ICanvas) => void) | null,
+    get tintMethod(): (texture: Texture, color: number, canvas: ICanvas) => void
+    {
+        return (this._tintMethod ??= this.canUseMultiply ? this.tintWithMultiply : this.tintWithPerPixel);
+    },
+    set tintMethod(value: (texture: Texture, color: number, canvas: ICanvas) => void)
+    {
+        this._tintMethod = value;
+    },
     _canvasSourceCache: new WeakMap<TextureSource, CanvasSourceCache>(),
     _unpremultipliedCache: new WeakMap<TextureSource, CanvasSourceCache>(),
     getCanvasSource: (texture: Texture): CanvasImageSource | null =>
@@ -302,10 +320,14 @@ export const canvasUtils = {
         canvas.height = Math.ceil(outHeight);
 
         context.save();
-        context.fillStyle = Color.shared.setValue(color).toHex();
-        context.fillRect(0, 0, outWidth, outHeight);
 
-        context.globalCompositeOperation = 'multiply';
+        // A white tint is a direct copy; multiplying over an opaque fill lightens translucent pixels.
+        if (color !== 0xFFFFFF)
+        {
+            context.fillStyle = Color.shared.setValue(color).toHex();
+            context.fillRect(0, 0, outWidth, outHeight);
+            context.globalCompositeOperation = 'multiply';
+        }
 
         const source = canvasUtils.getCanvasSource(texture);
 
@@ -334,18 +356,22 @@ export const canvasUtils = {
             crop.height
         );
 
-        context.globalCompositeOperation = 'destination-atop';
-        context.drawImage(
-            source,
-            crop.x,
-            crop.y,
-            crop.width,
-            crop.height,
-            0,
-            0,
-            crop.width,
-            crop.height
-        );
+        if (color !== 0xFFFFFF)
+        {
+            context.globalCompositeOperation = 'destination-atop';
+            context.drawImage(
+                source,
+                crop.x,
+                crop.y,
+                crop.width,
+                crop.height,
+                0,
+                0,
+                crop.width,
+                crop.height
+            );
+        }
+
         context.restore();
     },
 
@@ -503,4 +529,3 @@ export const canvasUtils = {
     },
 };
 
-canvasUtils.tintMethod = canvasUtils.canUseMultiply ? canvasUtils.tintWithMultiply : canvasUtils.tintWithPerPixel;

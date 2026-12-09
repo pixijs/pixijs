@@ -199,7 +199,7 @@ describe('Buffer', () =>
         expect(updateObserver).not.toHaveBeenCalled();
     });
 
-    it('update should always use the last updateSize passed to it', async () =>
+    it('update should cover the whole buffer unless given a size', async () =>
     {
         const data = new Float32Array([1, 2, 3]);
 
@@ -210,10 +210,76 @@ describe('Buffer', () =>
         });
 
         buffer.setDataWithSize(data, 2, true);
+        buffer.update();
+
+        expect(buffer._updateSize).toBeUndefined();
+        expect(buffer._updateOffset).toBe(0);
+
+        buffer.update(4, 8);
+
+        expect(buffer._updateSize).toBe(4);
+        expect(buffer._updateOffset).toBe(8);
 
         buffer.update();
 
-        expect(buffer._updateSize).toBe(2 * 4);
+        expect(buffer._updateSize).toBeUndefined();
+        expect(buffer._updateOffset).toBe(0);
+    });
+
+    it('unload should re-key the buffer and emit a change event', () =>
+    {
+        const buffer = new Buffer({
+            data: new Float32Array([1, 2, 3]),
+            usage: 1,
+        });
+
+        const startingId = buffer._resourceId;
+        const changeObserver = jest.fn();
+
+        buffer.on('change', changeObserver);
+
+        buffer.unload();
+
+        expect(buffer._resourceId).not.toBe(startingId);
+        expect(changeObserver).toHaveBeenCalledTimes(1);
+    });
+
+    it('destroy should only emit a single change event', () =>
+    {
+        const buffer = new Buffer({
+            data: new Float32Array([1, 2, 3]),
+            usage: 1,
+        });
+
+        const changeObserver = jest.fn();
+
+        buffer.on('change', changeObserver);
+
+        buffer.destroy();
+
+        expect(changeObserver).toHaveBeenCalledTimes(1);
+    });
+
+    itLocalOnly('should re-add listeners when a buffer is used again after unload', async () =>
+    {
+        const renderer = (await getWebGPURenderer()) as WebGPURenderer;
+
+        const buffer = new Buffer({
+            data: new Float32Array([1, 2, 3]),
+            usage: 1,
+        });
+
+        renderer.buffer.updateBuffer(buffer);
+
+        expect(buffer.listenerCount('update')).toBe(1);
+
+        buffer.unload();
+
+        expect(buffer.listenerCount('update')).toBe(0);
+
+        renderer.buffer.updateBuffer(buffer);
+
+        expect(buffer.listenerCount('update')).toBe(1);
     });
 
     itLocalOnly('should only add add listeners to buffer on first gpu init', async () =>

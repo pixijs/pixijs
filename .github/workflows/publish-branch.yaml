@@ -5,6 +5,8 @@ on:
 
 jobs:
     release_candidate:
+        # npm's trusted publishing only accepts GitHub-hosted runners, so this
+        # job can't move to Namespace.
         runs-on: ubuntu-22.04
         permissions:
           id-token: write
@@ -18,9 +20,6 @@ jobs:
 
             - name: Setup Project
               uses: ./.github/actions/setup
-              with:
-                  node-version: 24
-                  npm-version: latest
 
             - name: Build Project
               run: npm run build

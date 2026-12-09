@@ -54,13 +54,13 @@ export function generateUboSyncPolyfillWGSL(uboElements: UboElement[]): Uniforms
         {
             const { size, align } = WGSL_ALIGN_SIZE_DATA[uboElement.data.type];
 
-            const remainder = (size - align) / 4;
+            const remainder = (Math.max(size, align) - size) / 4;
 
             return (_name: string, data: Float32Array, offset: number, _uv: any, v: any) =>
             {
                 let t = 0;
 
-                for (let i = 0; i < uboElement.data.size * (size / 4); i++)
+                for (let i = 0; i < uboElement.data.size; i++)
                 {
                     for (let j = 0; j < (size / 4); j++)
                     {
@@ -82,9 +82,8 @@ function generateUboSyncPolyfill(
     // loop through all the uniforms..
     const functionMap: Record<string, {offset: number, func: UboUploadFunction}> = {};
 
-    for (const i in uboElements)
+    for (const uboElement of uboElements)
     {
-        const uboElement = uboElements[i];
         const uniform = uboElement.data;
 
         let parsed = false;
@@ -126,6 +125,7 @@ function generateUboSyncPolyfill(
     return (
         uniforms: UniformGroup,
         data: Float32Array,
+        _dataInt32: Int32Array | null,
         offset: number
     ) =>
     {

@@ -4,12 +4,15 @@ import { type GPUData } from '../../../../scene/view/ViewContainer';
 import { GCManagedHash } from '../../../../utils/data/GCManagedHash';
 import { UniformGroup } from '../../shared/shader/UniformGroup';
 import { CanvasPool } from '../../shared/texture/CanvasPool';
+import { canvasAllowedFormats } from '../renderTarget/GpuRenderTargetAdaptor';
 import { BindGroup } from '../shader/BindGroup';
+import { GpuMsaaTexture } from './GpuMsaaTexture';
 import { gpuUploadBufferImageResource } from './uploaders/gpuUploadBufferImageResource';
 import { blockDataMap, gpuUploadCompressedTextureResource } from './uploaders/gpuUploadCompressedTextureResource';
 import { createGpuUploadCubeTextureResource } from './uploaders/gpuUploadCubeTextureResource';
 import { gpuUploadImageResource } from './uploaders/gpuUploadImageSource';
 import { gpuUploadVideoResource } from './uploaders/gpuUploadVideoSource';
+import { assertMipmap3dTexture, Gpu3dMipmapGenerator } from './utils/Gpu3dMipmapGenerator';
 import { GpuMipmapGenerator } from './utils/GpuMipmapGenerator';
 
 import type { ICanvas } from '../../../../environment/canvas/ICanvas';
@@ -31,6 +34,8 @@ export class GPUTextureGpuData implements GPUData
     public gpuTexture: GPUTexture;
     public textureView: GPUTextureView = null;
     public textureViews: Record<string, GPUTextureView> = Object.create(null);
+    /** The samples of an antialiased texture, made on first render into it (see {@link GpuTextureSystem.getMsaaTexture}). */
+    public msaa: GpuMsaaTexture | null = null;
 
     constructor(gpuTexture: GPUTexture)
     {
@@ -41,10 +46,27 @@ export class GPUTextureGpuData implements GPUData
     public destroy(): void
     {
         this.gpuTexture.destroy();
+        this.msaa?.destroy();
         this.textureView = null;
         this.textureViews = null;
         this.gpuTexture = null;
+        this.msaa = null;
     }
+}
+
+/** formats that have an `-srgb` version (8-bit RGBA/BGRA and the compressed colour formats) */
+const SRGB_CAPABLE = /^(rgba8|bgra8|bc[1237]-rgba-|etc2-rgb8|etc2-rgb8a1|etc2-rgba8|astc-\d+x\d+-)unorm$/;
+
+/**
+ * Declares the `-srgb` version of a format as an extra view format, so any texture that has one can
+ * also be bound through an sRGB `TextureView` (the GPU decodes gamma when sampling) from the same bytes.
+ * Pixi's own rendering keeps using the plain view. Declaring it measured free on Apple, Mali, Adreno
+ * and PowerVR GPUs.
+ * @param format - the texture's format
+ */
+function srgbViewFormat(format: GPUTextureFormat): GPUTextureFormat[] | undefined
+{
+    return SRGB_CAPABLE.test(format) ? [`${format}-srgb` as GPUTextureFormat] : undefined;
 }
 
 /**
@@ -92,6 +114,7 @@ export class GpuTextureSystem implements System, CanvasGenerator
 
     private _gpu: GPU;
     private _mipmapGenerator?: GpuMipmapGenerator;
+    private _mipmap3dGenerator?: Gpu3dMipmapGenerator;
 
     private readonly _renderer: WebGPURenderer;
     private readonly _managedTextures: GCManagedHash<TextureSource>;
@@ -129,6 +152,12 @@ export class GpuTextureSystem implements System, CanvasGenerator
     protected contextChange(gpu: GPU): void
     {
         this._gpu = gpu;
+
+        // everything created by the previous device died with it
+        this._managedTextures.removeAll();
+        this._gpuSamplers = Object.create(null);
+        this._mipmapGenerator = null;
+        this._mipmap3dGenerator = null;
     }
 
     /**
@@ -145,26 +174,36 @@ export class GpuTextureSystem implements System, CanvasGenerator
     {
         if (source.autoGenerateMipmaps)
         {
-            const biggestDimension = Math.max(source.pixelWidth, source.pixelHeight);
+            // fail before allocating a mip chain that could never be filled
+            if (source.dimension === '3d') assertMipmap3dTexture(source.format, source.storage);
+
+            const biggestDimension = Math.max(source.pixelWidth, source.pixelHeight, source.depth);
 
             source.mipLevelCount = Math.floor(Math.log2(biggestDimension)) + 1;
         }
 
         let usage: number;
+        let viewFormats: GPUTextureFormat[];
 
         if (source.sampleCount > 1)
         {
-            // MSAA textures are only rendered into and resolved — never sampled, uploaded, or
-            // copied — so they need RENDER_ATTACHMENT alone.
+            // MSAA textures are rendered into and resolved — never uploaded or copied — so they need
+            // RENDER_ATTACHMENT, and only stored depth is ever sampled.
             usage = GPUTextureUsage.RENDER_ATTACHMENT;
 
-            // TRANSIENT_ATTACHMENT goes on top only when the source is marked transient AND the
-            // browser exposes the bit. Mixing transient with any later loadOp:'load' is a spec
-            // violation, so callers must opt in via `transient: true` (pixi sets this for the
-            // canvas-root MSAA buffer; not for RenderTexture MSAA, which can be rebound by filters).
-            if (source.transient && this._renderer.device.extensions.transientAttachment)
+            if (source.transient)
             {
-                usage |= (GPUTextureUsage as { TRANSIENT_ATTACHMENT: number }).TRANSIENT_ATTACHMENT;
+                // TRANSIENT_ATTACHMENT goes on top when the browser exposes the bit. The render target adaptor
+                // never loads or stores a transient MSAA buffer.
+                if (this._renderer.device.extensions.transientAttachment)
+                {
+                    usage |= GPUTextureUsage.TRANSIENT_ATTACHMENT;
+                }
+            }
+            else if (source.format.includes('depth'))
+            {
+                // copyDepthTexture resolves stored multisampled depth with a shader that reads its samples
+                usage |= GPUTextureUsage.TEXTURE_BINDING;
             }
         }
         else
@@ -176,6 +215,10 @@ export class GpuTextureSystem implements System, CanvasGenerator
                 usage |= GPUTextureUsage.RENDER_ATTACHMENT;
                 usage |= GPUTextureUsage.COPY_SRC;
             }
+
+            if (source.storage) usage |= GPUTextureUsage.STORAGE_BINDING;
+
+            viewFormats = srgbViewFormat(source.format);
         }
 
         const blockData = blockDataMap[source.format] || { blockBytes: 4, blockWidth: 1, blockHeight: 1 };
@@ -186,8 +229,9 @@ export class GpuTextureSystem implements System, CanvasGenerator
         const textureDescriptor: GPUTextureDescriptor = {
             label: source.label,
             // WebGPU cube textures are 2D textures with 6 array layers and a cube view.
-            size: { width, height, depthOrArrayLayers: source.arrayLayerCount },
+            size: { width, height, depthOrArrayLayers: source.depthOrArrayLayers },
             format: source.format,
+            viewFormats,
             sampleCount: source.sampleCount,
             mipLevelCount: source.mipLevelCount,
             dimension: source.dimension,
@@ -232,13 +276,17 @@ export class GpuTextureSystem implements System, CanvasGenerator
 
     protected onUpdateMipmaps(source: TextureSource): void
     {
-        if (!this._mipmapGenerator)
-        {
-            this._mipmapGenerator = new GpuMipmapGenerator(this._gpu.device);
-        }
-
         const gpuTexture = this.getGpuSource(source);
 
+        if (source.dimension === '3d')
+        {
+            this._mipmap3dGenerator ??= new Gpu3dMipmapGenerator(this._gpu.device);
+            this._mipmap3dGenerator.generateMipmap(gpuTexture);
+
+            return;
+        }
+
+        this._mipmapGenerator ??= new GpuMipmapGenerator(this._gpu.device);
         this._mipmapGenerator.generateMipmap(gpuTexture);
     }
 
@@ -286,6 +334,24 @@ export class GpuTextureSystem implements System, CanvasGenerator
         source._gcLastUsed = this._renderer.gc.now;
 
         return (source._gpuData[this._renderer.uid] as GPUTextureGpuData)?.gpuTexture || this.initSource(source);
+    }
+
+    /**
+     * The multisampled texture an antialiased texture is drawn into, made on first use. It belongs to the
+     * texture, so every render target over the texture shares its samples, and it goes with the texture's GPU
+     * texture: when the texture is destroyed, unloaded or resized.
+     * @param source - the antialiased texture
+     * @returns its multisampled texture
+     */
+    public getMsaaTexture(source: TextureSource): GpuMsaaTexture
+    {
+        this.getGpuSource(source);
+
+        const gpuData = source._gpuData[this._renderer.uid] as GPUTextureGpuData;
+
+        gpuData.msaa ??= new GpuMsaaTexture(this._renderer, source);
+
+        return gpuData.msaa;
     }
 
     /**
@@ -358,6 +424,11 @@ export class GpuTextureSystem implements System, CanvasGenerator
             gpuData = source._gpuData[this._renderer.uid] as GPUTextureGpuData;
         }
 
+        // a 3D texture renders through a whole-volume view, and the pass picks the slice with `depthSlice`
+        const is3D = source.dimension === '3d';
+
+        if (is3D) layer = 0;
+
         // numeric fast path for the common case; explicit descriptors get the full string key.
         // (+1 keeps mip 0 / layer 0 distinct from the default bind view at key 0)
         let descriptorKey: string | number = (layer * (source.mipLevelCount || 1)) + mipLevel + 1;
@@ -368,7 +439,7 @@ export class GpuTextureSystem implements System, CanvasGenerator
         }
 
         gpuData.textureViews[descriptorKey] ||= gpuData.gpuTexture.createView({
-            dimension: '2d',
+            dimension: is3D ? '3d' : '2d',
             baseMipLevel: mipLevel,
             mipLevelCount: 1,
             baseArrayLayer: layer,
@@ -393,11 +464,18 @@ export class GpuTextureSystem implements System, CanvasGenerator
 
         const context = canvas.getContext('webgpu') as unknown as GPUCanvasContext;
 
+        // the copy below needs the canvas in the source's format (an -srgb suffix aside), which needn't be
+        // the preferred one: Android prefers rgba8unorm while render textures default to bgra8unorm
+        const sourceFormat = texture.source.format.replace('-srgb', '');
+        const format = canvasAllowedFormats[sourceFormat]
+            ? sourceFormat as GPUTextureFormat
+            : DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat();
+
         context.configure({
             device: renderer.gpu.device,
 
             usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
-            format: DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat(),
+            format,
             alphaMode: 'premultiplied',
         });
 
@@ -454,6 +532,7 @@ export class GpuTextureSystem implements System, CanvasGenerator
         (this._renderer as null) = null;
         this._gpu = null;
         this._mipmapGenerator = null;
+        this._mipmap3dGenerator = null;
         this._gpuSamplers = null;
         this._bindGroupHash = null;
     }

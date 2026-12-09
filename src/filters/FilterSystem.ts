@@ -123,12 +123,6 @@ class FilterData
     public outputRenderSurface: RenderSurface = null;
 
     /**
-     * The global frame of the filter area.
-     * @type {{ x: number, y: number, width: number, height: number }}
-     */
-    public globalFrame = { x: 0, y: 0, width: 0, height: 0 };
-
-    /**
      * Indicates whether antialiasing is enabled for the filter.
      * @type {boolean}
      */
@@ -184,6 +178,12 @@ export class FilterSystem implements System
     constructor(renderer: WebGLRenderer | WebGPURenderer)
     {
         this.renderer = renderer;
+    }
+
+    /** @internal */
+    public init(): void
+    {
+        TexturePool.on('evict', this._unbindPassTextures, this);
     }
 
     /**
@@ -242,24 +242,6 @@ export class FilterSystem implements System
 
         const previousFilterData = this._getPreviousFilterData();
 
-        const globalResolution = this._findFilterResolution(rootResolution);
-        let offsetX = 0;
-        let offsetY = 0;
-
-        if (previousFilterData)
-        {
-            offsetX = previousFilterData.bounds.minX;
-            offsetY = previousFilterData.bounds.minY;
-        }
-
-        this._calculateGlobalFrame(
-            filterData,
-            offsetX, offsetY,
-            globalResolution,
-            colorTextureSource.width,
-            colorTextureSource.height
-        );
-
         // set all the filter data
 
         this._setupFilterTextures(filterData, bounds, renderer, previousFilterData);
@@ -282,7 +264,7 @@ export class FilterSystem implements System
      * const filters = [new BlurFilter(), new ColorMatrixFilter()];
      *
      * // Apply the filters to the texture
-     * const resultTexture = filterSystem.applyToTexture({ texture, filters });
+     * const resultTexture = renderer.filter.generateFilteredTexture({ texture, filters });
      *
      * // Use the resulting texture
      * sprite.texture = resultTexture;
@@ -294,6 +276,12 @@ export class FilterSystem implements System
      */
     public generateFilteredTexture({ texture, filters }: {texture: Texture, filters: Filter[]}): Texture
     {
+        // with no enabled filter there is nothing to apply, so return before taking a stack entry
+        if (filters.every((filter) => !filter.enabled))
+        {
+            return texture;
+        }
+
         // get a filter data from the stack. They can be reused multiple times each frame,
         // so we don't need to worry about overwriting them in a single pass.
         const filterData = this._pushFilterData();
@@ -308,51 +296,34 @@ export class FilterSystem implements System
         const rootResolution = colorTextureSource.resolution;
         const rootAntialias = colorTextureSource.antialias;
 
-        // if there are no filters, or all of them disabled, we skip the pass
-        if (filters.every((filter) => !filter.enabled))
-        {
-            filterData.skip = true;
-
-            return texture;
-        }
-
         const bounds = filterData.bounds;
 
         // this path is used by the blend modes mostly!
         // they collect all renderables and push them into a list.
         // this list is then used to calculate the bounds of the filter area
 
+        bounds.clear();
         bounds.addRect(texture.frame);
 
         this._calculateFilterBounds(filterData, bounds.rectangle, rootAntialias, rootResolution, 0);
 
         if (filterData.skip)
         {
+            this._popFilterData();
+
             return texture;
         }
-
-        const globalResolution = rootResolution;
-        const offsetX = 0;
-        const offsetY = 0;
-
-        this._calculateGlobalFrame(
-            filterData,
-            offsetX, offsetY,
-            globalResolution,
-            colorTextureSource.width,
-            colorTextureSource.height
-        );
 
         /// /////////
 
         // set all the filter data
-        // get a P02 texture from our pool...
-        filterData.outputRenderSurface = TexturePool.getOptimalTexture(
-            bounds.width,
-            bounds.height,
-            filterData.resolution,
-            filterData.antialias,
-        );
+        // get a power of two or screen sized texture from our pool...
+        filterData.outputRenderSurface = TexturePool.getOptimalTexture({
+            width: bounds.width,
+            height: bounds.height,
+            resolution: filterData.resolution,
+            antialias: filterData.antialias,
+        });
 
         filterData.backTexture = Texture.EMPTY;
 
@@ -377,6 +348,8 @@ export class FilterSystem implements System
         const outputTexture = filterData.outputRenderSurface as Texture;
 
         outputTexture.source.alphaMode = 'premultiplied-alpha';
+
+        this._popFilterData();
 
         return outputTexture;
     }
@@ -420,14 +393,33 @@ export class FilterSystem implements System
      */
     public getBackTexture(lastRenderSurface: RenderTarget, bounds: Bounds, previousBounds?: Bounds)
     {
-        const backgroundResolution = lastRenderSurface.colorTexture.source._resolution;
+        // WebGPU only copies between matching formats, and the surface needn't be in the pool's default
+        const { _resolution: resolution, format } = lastRenderSurface.colorTexture.source;
+        const backTexture = TexturePool.getOptimalTexture({
+            width: bounds.width,
+            height: bounds.height,
+            resolution,
+            format,
+        });
 
-        const backTexture = TexturePool.getOptimalTexture(
-            bounds.width,
-            bounds.height,
-            backgroundResolution,
-            false,
-        );
+        return this._copyBackTexture(lastRenderSurface, backTexture, bounds, previousBounds);
+    }
+
+    /**
+     * Copies an area of a render surface into a texture at the resolution of the surface.
+     * @param lastRenderSurface - The render surface to copy from.
+     * @param backTexture - The texture to copy to.
+     * @param bounds - The bounds of the area to copy.
+     * @param previousBounds - The previous bounds to use for offsetting the copy.
+     */
+    private _copyBackTexture(
+        lastRenderSurface: RenderTarget,
+        backTexture: Texture,
+        bounds: Bounds,
+        previousBounds?: Bounds
+    ): Texture
+    {
+        const backgroundResolution = backTexture.source._resolution;
 
         let x = bounds.minX;
         let y = bounds.minY;
@@ -438,11 +430,15 @@ export class FilterSystem implements System
             y -= previousBounds.minY;
         }
 
-        x = Math.floor(x * backgroundResolution);
-        y = Math.floor(y * backgroundResolution);
+        // bounds snapped to a fractional resolution can scale to a hair under a whole pixel,
+        // which must not start the copy a pixel early
+        x = Math.floor((x * backgroundResolution) + 1e-6);
+        y = Math.floor((y * backgroundResolution) + 1e-6);
 
-        const width = Math.ceil(bounds.width * backgroundResolution);
-        const height = Math.ceil(bounds.height * backgroundResolution);
+        // bounds snapped to a fractional resolution can scale to a hair over a whole pixel,
+        // which must not ask for more than the texture holds
+        const width = Math.min(Math.ceil(bounds.width * backgroundResolution), backTexture.source.pixelWidth);
+        const height = Math.min(Math.ceil(bounds.height * backgroundResolution), backTexture.source.pixelHeight);
 
         this.renderer.renderTarget.copyToTexture(
             lastRenderSurface,
@@ -472,20 +468,19 @@ export class FilterSystem implements System
 
         const isFinalTarget = outputRenderSurface === output;
 
-        // Find the correct resolution by looking back through the filter stack
-        const rootResolution = renderer.renderTarget.rootRenderTarget.colorTexture.source._resolution;
-        const resolution = this._findFilterResolution(rootResolution);
+        const closestFilterData = this._findClosestFilterData();
+        const resolution = closestFilterData
+            ? closestFilterData.inputTexture.source._resolution
+            : renderer.renderTarget.rootRenderTarget.colorTexture.source._resolution;
 
         // Calculate the offset for both outputFrame and globalFrame
         let offsetX = 0;
         let offsetY = 0;
 
-        if (isFinalTarget)
+        if (isFinalTarget && closestFilterData)
         {
-            const offset = this._findPreviousFilterOffset();
-
-            offsetX = offset.x;
-            offsetY = offset.y;
+            offsetX = closestFilterData.bounds.minX;
+            offsetY = closestFilterData.bounds.minY;
         }
 
         this._updateFilterUniforms(input, output, filterData, offsetX, offsetY, resolution, isFinalTarget, clear);
@@ -544,6 +539,21 @@ export class FilterSystem implements System
     {
         this._passthroughFilter?.destroy(true);
         (this._passthroughFilter as null) = null;
+        TexturePool.off('evict', this._unbindPassTextures, this);
+        this._globalFilterBindGroup.destroy();
+    }
+
+    /**
+     * Swaps the last pass's textures in the filter bind group for the empty texture before the texture pool
+     * destroys idle textures, as a bind group warns when a texture bound to it is destroyed.
+     */
+    private _unbindPassTextures(): void
+    {
+        const bindGroup = this._globalFilterBindGroup;
+
+        bindGroup.setResource(Texture.EMPTY.source, 1);
+        bindGroup.setResource(Texture.EMPTY.source.style, 2);
+        bindGroup.setResource(Texture.EMPTY.source, 3);
     }
 
     private _getPassthroughFilter(): Filter
@@ -615,13 +625,13 @@ export class FilterSystem implements System
 
         /// ///
         // bind...
-        // get a P02 texture from our pool...
-        filterData.inputTexture = TexturePool.getOptimalTexture(
-            bounds.width,
-            bounds.height,
-            filterData.resolution,
-            filterData.antialias,
-        );
+        // get a power of two or screen sized texture from our pool...
+        filterData.inputTexture = TexturePool.getOptimalTexture({
+            width: bounds.width,
+            height: bounds.height,
+            resolution: filterData.resolution,
+            antialias: filterData.antialias,
+        });
 
         // Very cryptic, but important(!) moment.
         //
@@ -637,7 +647,22 @@ export class FilterSystem implements System
             // if we don't do this, we won't be able to copy pixels for the background
             const renderTarget = renderer.renderTarget.getRenderTarget(filterData.outputRenderSurface);
 
-            filterData.backTexture = this.getBackTexture(renderTarget, bounds, previousFilterData?.bounds);
+            // the copy is at the resolution of the surface, not the filter, so its texture is sized to cover
+            // the same area as the input, and a shader can sample both with the same coordinates.
+            // It's in the surface's format too, as WebGPU only copies between matching formats
+            const surfaceSource = renderTarget.colorTexture.source;
+            const backTexture = TexturePool.getAlignedTexture(
+                filterData.inputTexture,
+                surfaceSource._resolution,
+                surfaceSource.format,
+            );
+
+            filterData.backTexture = this._copyBackTexture(
+                renderTarget,
+                backTexture,
+                bounds,
+                previousFilterData?.bounds
+            );
         }
 
         renderer.renderTarget.bind({ target: filterData.inputTexture, clear: true });
@@ -646,32 +671,6 @@ export class FilterSystem implements System
         renderer.globalUniforms.push({
             offset: bounds,
         });
-    }
-
-    /**
-     * Calculates and sets the global frame for the filter.
-     * @param filterData - The filter data to update
-     * @param offsetX - The X offset
-     * @param offsetY - The Y offset
-     * @param globalResolution - The global resolution
-     * @param sourceWidth - The source texture width
-     * @param sourceHeight - The source texture height
-     */
-    private _calculateGlobalFrame(
-        filterData: FilterData,
-        offsetX: number,
-        offsetY: number,
-        globalResolution: number,
-        sourceWidth: number,
-        sourceHeight: number
-    ): void
-    {
-        const globalFrame = filterData.globalFrame;
-
-        globalFrame.x = offsetX * globalResolution;
-        globalFrame.y = offsetY * globalResolution;
-        globalFrame.width = sourceWidth * globalResolution;
-        globalFrame.height = sourceHeight * globalResolution;
     }
 
     /**
@@ -767,48 +766,22 @@ export class FilterSystem implements System
     }
 
     /**
-     * Finds the correct resolution by looking back through the filter stack.
-     * @param rootResolution - The fallback root resolution to use
-     * @returns The resolution from the previous filter or root resolution
+     * Finds the non-skipped entry closest to the top of the filter stack.
+     *
+     * `pop()` removes its entry before it applies the filters, so the result is the enclosing filter's entry.
+     * `generateFilteredTexture()` applies the filters while its entry is still on the stack, so the result is that entry.
+     * @returns The entry, or null if there is none
      */
-    private _findFilterResolution(rootResolution: number): number
+    private _findClosestFilterData(): FilterData | null
     {
-        let currentIndex = this._filterStackIndex - 1;
-
-        while (currentIndex > 0 && this._filterStack[currentIndex].skip)
+        for (let i = this._filterStackIndex - 1; i >= 0; i--)
         {
-            --currentIndex;
+            const filterData = this._filterStack[i];
+
+            if (!filterData.skip) return filterData;
         }
 
-        return currentIndex > 0 && this._filterStack[currentIndex].inputTexture
-            ? this._filterStack[currentIndex].inputTexture.source._resolution
-            : rootResolution;
-    }
-
-    /**
-     * Finds the offset from the previous non-skipped filter in the stack.
-     * @returns The offset coordinates from the previous filter
-     */
-    private _findPreviousFilterOffset(): { x: number, y: number }
-    {
-        let offsetX = 0;
-        let offsetY = 0;
-        let lastIndex = this._filterStackIndex;
-
-        while (lastIndex > 0)
-        {
-            lastIndex--;
-            const prevFilterData = this._filterStack[lastIndex];
-
-            if (!prevFilterData.skip)
-            {
-                offsetX = prevFilterData.bounds.minX;
-                offsetY = prevFilterData.bounds.minY;
-                break;
-            }
-        }
-
-        return { x: offsetX, y: offsetY };
+        return null;
     }
 
     /**
@@ -886,12 +859,11 @@ export class FilterSystem implements System
         {
             let flip = filterData.inputTexture;
 
-            const tempTexture = TexturePool.getOptimalTexture(
-                bounds.width,
-                bounds.height,
-                flip.source._resolution,
-                false
-            );
+            const tempTexture = TexturePool.getOptimalTexture({
+                width: bounds.width,
+                height: bounds.height,
+                resolution: flip.source._resolution,
+            });
 
             // get another texture that we will render the next filter too
             let flop = tempTexture;
@@ -1035,13 +1007,6 @@ export class FilterSystem implements System
             return;
         }
 
-        // set the global frame to the root texture
-
-        // get previous bounds.. we must take into account skipped filters also..
-
-        // // to find the previous resolution we need to account for the skipped filters
-        // // the following will find the last non skipped filter...
-
         // store the values that will be used to apply the filters
         filterData.antialias = antialias;
         filterData.resolution = resolution;
@@ -1057,24 +1022,22 @@ export class FilterSystem implements System
         return this._filterStack[this._filterStackIndex];
     }
 
+    /**
+     * Finds the closest non-skipped entry that encloses the filter being pushed.
+     *
+     * `push()` has already added that filter's own entry, so the search starts one entry below it.
+     * @returns The entry, or null if there is none
+     */
     private _getPreviousFilterData(): FilterData | null
     {
-        let previousFilterData: FilterData;
-
-        let index = this._filterStackIndex - 1;
-
-        while (index > 0)
+        for (let i = this._filterStackIndex - 2; i >= 0; i--)
         {
-            index--;
-            previousFilterData = this._filterStack[index];
+            const filterData = this._filterStack[i];
 
-            if (!previousFilterData.skip)
-            {
-                break;
-            }
+            if (!filterData.skip) return filterData;
         }
 
-        return previousFilterData;
+        return null;
     }
 
     private _pushFilterData(): FilterData

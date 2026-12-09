@@ -48,6 +48,12 @@ export interface BufferOptions
      * @default true
      */
     shrinkToFit?: boolean;
+    /**
+     * index buffers only: the format a buffer created with a `size` and no `data` is drawn with.
+     * A buffer with data takes its format from the data instead
+     * @default 'uint32'
+     */
+    indexFormat?: 'uint16' | 'uint32';
 }
 
 /** @internal */
@@ -99,7 +105,7 @@ export class Buffer extends EventEmitter<{
 }> implements BindResource, GPUDataOwner, GCable
 {
     /**
-     * emits when the underlying buffer has changed shape (i.e. resized)
+     * emits when the underlying buffer has changed shape (i.e. resized) or been unloaded,
      * letting the renderer know that it needs to discard the old buffer on the GPU and create a new one
      * @event change
      */
@@ -140,12 +146,6 @@ export class Buffer extends EventEmitter<{
     public _resourceId = uid('resource');
 
     /**
-     * used internally to know if a uniform group was used in the last render pass
-     * @internal
-     */
-    public _touched = 0;
-
-    /**
      * a description of the buffer and how it should be set up on the GPU
      * @internal
      */
@@ -154,7 +154,10 @@ export class Buffer extends EventEmitter<{
     /** @internal */
     public _updateID = 1;
 
-    /** @internal */
+    /**
+     * the number of bytes the next upload covers, the whole buffer when unset
+     * @internal
+     */
     public _updateSize: number;
 
     /** @internal */
@@ -163,6 +166,8 @@ export class Buffer extends EventEmitter<{
     private _data: TypedArray;
 
     private _dataInt32: Int32Array = null;
+
+    private readonly _indexFormat: 'uint16' | 'uint32';
 
     /**
      * should the GPU buffer be shrunk when the data becomes smaller?
@@ -187,7 +192,7 @@ export class Buffer extends EventEmitter<{
     constructor(options: BufferOptions)
     {
         let { data, size } = options;
-        const { usage, label, shrinkToFit } = options;
+        const { usage, label, shrinkToFit, indexFormat } = options;
 
         super();
 
@@ -210,6 +215,30 @@ export class Buffer extends EventEmitter<{
         };
 
         this.shrinkToFit = shrinkToFit ?? true;
+        this._indexFormat = indexFormat ?? 'uint32';
+    }
+
+    /**
+     * index buffers only: the format the buffer is drawn with, from its data when it has any,
+     * else the `indexFormat` option. Meaningless for vertex and uniform buffers
+     */
+    get indexFormat(): 'uint16' | 'uint32'
+    {
+        if (this._data) return this._data.BYTES_PER_ELEMENT === 2 ? 'uint16' : 'uint32';
+
+        return this._indexFormat;
+    }
+
+    /**
+     * How many indices an index buffer holds, the draw count when none is given: its data's length,
+     * or for one with no data, its size in indices. Unlike `Geometry.indexCount`, never 0 for "all"
+     * @internal
+     */
+    get _indexLength(): number
+    {
+        if (this._data) return this._data.length;
+
+        return this.descriptor.size / (this._indexFormat === 'uint16' ? 2 : 4);
     }
 
     /** the data in the buffer */
@@ -255,7 +284,7 @@ export class Buffer extends EventEmitter<{
      * Sets the data in the buffer to the given value. This will immediately update the buffer on the GPU.
      * If you only want to update a subset of the buffer, you can pass in the size of the data.
      * @param value - the data to set
-     * @param size - the size of the data in bytes
+     * @param size - the number of elements of `value` to upload
      * @param syncGPU - should the buffer be updated on the GPU immediately?
      */
     public setDataWithSize(value: TypedArray, size: number, syncGPU: boolean)
@@ -304,12 +333,12 @@ export class Buffer extends EventEmitter<{
      * updates the buffer on the GPU to reflect the data in the buffer.
      * By default it will update the entire buffer. If you only want to update a subset of the buffer,
      * you can pass in the size of the buffer to update.
-     * @param sizeInBytes - the new size of the buffer in bytes
-     * @param offsetInBytes - the offset to start updating from
+     * @param sizeInBytes - the number of bytes to upload, the whole buffer when omitted
+     * @param offsetInBytes - the byte offset to start uploading from, defaults to 0
      */
     public update(sizeInBytes?: number, offsetInBytes?: number): void
     {
-        this._updateSize = sizeInBytes ?? this._updateSize;
+        this._updateSize = sizeInBytes;
         this._updateOffset = offsetInBytes || 0;
 
         this._updateID++;
@@ -327,6 +356,17 @@ export class Buffer extends EventEmitter<{
             this._gpuData[key]?.destroy();
         }
         this._gpuData = Object.create(null);
+
+        // re-key so cached bind groups referencing the destroyed GPU buffer rebuild on next
+        // use. This must happen after 'unload' — the buffer systems detach their 'change'
+        // listeners there, so this emit reaches only bind groups / buffer resources and the
+        // GPU buffer is recreated lazily rather than eagerly right after being freed.
+        // destroy() emits its own 'change', so skip re-keying on that path.
+        if (!this.destroyed)
+        {
+            this._resourceId = uid('resource');
+            this.emit('change', this);
+        }
     }
 
     /** Destroys the buffer */

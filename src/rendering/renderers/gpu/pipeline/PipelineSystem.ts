@@ -100,53 +100,83 @@ function getGraphicsStateKey(
     + topology;
 }
 
-// Module-local interner for color attachment formats. Realistic apps will populate
-// 1-3 entries ever (default render-target format + maybe rgba16float for HDR), so the
-// id stays small and fits comfortably in a few bits of the global cache key.
-//
-// Trade-off: only the first attachment's format is encoded. Mixed-format MRT (where
-// different attachments use different formats) would alias the same cache slot. The
-// failure mode is a clean WebGPU validation error at setPipeline time, not silent
-// corruption, so it surfaces immediately if anyone hits it.
+// Module-local interner for the formats of a render target's color attachments, joined with '|'
+// ('rgba16float|rg16float|r32uint'). A single attachment joins to its bare format, so it gets the
+// same id whether or not it has siblings. Realistic apps mint a handful of ids ever, and the id
+// sits in the open top bits of both cache keys, so there is room for about a thousand.
 const colorFormatIds: Record<string, number> = Object.create(null);
 let nextColorFormatId = 0;
 
-function getColorFormatId(format: GPUTextureFormat): number
+function getColorFormatId(formats: string): number
 {
-    let id = colorFormatIds[format];
+    let id = colorFormatIds[formats];
 
-    if (id === undefined) id = colorFormatIds[format] = nextColorFormatId++;
+    if (id === undefined) id = colorFormatIds[formats] = nextColorFormatId++;
 
     return id;
 }
 
 // multiSampleCount = 1;     // bit 0      // 2 states // value 0-1 (normalized from sampleCount 1|4)
-// colorTargetCount = 9;     // bits 1-4   // supports 0-8 color targets (WebGPU maxColorAttachments)
-// depthReadOnly = 1;        // bit 5      // 2 states // value 0-1;
-// stencilState = 8;         // bits 6-8   // 8 states // value 0-7;
-// colorMask = 16;           // bits 9-12  // 16 states // value 0-15;
-// depthStencilFormat = 7;   // bits 13-15 // 8 states // value 0-7;
-// colorFormatId = 16;       // bits 16-19 // 16 interned color attachment formats
-// invertFrontFace = 1;      // bit 20     // 2 states // value 0-1 (flipY winding inversion)
+// depthReadOnly = 1;        // bit 1      // 2 states // value 0-1;
+// stencilState = 8;         // bits 2-4   // 8 states // value 0-7;
+// colorMask = 16;           // bits 5-8   // 16 states // value 0-15;
+// depthStencilFormat = 7;   // bits 9-11  // 8 states // value 0-7;
+// invertFrontFace = 1;      // bit 12     // 2 states // value 0-1 (flipY winding inversion)
+// colorFormatId = n;        // bits 13+   // interned color attachment format lists (see getColorFormatId)
+//
+// The number of color targets has no field: each format list has its own id, so the id already says
+// how many attachments there are (a depth-only target's list is empty).
 function getGlobalStateKey(
     stencilStateId: number,
     multiSampleCount: number,
     colorMask: number,
-    colorTargetCount: number,
     depthStencilFormat: number,
     colorFormatId: number,
     depthReadOnly: number,
     invertFrontFace: number,
 ): number
 {
-    return (invertFrontFace << 20) // 1 bit for invertFrontFace (flipY winding inversion)
-         | (colorFormatId << 16) // 4 bits for colorFormatId
-         | (depthStencilFormat << 13) // 3 bits for depthStencilFormat
-         | (colorMask << 9) // 4 bits for colorMask
-         | (stencilStateId << 6) // 3 bits for stencilStateId
-         | (depthReadOnly << 5) // 1 bit for depthReadOnly (read-only depth passes can't emit depth writes)
-         | (colorTargetCount << 1) // 4 bits for colorTargetCount (0-8, WebGPU's maxColorAttachments)
+    // colorFormatId takes the open top of the key, as in getBundleStateKey: an id is minted per
+    // distinct format list, so a bounded field would eventually spill into its neighbour
+    return (colorFormatId << 13)
+         | (invertFrontFace << 12) // 1 bit for invertFrontFace (flipY winding inversion)
+         | (depthStencilFormat << 9) // 3 bits for depthStencilFormat
+         | (colorMask << 5) // 4 bits for colorMask
+         | (stencilStateId << 2) // 3 bits for stencilStateId
+         | (depthReadOnly << 1) // 1 bit for depthReadOnly (read-only depth passes can't emit depth writes)
          | multiSampleCount; // 1 bit for multiSampleCount at the least significant position
+}
+
+// The state a render bundle bakes into itself at record time, packed into one int. Deliberately
+// not getGlobalStateKey: colorMask and stencilMode are ambient draw state that a bundle captures
+// per-pipeline as it records, so folding them in here would invalidate cached bundles whenever
+// unrelated 2D state (a mask elsewhere in the scene) happened to differ at execute time.
+//
+// multiSampleCount   = 1;  // bit 0     // 2 states // value 0-1 (normalized from sampleCount 1|4)
+// depthStencilFormat = 7;  // bits 1-3  // 8 states // value 0-7 (0 = no depth/stencil attachment)
+// depthReadOnly      = 1;  // bit 4     // 2 states // value 0-1
+// stencilReadOnly    = 1;  // bit 5     // 2 states // value 0-1
+// invertFrontFace    = 1;  // bit 6     // 2 states // value 0-1 (flipY winding inversion)
+// colorFormatId      = n;  // bits 7+   // interned color attachment format lists (see getColorFormatId)
+//
+// As in getGlobalStateKey, the format list's id also covers how many color targets there are.
+function getBundleStateKey(
+    multiSampleCount: number,
+    depthStencilFormat: number,
+    depthReadOnly: number,
+    stencilReadOnly: number,
+    invertFrontFace: number,
+    colorFormatId: number,
+): number
+{
+    // colorFormatId takes the open top of the key: an id is only minted per distinct format list
+    // ever seen, so it can't approach the 32-bit boundary these bitwise ops work in
+    return (colorFormatId << 7)
+         | (invertFrontFace << 6)
+         | (stencilReadOnly << 5)
+         | (depthReadOnly << 4)
+         | (depthStencilFormat << 1)
+         | multiSampleCount;
 }
 
 // a Map, not a plain object: the combined graphics key exceeds 2^31, and big numeric
@@ -185,10 +215,10 @@ export class PipelineSystem implements System
 
     private _moduleCache: Record<string, GPUShaderModule> = Object.create(null);
     private _bufferLayoutsCache: Record<number, GPUVertexBufferLayout[]> = Object.create(null);
-    private readonly _bindingNamesCache: Record<string, Record<string, string>> = Object.create(null);
+    private readonly _bindingNamesCache: Record<string, string[]> = Object.create(null);
 
     private _pipeCache: PipeHash = new Map();
-    private readonly _pipeStateCaches: Record<number, PipeHash> = Object.create(null);
+    private _pipeStateCaches: Record<number, PipeHash> = Object.create(null);
 
     private _gpu: GPU;
     private _stencilState: StencilState;
@@ -196,12 +226,12 @@ export class PipelineSystem implements System
     private _stencilMode: STENCIL_MODES;
     private _colorMask = 0b1111;
     private _multisampleCount = 1;
-    private _colorTargetCount = 1;
-    private _colorFormat: GPUTextureFormat = 'bgra8unorm';
+    private readonly _colorFormats: GPUTextureFormat[] = ['bgra8unorm'];
     private _colorFormatId = getColorFormatId('bgra8unorm');
     private _depthStencilFormat: GPUTextureFormat = 'depth24plus-stencil8';
     private _depthStencilFormatData = emptyDepthStencilFormatData;
     private _depthReadOnly = false;
+    private _stencilReadOnly = false;
     private _invertFrontFace = false;
 
     constructor(renderer: WebGPURenderer)
@@ -212,6 +242,8 @@ export class PipelineSystem implements System
     protected contextChange(gpu: GPU): void
     {
         this._gpu = gpu;
+        this._moduleCache = Object.create(null);
+        this._pipeStateCaches = Object.create(null);
         this.setStencilMode(STENCIL_MODES.DISABLED);
 
         this._updatePipeHash();
@@ -234,19 +266,22 @@ export class PipelineSystem implements System
         const colorTexture = renderTarget.colorAttachments[0]?.texture;
 
         this._multisampleCount = colorTexture?.source.antialias ? 4 : 1;
-        this._colorTargetCount = renderTarget.colorAttachments.length;
-        this._colorFormat = colorTexture?.format ?? 'bgra8unorm';
-        this._colorFormatId = getColorFormatId(this._colorFormat);
+        this._setColorFormats(renderTarget);
         // the adaptor ensures a depth/stencil request has materialised its texture before
         // calling this (GpuRenderTargetAdaptor.startRenderPass), so the attachment is the truth
         this._depthStencilFormat = renderTarget.depthStencilAttachment?.texture.format;
         this._depthStencilFormatData = depthStencilFormatMap[this._depthStencilFormat] || emptyDepthStencilFormatData;
         this._depthReadOnly = renderTarget.depthStencilAttachment?.depthReadOnly ?? false;
-        // WebGPU bakes winding into the (cached) pipeline, not as live state. `flipY` is opt-in: off →
-        // the framebuffer's natural ccw (exactly today); on → invert to cw so the projection flip and the
-        // winding flip cancel and culling is preserved. This bit feeds the cache key (getGlobalStateKey),
-        // so a flipY pass gets its own pipeline rather than aliasing — and an off pass keeps today's key.
-        this._invertFrontFace = !!renderTarget.flipY;
+        // same derivation the pass descriptor uses (GpuRenderTargetAdaptor): a read-only depth
+        // attachment is usually about sampling the texture, which WebGPU only allows when the
+        // entire attachment — stencil included — is read-only
+        this._stencilReadOnly = renderTarget.depthStencilAttachment?.stencilReadOnly ?? this._depthReadOnly;
+        // WebGPU bakes winding into the (cached) pipeline, not as live state. The one spelling of the
+        // rule lives on the render target system; on WebGPU it resolves to plain `flipY`: off → the
+        // framebuffer's natural ccw; on → invert to cw so the projection flip and the winding flip
+        // cancel and culling is preserved. This bit feeds the cache key (getGlobalStateKey), so a
+        // flipY pass gets its own pipeline rather than aliasing — and an off pass keeps today's key.
+        this._invertFrontFace = this._renderer.renderTarget.isFrontFaceInverted(renderTarget, renderTarget.flipY);
         this._updatePipeHash();
     }
 
@@ -270,28 +305,63 @@ export class PipelineSystem implements System
     }
 
     /**
-     * Builds a {@link GPURenderBundleEncoderDescriptor} that matches the current render target
-     * configuration (color formats, sample count, and depth/stencil format).
+     * A packed key for everything a render bundle recorded right now would bake into itself: the
+     * attachment state WebGPU validates when the bundle is executed (color format(s), color target
+     * count, depth/stencil format, sample count, read-only aspects), plus the front-face winding
+     * its pipelines capture — which WebGPU does *not* validate.
+     *
+     * Equal keys mean a bundle recorded then is compatible with, and correct for, the pass now;
+     * different keys mean it has to be re-recorded before it is replayed. Comparing the two is
+     * what {@link GpuEncoderSystem.isBundleValid} does.
+     *
+     * `colorMask` and `stencilMode` are deliberately left out, unlike the pipeline cache key: they
+     * are ambient draw state a bundle bakes per-pipeline as it records, so their value at execute
+     * time says nothing about whether the bundle is still good.
+     */
+    public get bundleStateKey(): number
+    {
+        const formatData = this._depthStencilFormatData;
+
+        return getBundleStateKey(
+            // normalize the raw sample count (1 or 4 — WebGPU's only renderable counts) to a
+            // true single bit, so it cannot spill into the field above it
+            this._multisampleCount === 1 ? 0 : 1,
+            formatData.index,
+            // the same two flags getBundleDescriptor sets — keep them in step
+            formatData.depth && this._depthReadOnly ? 1 : 0,
+            formatData.stencil && this._stencilReadOnly ? 1 : 0,
+            this._invertFrontFace ? 1 : 0,
+            this._colorFormatId,
+        );
+    }
+
+    /**
+     * Builds a `GPURenderBundleEncoderDescriptor` that matches the current render target
+     * configuration (color formats, sample count, depth/stencil format, and which of its aspects
+     * are read-only).
      * Used by {@link GpuEncoderSystem.beginBundle} to create a compatible render bundle encoder.
      * @returns A descriptor for creating a GPURenderBundleEncoder.
      */
     public getBundleDescriptor(): GPURenderBundleEncoderDescriptor
     {
-        const colorFormats: GPUTextureFormat[] = [];
-
-        for (let i = 0; i < this._colorTargetCount; i++)
-        {
-            colorFormats.push(this._colorFormat);
-        }
-
         const descriptor: GPURenderBundleEncoderDescriptor = {
-            colorFormats,
+            colorFormats: this._colorFormats.slice(),
             sampleCount: this._multisampleCount,
         };
 
-        if (this._depthStencilFormatData.depth || this._depthStencilFormatData.stencil)
+        const formatData = this._depthStencilFormatData;
+
+        if (formatData.depth || formatData.stencil)
         {
             descriptor.depthStencilFormat = this._depthStencilFormat;
+
+            // A read-only pass only accepts bundles that promise the same, so mirror the target's
+            // flags — gated by the aspects the format actually has, exactly how
+            // GpuRenderTargetAdaptor gates them on the pass. The promise holds: pipelines recorded
+            // against a read-only attachment already force depthWriteEnabled off (_createPipeline).
+            // bundleStateKey stamps these same two bits, so the two must move together.
+            if (formatData.depth && this._depthReadOnly) descriptor.depthReadOnly = true;
+            if (formatData.stencil && this._stencilReadOnly) descriptor.stencilReadOnly = true;
         }
 
         return descriptor;
@@ -391,15 +461,11 @@ export class PipelineSystem implements System
 
         const buffers = this._createVertexBufferLayouts(geometry, program);
 
-        const blendModes = this._renderer.state.getColorTargets(state, this._colorTargetCount, this._colorFormat);
+        const blendModes = this._renderer.state.getColorTargets(state, this._colorFormats);
 
-        // Apply write mask to all color targets
         const writeMask = this._stencilMode === STENCIL_MODES.RENDERING_MASK_ADD ? 0 : this._colorMask;
 
-        for (let i = 0; i < blendModes.length; i++)
-        {
-            blendModes[i].writeMask = writeMask;
-        }
+        this._applyFragmentOutputs(blendModes, program, writeMask);
 
         const layout = this._renderer.shader.getProgramData(program).pipeline;
 
@@ -426,23 +492,28 @@ export class PipelineSystem implements System
             // TODO later check if its helpful to create..
             // layout,
             vertex: {
-                module: this._getModule(vertexSource),
+                module: this._getModule(vertexSource, program.name),
                 entryPoint: program.vertex.entryPoint,
                 constants,
                 buffers,
             },
             fragment: {
-                module: this._getModule(fragmentSource),
+                module: this._getModule(fragmentSource, program.name),
                 entryPoint: program.fragment.entryPoint,
                 targets: blendModes,
                 constants,
             },
             primitive: {
                 topology,
-                cullMode: state.cullMode,
-                // Flip the winding when `flipY` inverted the projection (see setRenderTarget), so the two
-                // cancel and a front face stays a front face. The flag is part of the pipeline cache key.
-                frontFace: this._invertFrontFace ? 'cw' : 'ccw',
+                // Mirror WebGL's split: `gl.cullFace` is left at its `BACK` default, so the back is always
+                // the culled side. Taking this from `state.cullMode` instead folds the winding into *which
+                // side* is culled — the same triangles survive, but `@builtin(front_facing)` then reports
+                // the opposite of `gl_FrontFacing` for clockwise-wound geometry.
+                cullMode: state.culling ? 'back' : 'none',
+                // The winding is stated once, here, exactly as `gl.frontFace` does it. `flipY` inverts the
+                // projection (see setRenderTarget), so inverting the winding alongside it makes the two
+                // cancel and a front face stays a front face. Both flags are part of the pipeline cache key.
+                frontFace: state.clockwiseFrontFace !== this._invertFrontFace ? 'cw' : 'ccw',
             },
             layout,
             multisample: {
@@ -471,17 +542,18 @@ export class PipelineSystem implements System
         return pipeline;
     }
 
-    private _getModule(code: string): GPUShaderModule
+    private _getModule(code: string, name?: string): GPUShaderModule
     {
-        return this._moduleCache[code] || this._createModule(code);
+        return this._moduleCache[code] || this._createModule(code, name);
     }
 
-    private _createModule(code: string): GPUShaderModule
+    private _createModule(code: string, name?: string): GPUShaderModule
     {
         const device = this._gpu.device;
 
         this._moduleCache[code] = device.createShaderModule({
             code,
+            label: name ? `PIXI Shader Module (${name})` : 'PIXI Shader Module',
         });
 
         return this._moduleCache[code];
@@ -540,14 +612,23 @@ export class PipelineSystem implements System
     }
 
     /**
-     * Returns a hash of buffer names mapped to bind locations.
+     * Returns the buffer names to bind, one per vertex buffer slot.
      * This is used to bind the correct buffer to the correct location in the shader.
      * @param geometry - The geometry where to get the buffer names
      * @param program - The program where to get the buffer names
-     * @returns An object of buffer names mapped to the bind location.
+     * @returns The buffer names, indexed by vertex buffer slot.
      */
-    public getBufferNamesToBind(geometry: Geometry, program: GpuProgram): Record<string, string>
+    public getBufferNamesToBind(geometry: Geometry, program: GpuProgram): string[]
     {
+        // the keys must exist before the cache is read, or every new geometry and program pair would share key 0
+        if (!geometry._layoutKey)
+        {
+            ensureAttributes(geometry, program.attributeData);
+            this._generateBufferKey(geometry);
+        }
+
+        if (!program._attributeLocationsKey) this._generateAttributeLocationsKey(program);
+
         const key = (geometry._layoutKey << 16) | program._attributeLocationsKey;
 
         if (this._bindingNamesCache[key]) return this._bindingNamesCache[key];
@@ -555,7 +636,7 @@ export class PipelineSystem implements System
         const data = this._createVertexBufferLayouts(geometry, program);
 
         // now map the data to the buffers..
-        const bufferNamesToBind: Record<string, string> = Object.create(null);
+        const bufferNamesToBind: string[] = [];
 
         const attributeData = program.attributeData;
 
@@ -639,15 +720,58 @@ export class PipelineSystem implements System
         return vertexBuffersLayout;
     }
 
+    /**
+     * Reads the color attachment formats off a render target and interns the list. A one-attachment
+     * list joins to its bare format, so that target keeps the id it has always had; a depth-only
+     * target has an empty list.
+     * @param renderTarget - the render target being bound
+     */
+    private _setColorFormats(renderTarget: RenderTarget): void
+    {
+        const attachments = renderTarget.colorAttachments;
+        const formats = this._colorFormats;
+
+        formats.length = attachments.length;
+
+        for (let i = 0; i < attachments.length; i++)
+        {
+            formats[i] = attachments[i].texture.format;
+        }
+
+        this._colorFormatId = getColorFormatId(formats.join('|'));
+    }
+
+    /**
+     * Writes only the attachments the fragment shader has an output for: WebGPU rejects a non-zero
+     * write mask on a target the shader doesn't write, and leaving it alone is what a draw that
+     * doesn't output to it means. The program is part of the per-draw key, so this needs no key
+     * bits of its own.
+     * @param targets - the color targets, one per attachment
+     * @param program - the program whose fragment outputs decide which targets are written
+     * @param writeMask - the mask for every written target
+     */
+    private _applyFragmentOutputs(targets: GPUColorTargetState[], program: GpuProgram, writeMask: number): void
+    {
+        // null when the fragment entry point couldn't be read: write every target, as before
+        const outputs = program.fragmentOutputMask ?? -1;
+
+        for (let i = 0; i < targets.length; i++)
+        {
+            const written = (outputs & (1 << i)) !== 0;
+
+            targets[i].writeMask = written ? writeMask : 0;
+            if (!written) targets[i].blend = undefined;
+        }
+    }
+
     private _updatePipeHash(): void
     {
         const key = getGlobalStateKey(
             this._stencilMode,
             // normalize the raw sample count (1 or 4 — WebGPU's only renderable counts) to a
-            // true single bit, so it cannot spill into the colorTargetCount field above it
+            // true single bit, so it cannot spill into the field above it
             this._multisampleCount === 1 ? 0 : 1,
             this._colorMask,
-            this._colorTargetCount,
             this._depthStencilFormatData.index,
             this._colorFormatId,
             this._depthReadOnly ? 1 : 0,
@@ -664,7 +788,7 @@ export class PipelineSystem implements System
         this._gpu = null;
         (this._renderer as null) = null;
         (this._bindingNamesCache as null) = null;
-        (this._pipeStateCaches as null) = null;
+        this._pipeStateCaches = null;
         (this._moduleCache as null) = null;
     }
 }

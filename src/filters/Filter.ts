@@ -51,7 +51,9 @@ export interface FilterOptions
      * (default false)
      *
      * If given, the shader should have a uniform named `uBackTexture`, which is where the pixels of the
-     * area being rendered to can be sampled from.
+     * area being rendered to can be sampled from. It covers the same area as the input texture, so the
+     * same texture coordinates address both. When the filter's resolution differs from the target's,
+     * rounding can leave the two less than a pixel apart.
      */
     blendRequired?: boolean;
     /**
@@ -95,7 +97,7 @@ export type FilterAntialias = 'on' | 'off' | 'inherit';
  * .2. The target is measured using getGlobalBounds
  * (recursively go through all children and figure out how big the object is)
  * <br>
- * .3. Get the closest Po2 Textures from the texture pool
+ * .3. Get power of two or screen sized textures from the texture pool
  * <br>
  * .4. Render the target to that texture
  * <br>
