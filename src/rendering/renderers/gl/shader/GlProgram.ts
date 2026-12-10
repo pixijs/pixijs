@@ -1,4 +1,4 @@
-import { createIdFromString } from '../../shared/utils/createIdFromString';
+import { createIdFromString, removeIdFromString } from '../../shared/utils/createIdFromString';
 import { extractFragmentOutputMaskFromGlProgram } from './program/extractFragmentOutputMaskFromGlProgram';
 import { getMaxFragmentPrecision } from './program/getMaxFragmentPrecision';
 import { addProgramDefines } from './program/preprocessors/addProgramDefines';
@@ -207,6 +207,13 @@ export class GlProgram
     /** destroys the program */
     public destroy(): void
     {
+        // The id map is module-level: without this, every destroyed program's
+        // full vertex+fragment source stays reachable for the page's lifetime.
+        if (this.vertex && this.fragment)
+        {
+            removeIdFromString(`${this.vertex}:${this.fragment}`);
+        }
+
         (this.fragment as null) = null;
         (this.vertex as null) = null;
 
