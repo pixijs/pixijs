@@ -4,6 +4,7 @@ import { createIdFromString } from '../utils/createIdFromString';
 import { UNIFORM_TYPES_MAP, UNIFORM_TYPES_VALUES, type UniformData } from './types';
 import { getDefaultUniformValue } from './utils/getDefaultUniformValue';
 
+import type { BindGroup } from '../../gpu/shader/BindGroup';
 import type { BindResource } from '../../gpu/shader/BindResource';
 import type { Buffer } from '../buffer/Buffer';
 
@@ -140,6 +141,16 @@ export class UniformGroup<UNIFORMS extends { [key: string]: UniformData } = any>
      * @internal
      */
     public readonly _signature: number;
+    /**
+     * the uniform batch tick at which {@link UniformGroup#_batchBindGroup} was cached
+     * @internal
+     */
+    public _batchTick = 0;
+    /**
+     * the bind group cached for this uniform group in the current uniform batch tick
+     * @internal
+     */
+    public _batchBindGroup: BindGroup = null;
 
     // implementing the interface - UniformGroup are not destroyed
     public readonly destroyed = false;
