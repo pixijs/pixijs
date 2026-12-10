@@ -608,4 +608,213 @@ describe('EventBoundary', () =>
         expect(receivedEvents[0].button).toBe(0);
         expect(receivedEvents[0].buttons).toBe(1);
     });
+
+    describe('nested boundary', () =>
+    {
+        // stage > outer > { root > { pressed, sibling }, side }, with the boundary on root
+        function setup()
+        {
+            const stage = new Container();
+            const outer = stage.addChild(new Container());
+            const root = outer.addChild(new Container());
+            const pressed = root.addChild(graphicsWithRect(0, 0, 100, 100));
+            const sibling = root.addChild(graphicsWithRect(200, 0, 100, 100));
+            const side = outer.addChild(graphicsWithRect(600, 0, 100, 100));
+            const boundary = new EventBoundary(root);
+            const calls: string[] = [];
+            const targets = { stage, outer, root, pressed, sibling, side };
+
+            for (const target of Object.values(targets))
+            {
+                target.eventMode = 'static';
+            }
+
+            const types = [
+                'pointerupoutside', 'mouseupoutside', 'rightupoutside', 'touchendoutside',
+                'pointerleave', 'mouseleave', 'click', 'pointertap',
+            ];
+
+            for (const [name, target] of Object.entries(targets))
+            {
+                for (const type of types)
+                {
+                    target.addEventListener(type, () => calls.push(`${name} ${type}`));
+                }
+            }
+
+            function send(type: string, x: number, pointerType = 'mouse', button = 0)
+            {
+                const event = new FederatedPointerEvent(boundary);
+
+                event.pointerId = 1;
+                event.pointerType = pointerType;
+                event.button = button;
+                event.type = type;
+                event.global.set(x, 50);
+                boundary.mapEvent(event);
+            }
+
+            return { boundary, calls, send, stage, root };
+        }
+
+        it.each([
+            ['mouse', 0, 'mouseupoutside'],
+            ['mouse', 2, 'rightupoutside'],
+            ['pen', 0, 'mouseupoutside'],
+            ['touch', 0, 'touchendoutside'],
+        ])('should stop pointerupoutside at its root on a release over nothing (%s %i)', (pointerType, button, outside) =>
+        {
+            const { calls, send } = setup();
+
+            send('pointerdown', 50, pointerType, button);
+            calls.length = 0;
+            send('pointerup', 500, pointerType, button);
+
+            expect(calls).toEqual([
+                'pressed pointerupoutside', `pressed ${outside}`,
+                'root pointerupoutside', `root ${outside}`,
+            ]);
+        });
+
+        it.each([
+            ['mouse', 0, 'mouseupoutside'],
+            ['mouse', 2, 'rightupoutside'],
+            ['pen', 0, 'mouseupoutside'],
+            ['touch', 0, 'touchendoutside'],
+        ])('should stop pointerupoutside at its root on a release outside the canvas (%s %i)', (
+            pointerType, button, outside,
+        ) =>
+        {
+            const { calls, send } = setup();
+
+            send('pointerdown', 50, pointerType, button);
+            calls.length = 0;
+            send('pointerupoutside', 500, pointerType, button);
+
+            expect(calls).toEqual([
+                'pressed pointerupoutside', `pressed ${outside}`,
+                'root pointerupoutside', `root ${outside}`,
+            ]);
+        });
+
+        it('should still click the press target on a release over it', () =>
+        {
+            const { calls, send } = setup();
+
+            send('pointerdown', 50);
+            calls.length = 0;
+            send('pointerup', 50);
+
+            expect(calls).toEqual(['pressed click', 'root click', 'pressed pointertap', 'root pointertap']);
+        });
+
+        it('should stop pointerleave at its root when the pointer moves onto nothing', () =>
+        {
+            const { calls, send } = setup();
+
+            send('pointerover', 50);
+            calls.length = 0;
+            send('pointermove', 500);
+
+            expect(calls).toEqual([
+                'pressed pointerleave', 'pressed mouseleave',
+                'root pointerleave', 'root mouseleave',
+            ]);
+        });
+
+        it('should click the common ancestor on a release over a sibling', () =>
+        {
+            const { calls, send } = setup();
+
+            send('pointerdown', 50);
+            calls.length = 0;
+            send('pointerup', 250);
+
+            expect(calls).toEqual(['pressed pointerupoutside', 'pressed mouseupoutside', 'root click', 'root pointertap']);
+        });
+
+        it('should reach every container the press reached when the root moves down before the release', () =>
+        {
+            const { boundary, calls, send, stage, root } = setup();
+
+            boundary.rootTarget = stage;
+            send('pointerdown', 50);
+            boundary.rootTarget = root;
+            calls.length = 0;
+            send('pointerup', 500);
+
+            expect(calls).toEqual([
+                'pressed pointerupoutside', 'pressed mouseupoutside',
+                'root pointerupoutside', 'root mouseupoutside',
+                'outer pointerupoutside', 'outer mouseupoutside',
+                'stage pointerupoutside', 'stage mouseupoutside',
+            ]);
+        });
+
+        it('should stop at the root the press was made under when the root moves up before the release', () =>
+        {
+            const { boundary, calls, send, stage } = setup();
+
+            send('pointerdown', 50);
+            boundary.rootTarget = stage;
+            calls.length = 0;
+            send('pointerupoutside', 500);
+
+            expect(calls).toEqual([
+                'pressed pointerupoutside', 'pressed mouseupoutside',
+                'root pointerupoutside', 'root mouseupoutside',
+            ]);
+        });
+
+        it('should click the common ancestor above the old root when the root moves up before the release', () =>
+        {
+            const { boundary, calls, send, stage } = setup();
+
+            send('pointerdown', 50);
+            boundary.rootTarget = stage;
+            calls.length = 0;
+            send('pointerup', 650);
+
+            expect(calls).toEqual([
+                'pressed pointerupoutside', 'pressed mouseupoutside',
+                'root pointerupoutside', 'root mouseupoutside',
+                'outer click', 'stage click', 'outer pointertap', 'stage pointertap',
+            ]);
+        });
+
+        it('should reach every container the pointer entered when the root moves down before it leaves', () =>
+        {
+            const { boundary, calls, send, stage, root } = setup();
+
+            boundary.rootTarget = stage;
+            send('pointerover', 50);
+            boundary.rootTarget = root;
+            calls.length = 0;
+            send('pointermove', 500);
+
+            expect(calls).toEqual([
+                'pressed pointerleave', 'pressed mouseleave',
+                'root pointerleave', 'root mouseleave',
+                'outer pointerleave', 'outer mouseleave',
+                'stage pointerleave', 'stage mouseleave',
+            ]);
+        });
+
+        it('should still click a container above the old root that the release hit when the root moves up', () =>
+        {
+            const { boundary, calls, send, stage } = setup();
+
+            stage.hitArea = new Rectangle(0, 0, 1000, 100);
+            send('pointerdown', 50);
+            boundary.rootTarget = stage;
+            calls.length = 0;
+            send('pointerup', 900);
+
+            expect(calls).toEqual([
+                'pressed pointerupoutside', 'pressed mouseupoutside',
+                'root pointerupoutside', 'root mouseupoutside',
+                'stage click', 'stage pointertap',
+            ]);
+        });
+    });
 });
