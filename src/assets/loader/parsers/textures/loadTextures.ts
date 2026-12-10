@@ -50,6 +50,17 @@ export interface LoadTextureConfig
      * @default 'anonymous'
      */
     crossOrigin: ImageLike['crossOrigin'];
+    /**
+     * Maximum time in milliseconds to wait for a texture to load before giving up.
+     * A stalled fetch (for example a half-open connection after a brief network drop)
+     * never settles on its own, so without a timeout the load hangs forever and, when
+     * workers are used, every worker ends up stuck and no further texture can load.
+     * When the timeout fires the load rejects, the stuck worker is terminated and
+     * replaced, and queued loads can proceed. Set to `0` to wait indefinitely.
+     * Can be overridden per asset with `data.loadTimeout`.
+     * @default 30000
+     */
+    loadTimeout: number;
 }
 
 /**
@@ -57,23 +68,49 @@ export interface LoadTextureConfig
  * This function is designed to be used by a worker.
  * Part of WorkerManager!
  * @param url - The image to load an image bitmap for
+ * @param asset - Optional resolved asset containing additional texture source options
+ * @param timeout - Optional time in milliseconds after which a stalled fetch is aborted.
+ * 0 means no timeout.
  * @ignore
  */
-export async function loadImageBitmap(url: string, asset?: ResolvedAsset<TextureSourceOptions<any>>): Promise<ImageBitmap>
+export async function loadImageBitmap(
+    url: string,
+    asset?: ResolvedAsset<TextureSourceOptions<any>>,
+    timeout = 0,
+): Promise<ImageBitmap>
 {
-    const response = await DOMAdapter.get().fetch(url);
+    const controller = timeout > 0 ? new AbortController() : undefined;
+    const timer = controller ? setTimeout(() => controller.abort(), timeout) : undefined;
 
-    if (!response.ok)
+    try
     {
-        throw new Error(`[loadImageBitmap] Failed to fetch ${url}: `
-            + `${response.status} ${response.statusText}`);
+        const response = await DOMAdapter.get().fetch(url, controller ? { signal: controller.signal } : undefined);
+
+        if (!response.ok)
+        {
+            throw new Error(`[loadImageBitmap] Failed to fetch ${url}: `
+                + `${response.status} ${response.statusText}`);
+        }
+
+        const imageBlob = await response.blob();
+
+        return asset?.data?.alphaMode === 'premultiplied-alpha'
+            ? createImageBitmap(imageBlob, { premultiplyAlpha: 'none' })
+            : createImageBitmap(imageBlob);
     }
+    catch (e)
+    {
+        if (controller?.signal.aborted)
+        {
+            throw new Error(`[loadImageBitmap] Timed out loading ${url}`);
+        }
 
-    const imageBlob = await response.blob();
-
-    return asset?.data?.alphaMode === 'premultiplied-alpha'
-        ? createImageBitmap(imageBlob, { premultiplyAlpha: 'none' })
-        : createImageBitmap(imageBlob);
+        throw e;
+    }
+    finally
+    {
+        clearTimeout(timer);
+    }
 }
 
 /**
@@ -95,12 +132,15 @@ export async function loadImageBitmap(url: string, asset?: ResolvedAsset<Texture
  *    // we'll also disable the use of workers as it requires createImageBitmap
  *    preferCreateImageBitmap: true,
  *    crossOrigin: 'anonymous',
+ *    // Give up on a stalled load after 30s, so a dead connection cannot
+ *    // hang the worker pool forever. 0 waits indefinitely.
+ *    loadTimeout: 30000,
  * };
  * ```
  * @category assets
  * @advanced
  */
-export const loadTextures: LoaderParser<Texture, TextureSourceOptions, LoadTextureConfig> = {
+export const loadTextures: LoaderParser<Texture, TextureSourceOptions & LoadTextureConfig, LoadTextureConfig> = {
 
     /** used for deprecation purposes */
     name: 'loadTextures',
@@ -116,6 +156,7 @@ export const loadTextures: LoaderParser<Texture, TextureSourceOptions, LoadTextu
         preferWorkers: true,
         preferCreateImageBitmap: true,
         crossOrigin: 'anonymous',
+        loadTimeout: 30000,
     },
 
     test(url: string): boolean
@@ -123,19 +164,26 @@ export const loadTextures: LoaderParser<Texture, TextureSourceOptions, LoadTextu
         return checkDataUrl(url, validImageMIMEs) || checkExtension(url, validImageExtensions);
     },
 
-    async load(url: string, asset: ResolvedAsset<TextureSourceOptions>, loader: Loader): Promise<Texture>
+    async load(url: string, asset: ResolvedAsset<TextureSourceOptions & LoadTextureConfig>, loader: Loader): Promise<Texture>
     {
         let src: any = null;
 
-        if (globalThis.createImageBitmap && this.config.preferCreateImageBitmap)
+        // Per-asset overrides win over the parser config, so a single retry
+        // can opt out of workers (or raise the timeout) without changing
+        // the global settings.
+        const preferWorkers = asset.data?.preferWorkers ?? this.config.preferWorkers;
+        const preferCreateImageBitmap = asset.data?.preferCreateImageBitmap ?? this.config.preferCreateImageBitmap;
+        const loadTimeout = asset.data?.loadTimeout ?? this.config.loadTimeout;
+
+        if (globalThis.createImageBitmap && preferCreateImageBitmap)
         {
-            if (this.config.preferWorkers && await WorkerManager.isImageBitmapSupported())
+            if (preferWorkers && await WorkerManager.isImageBitmapSupported())
             {
-                src = await WorkerManager.loadImageBitmap(url, asset);
+                src = await WorkerManager.loadImageBitmap(url, asset, loadTimeout);
             }
             else
             {
-                src = await loadImageBitmap(url, asset);
+                src = await loadImageBitmap(url, asset, loadTimeout);
             }
         }
         else
@@ -161,11 +209,18 @@ export const loadTextures: LoaderParser<Texture, TextureSourceOptions, LoadTextu
             });
         }
 
+        const {
+            preferWorkers: _preferWorkers,
+            preferCreateImageBitmap: _preferCreateImageBitmap,
+            loadTimeout: _loadTimeout,
+            ...rest
+        } = asset.data ?? {};
+
         const base = new ImageSource({
             resource: src,
             alphaMode: 'premultiply-alpha-on-upload',
             resolution: asset.data?.resolution || getResolutionOfUrl(url),
-            ...asset.data,
+            ...rest,
         });
 
         return createTexture(base, loader, url);

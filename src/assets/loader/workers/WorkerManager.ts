@@ -25,6 +25,12 @@ class WorkerManagerClass
         [key: string]: {
             resolve: (...param: any[]) => void;
             reject: (...param: any[]) => void;
+            /** The worker running this request, so it can be terminated on timeout or reset. */
+            worker: Worker;
+            /** Timer that reclaims the worker if the request stalls, if a timeout was set. */
+            timeoutId?: ReturnType<typeof setTimeout>;
+            /** The URL being loaded, for timeout error messages. */
+            src: string;
         }
     };
     /** Pool of available workers ready for use */
@@ -35,6 +41,8 @@ class WorkerManagerClass
         arguments: any[];
         resolve: (...param: any[]) => void;
         reject: (...param: any[]) => void;
+        /** Milliseconds after which a stalled request is aborted, 0 means no timeout. */
+        timeout: number;
     }[];
 
     /** Whether the worker manager has been initialized */
@@ -95,6 +103,9 @@ class WorkerManagerClass
      * Loads an image as an ImageBitmap using a web worker.
      * @param src - The source URL or path of the image to load
      * @param asset - Optional resolved asset containing additional texture source options
+     * @param timeout - Optional time in milliseconds after which a stalled load is aborted.
+     * When a load times out its worker is terminated and replaced, so a stalled fetch
+     * can no longer deadlock the pool. 0 means no timeout.
      * @returns Promise that resolves to the loaded ImageBitmap
      * @example
      * ```typescript
@@ -102,9 +113,13 @@ class WorkerManagerClass
      * const bitmapWithOptions = await WorkerManager.loadImageBitmap('image.png', asset);
      * ```
      */
-    public loadImageBitmap(src: string, asset?: ResolvedAsset<TextureSourceOptions<any>>): Promise<ImageBitmap>
+    public loadImageBitmap(
+        src: string,
+        asset?: ResolvedAsset<TextureSourceOptions<any>>,
+        timeout = 0,
+    ): Promise<ImageBitmap>
     {
-        return this._run('loadImageBitmap', [src, asset?.data?.alphaMode]) as Promise<ImageBitmap>;
+        return this._run('loadImageBitmap', [src, asset?.data?.alphaMode], timeout) as Promise<ImageBitmap>;
     }
 
     /**
@@ -141,10 +156,18 @@ class WorkerManagerClass
 
             worker.addEventListener('message', (event: MessageEvent) =>
             {
+                // If the task was already settled (it timed out, or the manager
+                // was reset) the worker was terminated and must not go back
+                // into the pool.
+                const stillPending = this._resolveHash[event.data.uuid] !== undefined;
+
                 this._complete(event.data);
 
-                this._returnWorker(event.target as Worker);
-                this._next();
+                if (stillPending)
+                {
+                    this._returnWorker(event.target as Worker);
+                    this._next();
+                }
             });
         }
 
@@ -166,22 +189,53 @@ class WorkerManagerClass
      */
     private _complete(data: LoadImageBitmapResult): void
     {
-        if (!this._resolveHash[data.uuid])
+        const entry = this._resolveHash[data.uuid];
+
+        if (!entry)
         {
             // this can happen if the worker manager is reset before a task completes
             return;
         }
 
+        if (entry.timeoutId !== undefined)
+        {
+            clearTimeout(entry.timeoutId);
+        }
+
         if (data.error !== undefined)
         {
-            this._resolveHash[data.uuid].reject(data.error);
+            entry.reject(data.error);
         }
         else
         {
-            this._resolveHash[data.uuid].resolve(data.data);
+            entry.resolve(data.data);
         }
 
         delete this._resolveHash[data.uuid];
+    }
+
+    /**
+     * Aborts a stalled worker task: rejects its promise, terminates the worker
+     * and frees its pool slot so queued work can proceed with a fresh worker.
+     * Called when a task's timeout fires. Does nothing if the task already settled.
+     * @param uuid - The UUID of the stalled task
+     */
+    private _timeoutTask(uuid: number): void
+    {
+        const entry = this._resolveHash[uuid];
+
+        if (!entry) return;
+
+        delete this._resolveHash[uuid];
+
+        entry.reject(new Error(
+            `[WorkerManager.loadImageBitmap] Timed out loading ${entry.src}`,
+        ));
+
+        entry.worker.terminate();
+        this._createdWorkers = Math.max(0, this._createdWorkers - 1);
+
+        this._next();
     }
 
     /**
@@ -190,16 +244,18 @@ class WorkerManagerClass
      * Queues the task and processes it when a worker becomes available.
      * @param id - Identifier for the type of task to run
      * @param args - Arguments to pass to the worker
+     * @param timeout - Optional time in milliseconds after which a stalled task is aborted.
+     * The timer starts when the task is handed to a worker, not while it waits in the queue.
      * @returns Promise that resolves with the worker's result
      */
-    private async _run(id: string, args: any[]): Promise<any>
+    private async _run(id: string, args: any[], timeout = 0): Promise<any>
     {
         await this._initWorkers();
         // push into the queue...
 
         const promise = new Promise((resolve, reject) =>
         {
-            this._queue.push({ id, arguments: args, resolve, reject });
+            this._queue.push({ id, arguments: args, resolve, reject, timeout });
         });
 
         this._next();
@@ -229,12 +285,23 @@ class WorkerManagerClass
         const toDo = this._queue.pop();
 
         const id = toDo.id;
+        const uuid = UUID++;
 
-        this._resolveHash[UUID] = { resolve: toDo.resolve, reject: toDo.reject };
+        this._resolveHash[uuid] = {
+            resolve: toDo.resolve,
+            reject: toDo.reject,
+            worker,
+            src: toDo.arguments[0],
+        };
+
+        if (toDo.timeout > 0)
+        {
+            this._resolveHash[uuid].timeoutId = setTimeout(() => this._timeoutTask(uuid), toDo.timeout);
+        }
 
         worker.postMessage({
             data: toDo.arguments,
-            uuid: UUID++,
+            uuid,
             id,
         });
     }
@@ -258,16 +325,30 @@ class WorkerManagerClass
      */
     public reset(): void
     {
-        // Terminate all workers
+        // Terminate all workers, idle and busy alike. A worker stuck on a
+        // stalled fetch is popped out of the pool, so it has to be terminated
+        // here too or it leaks in the background forever.
         this._workerPool.forEach((worker) => worker.terminate());
         this._workerPool.length = 0;
 
         // Reject pending promises
-        Object.values(this._resolveHash).forEach(({ reject }) =>
+        Object.values(this._resolveHash).forEach((entry) =>
+        {
+            if (entry.timeoutId !== undefined)
+            {
+                clearTimeout(entry.timeoutId);
+            }
+
+            entry.worker.terminate();
+            entry.reject?.(new Error('WorkerManager has been reset before completion'));
+        });
+        this._resolveHash = {};
+
+        // Reject anything still waiting for a worker, or those promises hang forever.
+        this._queue.forEach(({ reject }) =>
         {
             reject?.(new Error('WorkerManager has been reset before completion'));
         });
-        this._resolveHash = {};
         this._queue.length = 0;
 
         this._initialized = false;
