@@ -74,7 +74,7 @@ const myText = new Text({
 });
 
 // change resolution
-myText.resolution = 1; // Reset to default
+myText.resolution = 1; // Use a fixed resolution of 1.
 ```
 
 ## Mipmaps
