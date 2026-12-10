@@ -1,4 +1,5 @@
 import '~/environment-browser/browserAll';
+import { CanvasPool } from '~/rendering/renderers/shared/texture/CanvasPool';
 import { CanvasTextGenerator } from '~/scene/text/canvas/CanvasTextGenerator';
 import { TextStyle } from '~/scene/text/TextStyle';
 
@@ -49,5 +50,25 @@ describe('CanvasTextGenerator', () =>
 
         expect(black).toBe(0);
         expect(red).toBeGreaterThan(0);
+    });
+
+    it('should request willReadFrequently canvases from the pool', () =>
+    {
+        // Regression test: without willReadFrequently, Firefox's GPU-accelerated 2D canvas
+        // can hand texImage2D a stale or blank snapshot of a freshly drawn text canvas,
+        // making Text objects intermittently render blank.
+        const getCanvasSpy = jest.spyOn(CanvasPool, 'getOptimalCanvasAndContext');
+        const { canvasAndContext } = CanvasTextGenerator.getCanvasAndContext({ text: 'hello', style: new TextStyle() });
+
+        CanvasTextGenerator.returnCanvasAndContext(canvasAndContext);
+
+        expect(getCanvasSpy).toHaveBeenCalledWith(
+            expect.any(Number),
+            expect.any(Number),
+            expect.any(Number),
+            expect.objectContaining({ willReadFrequently: true })
+        );
+
+        getCanvasSpy.mockRestore();
     });
 });

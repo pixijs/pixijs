@@ -90,7 +90,11 @@ class CanvasTextGeneratorClass
         const width = Math.ceil(Math.ceil((Math.max(1, measured.width) + (padding * 2))) * resolution);
         const height = Math.ceil(Math.ceil((Math.max(1, measured.height) + (padding * 2))) * resolution);
 
-        const canvasAndContext = CanvasPool.getOptimalCanvasAndContext(width, height);
+        // willReadFrequently keeps text canvases in software rasterization. Without it, Firefox's
+        // GPU-accelerated 2D canvas can hand texImage2D a stale or blank snapshot of a freshly drawn
+        // canvas, making Text objects intermittently render blank. It also matches how these canvases
+        // are used: they are read back with getImageData when trimming.
+        const canvasAndContext = CanvasPool.getOptimalCanvasAndContext(width, height, 1, { willReadFrequently: true });
 
         this._renderTextToCanvas(style, padding, resolution, canvasAndContext, measured);
 
