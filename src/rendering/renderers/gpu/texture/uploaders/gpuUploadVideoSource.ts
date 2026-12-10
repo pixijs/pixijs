@@ -9,9 +9,15 @@ export const gpuUploadVideoResource = {
 
     type: 'video',
 
-    upload(source: VideoSource, gpuTexture: GPUTexture, gpu: GPU, originZOverride?: number)
+    upload(
+        source: VideoSource,
+        gpuTexture: GPUTexture,
+        gpu: GPU,
+        originZOverride?: number,
+        colorSpace?: PredefinedColorSpace
+    )
     {
-        gpuUploadImageResource.upload(source, gpuTexture, gpu, originZOverride);
+        gpuUploadImageResource.upload(source, gpuTexture, gpu, originZOverride, colorSpace);
     }
 } as GpuTextureUploader<VideoSource>;
 
