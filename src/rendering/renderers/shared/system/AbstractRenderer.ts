@@ -7,6 +7,7 @@ import { deprecation, v8_0_0 } from '../../../../utils/logging/deprecation';
 import { GlobalResourceRegistry } from '../../../../utils/pool/GlobalResourceRegistry';
 import { EventEmitter } from '../../../../utils/utils';
 import { CLEAR } from '../../gl/const';
+import { CanvasSource } from '../texture/sources/CanvasSource';
 import { SystemRunner } from './SystemRunner';
 
 import type { ColorSource, RgbaArray } from '../../../../color/Color';
@@ -21,6 +22,7 @@ import type { GenerateTextureOptions, GenerateTextureSystem } from '../extract/G
 import type { PipeConstructor } from '../instructions/RenderPipe';
 import type { RenderSurface } from '../renderTarget/RenderTargetSystem';
 import type { Texture } from '../texture/Texture';
+import type { CanvasView, CanvasViewOptions } from '../view/CanvasView';
 import type { ViewSystem, ViewSystemDestroyOptions } from '../view/ViewSystem';
 import type { SharedRendererOptions } from './SharedSystems';
 import type { System, SystemConstructor } from './System';
@@ -92,13 +94,27 @@ export interface RenderOptions extends ClearOptions
 export interface ClearOptions
 {
     /**
-     * The render target to render. if this target is a canvas and  you are using the WebGL renderer,
-     * please ensure you have set `multiView` to `true` on renderer.
+     * The render target to render to: a canvas, a texture, or a render target
+     *
+     * To target a canvas other than the renderer's own, init the renderer with `multiView: true`. WebGL
+     * needs it and WebGPU ignores it. On WebGPU, a canvas not registered with {@link AbstractRenderer#addView}
+     * is transparent when the background alpha is below 1. Pass a {@link CanvasSource} to set
+     * `transparent` yourself.
      */
     target?: RenderSurface;
-    /** The color to clear with. */
+    /**
+     * The color to clear with
+     *
+     * When rendering to a canvas, and always for {@link AbstractRenderer#clear}, defaults to the
+     * renderer's background color.
+     */
     clearColor?: ColorSource;
-    /** The clear mode to use. */
+    /**
+     * The clear mode to use
+     *
+     * When rendering to the renderer's own canvas, defaults to the background's `clearBeforeRender`.
+     * Other targets, other canvases included, and {@link AbstractRenderer#clear} default to clearing everything.
+     */
     clear?: CLEAR_OR_BOOL
 
     /**
@@ -146,7 +162,9 @@ const defaultRunners = [
     'render',
     'update',
     'postrender',
-    'prerender'
+    'prerender',
+    'viewAdded',
+    'viewRemoved'
 ] as const;
 
 type DefaultRunners = typeof defaultRunners[number];
@@ -364,17 +382,35 @@ export class AbstractRenderer<
 
         options.target ||= this.view.renderTarget;
 
-        // TODO: we should eventually fix events so that it can handle multiple canvas elements
         if (options.target === this.view.renderTarget)
         {
+            // skips the getRenderTarget lookup; the main view is always a canvas
             // TODO get rid of this
             this._lastObjectRendered = options.container;
-
             options.clearColor ??= this.background.colorRgba;
             options.clear ??= this.background.clearBeforeRender;
         }
+        else
+        {
+            const renderer = this as unknown as Renderer;
+            const renderTarget = renderer.renderTarget.getRenderTarget(options.target);
 
-        if (options.clearColor)
+            if (renderTarget === this.view.renderTarget)
+            {
+                // TODO get rid of this
+                this._lastObjectRendered = options.container;
+                options.clear ??= this.background.clearBeforeRender;
+            }
+
+            // canvases clear to the background like the main view; only the main canvas follows
+            // clearBeforeRender, so other canvases clear by default and their clearColor shows
+            if (renderTarget.colorTexture instanceof CanvasSource)
+            {
+                options.clearColor ??= this.background.colorRgba;
+            }
+        }
+
+        if (options.clearColor !== undefined && options.clearColor !== null)
         {
             const isRGBAArray = Array.isArray(options.clearColor) && options.clearColor.length === 4;
 
@@ -423,7 +459,9 @@ export class AbstractRenderer<
     }
 
     /**
-     * Clears the render target.
+     * Clears a render target, by default the one currently bound
+     *
+     * Between renders it clears any target, e.g. a secondary canvas. During a render it clears the bound one.
      * @param options - The options to use when clearing the render target.
      * @param options.target - The render target to clear.
      * @param options.clearColor - The color to clear with.
@@ -436,7 +474,8 @@ export class AbstractRenderer<
         const renderer = this as unknown as Renderer;
 
         options.target ||= renderer.renderTarget.renderTarget;
-        options.clearColor ||= this.background.colorRgba;
+        // ??= so a clearColor of 0 (black) is honored
+        options.clearColor ??= this.background.colorRgba;
         options.clear ??= CLEAR.ALL;
 
         const { clear, clearColor, target, mipLevel, layer } = options;
@@ -517,6 +556,52 @@ export class AbstractRenderer<
     get screen(): Rectangle
     {
         return this.view.screen;
+    }
+
+    /**
+     * The canvases the renderer draws to, with the main view at index 0
+     * @advanced
+     */
+    get views(): readonly CanvasView[]
+    {
+        return this.view.views;
+    }
+
+    /**
+     * Registers an additional canvas with the renderer (multiView)
+     *
+     * Rendering to a canvas only needs `target`; registering it also gives the canvas its own events,
+     * accessibility and DOM elements, each scoped to the container last rendered to it.
+     * Init the renderer with `multiView: true` first. WebGL throws here without it. WebGPU ignores it, but
+     * WebGPU-first code needs it when the renderer falls back to WebGL. With an {@link Application}, use
+     * {@link Application#addView}.
+     * @example
+     * ```ts
+     * const renderer = await autoDetectRenderer({ multiView: true });
+     * const view = renderer.addView({ canvas: secondCanvas });
+     *
+     * renderer.render({ container: sceneB, target: secondCanvas });
+     * ```
+     * @param options - The options describing the view to register.
+     * @returns The registered view.
+     * @advanced
+     */
+    public addView(options: CanvasViewOptions): CanvasView
+    {
+        return this.view.addView(options);
+    }
+
+    /**
+     * Removes a view registered with {@link AbstractRenderer#addView}
+     *
+     * Leaves the canvas element where it is, and destroys its canvas source if `addView` created it, so the
+     * renderer stops holding the canvas. Does nothing for an unregistered view or the main view.
+     * @param view - The view to remove.
+     * @advanced
+     */
+    public removeView(view: CanvasView): void
+    {
+        this.view.removeView(view);
     }
 
     /**

@@ -22,7 +22,7 @@ Every option `app.init(options)` accepts, with its default and the v8 behaviour 
 | `backgroundColor` | `ColorSource` | `0x000000` | Clear colour; any `ColorSource`. |
 | `background` | `ColorSource` | — | Alias for `backgroundColor`; wins if both are set. |
 | `backgroundAlpha` | `number` | `1` | **Cannot be changed after init**: the canvas is allocated with or without alpha from this value. Set `< 1` now if you may ever need transparency. |
-| `clearBeforeRender` | `boolean` | `true` | Disable only if you draw a full-frame background yourself. |
+| `clearBeforeRender` | `boolean` | `true` | Clears the main canvas only; views from `addView` still clear unless given `clear: false`. Disable only if you draw a full-frame background yourself. |
 
 ## Renderer preference
 
@@ -54,9 +54,9 @@ Manual loops and the ticker API: [ticker](../ticker.md#app-lifecycle-and-manual-
 
 | Option | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `resizeTo` | `Window \| HTMLElement` | `null` | `window` uses the viewport; an element uses `clientWidth`/`clientHeight`. |
+| `resizeTo` | `Window \| HTMLElement` | `null` | `window` uses the viewport; an element uses its content box (`clientWidth`/`clientHeight` minus padding) and gives the canvas `display: block`. |
 
-The plugin listens only for `resize` on `window`; resizing to an element that changes size on its own, and laying out on resize: [application](../application.md#resizeplugin).
+The plugin follows `window` on `resize` events and an element with a `ResizeObserver`. The element's size must come from the layout, not the canvas inside it; a `flex: 1` item or grid `1fr` row needs `min-width: 0; min-height: 0` to shrink. Laying out on resize: [application](../application.md#resizeplugin).
 
 ## Culler (CullerPluginOptions)
 
@@ -106,7 +106,7 @@ Top-level `accessibilityOptions`; the full API is in [accessibility](../accessib
 | `premultipliedAlpha` | `boolean` | `true` | Tells the compositor the buffer is premultiplied; changes blending math. |
 | `preserveDrawingBuffer` | `boolean` | `false` | Required for `canvas.toDataURL()` / `canvas.toBlob()` to capture arbitrary frames. |
 | `preferWebGLVersion` | `1 \| 2` | `2` | WebGL1 is a legacy fallback. |
-| `multiView` | `boolean` | `false` | Render to multiple canvases from one renderer. |
+| `multiView` | `boolean` | `false` | Lets one renderer draw to several canvases. Pass it whenever you use `app.addView()`: it can't be enabled after init, WebGL's `addView` throws without it, and a WebGPU preference can fall back to WebGL. See [application](../application.md#multiple-canvases-multiview). |
 | `useBackBuffer` | `boolean` | `false` | Render to an intermediate texture. Required for advanced blend modes and filters that sample the backdrop; enables `antialias` on the back buffer independently of the context. |
 
 ## WebGPU-only options

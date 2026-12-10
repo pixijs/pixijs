@@ -1,11 +1,14 @@
-import { type Renderer } from '../rendering/renderers/types';
 import { UPDATE_PRIORITY } from '../ticker/const';
 import { Ticker } from '../ticker/Ticker';
+
+import type { CanvasSource } from '../rendering/renderers/shared/texture/sources/CanvasSource';
 
 /**
  * CanvasObserver class synchronizes the DOM element's transform with the canvas size and position.
  * It uses ResizeObserver for efficient updates and requestAnimationFrame for fallback.
  * This ensures that the DOM element is always correctly positioned and scaled relative to the canvas.
+ *
+ * It follows the canvas and resolution of the canvas source it is given.
  * @internal
  */
 export class CanvasObserver
@@ -18,8 +21,8 @@ export class CanvasObserver
     private _canvas: HTMLCanvasElement;
     /** The DOM element that will be transformed based on the canvas size and position. */
     private readonly _domElement: HTMLElement;
-    /** The renderer instance that this observer is associated with. */
-    private readonly _renderer: Renderer;
+    /** The canvas source whose canvas and resolution the DOM element follows */
+    private _source: CanvasSource;
     /** The last scale values applied to the DOM element, used to avoid unnecessary updates. */
     private _lastScaleX: number;
     /** The last scale values applied to the DOM element, used to avoid unnecessary updates. */
@@ -27,12 +30,12 @@ export class CanvasObserver
     /** A flag to indicate whether the observer is attached to the Ticker for continuous updates. */
     private _tickerAttached = false;
 
-    constructor(options: { domElement: HTMLElement; renderer: Renderer })
+    constructor(options: { domElement: HTMLElement; source: CanvasSource })
     {
         this._domElement = options.domElement;
-        this._renderer = options.renderer;
+        this._source = options.source;
 
-        const canvas = this._renderer.canvas;
+        const canvas = this._source.resource as HTMLCanvasElement;
 
         // Only a canvas element can be measured and observed
         if (globalThis.OffscreenCanvas && canvas instanceof OffscreenCanvas) return;
@@ -69,8 +72,8 @@ export class CanvasObserver
         const contentWidth = this._canvas.width;
         const contentHeight = this._canvas.height;
 
-        const sx = (rect.width / contentWidth) * this._renderer.resolution;
-        const sy = (rect.height / contentHeight) * this._renderer.resolution;
+        const sx = (rect.width / contentWidth) * this._source.resolution;
+        const sy = (rect.height / contentHeight) * this._source.resolution;
         const tx = rect.left;
         const ty = rect.top;
 
@@ -105,8 +108,8 @@ export class CanvasObserver
 
                     const contentWidth = this.canvas.width;
                     const contentHeight = this.canvas.height;
-                    const sx = (entry.contentRect.width / contentWidth) * this._renderer.resolution;
-                    const sy = (entry.contentRect.height / contentHeight) * this._renderer.resolution;
+                    const sx = (entry.contentRect.width / contentWidth) * this._source.resolution;
+                    const sy = (entry.contentRect.height / contentHeight) * this._source.resolution;
 
                     // Only refetch position if scale actually changed
                     const needsUpdate = this._lastScaleX !== sx || this._lastScaleY !== sy;
@@ -142,7 +145,7 @@ export class CanvasObserver
         }
 
         (this._domElement as null) = null;
-        (this._renderer as null) = null;
+        this._source = null;
         this._canvas = null;
         this._tickerAttached = false;
         this._lastTransform = '';

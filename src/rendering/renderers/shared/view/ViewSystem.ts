@@ -2,18 +2,25 @@ import { DOMAdapter } from '../../../../environment/adapter';
 import { ExtensionType } from '../../../../extensions/Extensions';
 import { Rectangle } from '../../../../maths/shapes/Rectangle';
 import { deprecation, v8_0_0 } from '../../../../utils/logging/deprecation';
+import { warn } from '../../../../utils/logging/warn';
 import { type Renderer, type RendererOptions, RendererType } from '../../types';
 import { RenderTarget } from '../renderTarget/RenderTarget';
 import { CanvasPool } from '../texture/CanvasPool';
+import { CanvasSource } from '../texture/sources/CanvasSource';
 import { TexturePool } from '../texture/TexturePool';
-import { getCanvasTexture } from '../texture/utils/getCanvasTexture';
+import { getCanvasTexture, hasCachedCanvasTexture } from '../texture/utils/getCanvasTexture';
+import { CanvasView } from './CanvasView';
 
 import type { ICanvas } from '../../../../environment/canvas/ICanvas';
+import type { Size } from '../../../../maths/misc/Size';
 import type { TypeOrBool } from '../../../../scene/container/destroyTypes';
+import type { WebGLRenderer } from '../../gl/WebGLRenderer';
+import type { RenderSurface } from '../renderTarget/RenderTargetSystem';
+import type { RenderOptions } from '../system/AbstractRenderer';
 import type { System } from '../system/System';
 import type { TEXTURE_FORMATS } from '../texture/const';
-import type { CanvasSource } from '../texture/sources/CanvasSource';
 import type { Texture } from '../texture/Texture';
+import type { CanvasViewOptions } from './CanvasView';
 
 /**
  * Options passed to the ViewSystem
@@ -40,7 +47,7 @@ export interface ViewSystemOptions
      */
     view?: ICanvas;
     /**
-     * Resizes renderer view in CSS pixels to allow for resolutions other than 1.
+     * Resizes canvas view in CSS pixels to allow for resolutions other than 1.
      *
      * This is only supported for HTMLCanvasElement
      * and will be ignored if the canvas is an OffscreenCanvas.
@@ -84,8 +91,7 @@ export interface ViewSystemDestroyOptions
 }
 
 /**
- * The view system manages the main canvas that is attached to the DOM.
- * This main role is to deal with how the holding the view reference and dealing with how it is resized.
+ * Manages the renderer's main canvas and any extra canvases registered with {@link ViewSystem#addView}
  * @category rendering
  * @advanced
  */
@@ -131,6 +137,40 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
 
     /** The texture that is used to draw the canvas to the screen. */
     public texture: Texture<CanvasSource>;
+
+    private readonly _views: CanvasView[] = [];
+    /** Each view keyed by its canvas source, for {@link ViewSystem#viewForTarget} */
+    private readonly _viewBySource = new Map<CanvasSource, CanvasView>();
+    /** Each view's source 'destroy' handler, kept so removeView and destroy can detach it */
+    private readonly _viewDestroyHandlers: Map<CanvasView, () => void> = new Map();
+    /**
+     * Sources addView created for a canvas with no cached texture, destroyed on removeView so the
+     * module-level canvas texture cache stops pinning the canvas
+     */
+    private readonly _createdSources = new Set<CanvasSource>();
+    /**
+     * The CSS size of each canvas whose source removeView destroyed. A new source reads the canvas's pixel
+     * size as its CSS size, so without this, adding the canvas again at resolution 2 would double it.
+     */
+    private readonly _releasedSizes = new WeakMap<ICanvas, Size>();
+    private _activeView: CanvasView | null = null;
+
+    /** The canvases the renderer draws to, with the main view at index 0 */
+    public get views(): readonly CanvasView[]
+    {
+        return this._views;
+    }
+
+    /**
+     * The view the current render draws to, or null when the target isn't a registered canvas
+     *
+     * Set in prerender, before the WebGL back buffer swaps `options.target`, and kept until the next
+     * render, so postrender hooks read it too.
+     */
+    public get activeView(): CanvasView | null
+    {
+        return this._activeView;
+    }
 
     /**
      * Whether CSS dimensions of canvas view should be resized to screen dimensions automatically.
@@ -221,6 +261,10 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
             isRoot: true,
         });
 
+        // so `render({ target: renderer.canvas })` resolves to this render target instead of a duplicate
+        this._renderer.renderTarget.registerRenderTarget(this.canvas, this.renderTarget);
+        this._renderer.renderTarget.registerRenderTarget(this.texture.source, this.renderTarget);
+
         this.texture.source.transparent = (options as RendererOptions).backgroundAlpha < 1;
 
         // the pools follow every change of pixel size, the resolution setter's included
@@ -229,6 +273,25 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
         this.resolution = options.resolution;
 
         this._updateScreenSize();
+
+        const rendererOptions = options as RendererOptions;
+
+        // the per-canvas systems (events, accessibility, DOM) already listen to viewAdded, so this sets
+        // up their main-canvas state. Accessibility's enabledByDefault/activateOnTab still decide when it activates.
+        const mainView = new CanvasView({
+            canvas: this.canvas,
+            source: this.texture.source,
+            renderTarget: this.renderTarget,
+            isMain: true,
+            events: true,
+            accessibility: true,
+            dom: true,
+            eventFeatures: rendererOptions.eventFeatures,
+        });
+
+        this._views.push(mainView);
+        this._viewBySource.set(mainView.source, mainView);
+        this._renderer.runners.viewAdded.emit(mainView);
     }
 
     /**
@@ -246,6 +309,186 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
 
         this.screen.width = this.texture.frame.width;
         this.screen.height = this.texture.frame.height;
+    }
+
+    /**
+     * Registers an additional canvas with the renderer (multiView)
+     *
+     * Registering a canvas that already backs a view returns that view. Destroying the canvas's source
+     * removes the view. Throws on a WebGL renderer created without `multiView: true`.
+     * @param options - The options describing the view to register.
+     * @returns The registered view.
+     * @advanced
+     */
+    public addView(options: CanvasViewOptions): CanvasView
+    {
+        // without multiView every canvas target binds the main canvas's framebuffer, so the added view
+        // would draw over the main canvas and leave its own canvas blank
+        if (this._renderer.type === RendererType.WEBGL && !(this._renderer as WebGLRenderer).context.multiView)
+        {
+            throw new Error('ViewSystem.addView: WebGL can only render to added canvases when created with '
+                + 'multiView: true. Pass multiView: true to init(); WebGPU ignores it.');
+        }
+
+        const resolution = options.resolution ?? this.resolution;
+        const autoDensity = options.autoDensity ?? this.autoDensity;
+        const canvas = options.canvas ?? DOMAdapter.get().createCanvas();
+        const createsSource = !hasCachedCanvasTexture(canvas);
+
+        const renderTarget = this._renderer.renderTarget.getRenderTarget(canvas);
+        const source = renderTarget.colorTexture;
+
+        if (!(source instanceof CanvasSource))
+        {
+            throw new Error('ViewSystem.addView: the target render surface is not canvas-backed');
+        }
+
+        // one canvas backs one view: _viewBySource is keyed by source
+        const existingView = this._viewBySource.get(source);
+
+        if (existingView)
+        {
+            // #if _DEBUG
+            warn('ViewSystem.addView: that canvas already backs a view. Each view needs its own canvas.');
+            // #endif
+
+            return existingView;
+        }
+
+        source.autoDensity = autoDensity;
+
+        // WebGPU reads antialias / transparent only when it creates the canvas's gpu render target
+        const antialias = options.antialias ?? this.antialias;
+        const transparent = options.transparent ?? (this._renderer.background.alpha < 1);
+
+        source.antialias = antialias;
+        source.transparent = transparent;
+
+        // a canvas already rendered to has a gpu render target built without these flags; drop it
+        // so the next render rebuilds it
+        this._renderer.renderTarget.invalidateGpuRenderTarget(renderTarget);
+
+        const releasedSize = createsSource ? this._releasedSizes.get(canvas) : undefined;
+
+        source.resize(releasedSize?.width ?? source.width, releasedSize?.height ?? source.height, resolution);
+
+        const view = new CanvasView({
+            canvas,
+            source,
+            renderTarget,
+            isMain: false,
+            events: options.events ?? true,
+            accessibility: options.accessibility ?? true,
+            dom: options.dom ?? true,
+            eventFeatures: options.eventFeatures,
+        });
+
+        // kept so removeView/destroy can detach it; the user's canvas can outlive the view
+        const onSourceDestroy = (): void => this.removeView(view);
+
+        source.once('destroy', onSourceDestroy);
+        this._viewDestroyHandlers.set(view, onSourceDestroy);
+
+        if (createsSource) this._createdSources.add(source);
+
+        this._views.push(view);
+        this._viewBySource.set(source, view);
+        this._renderer.runners.viewAdded.emit(view);
+
+        return view;
+    }
+
+    /**
+     * Removes a view registered with {@link ViewSystem#addView}
+     *
+     * Leaves the canvas element where it is. Destroys the canvas's source if {@link ViewSystem#addView}
+     * created it, so the renderer stops holding the canvas; a source that already existed, such as one from
+     * rendering to the canvas before `addView`, is kept. Does nothing for an unregistered view or the main
+     * view, which lives as long as the renderer.
+     * @param view - The view to remove.
+     * @advanced
+     */
+    public removeView(view: CanvasView): void
+    {
+        // only destroy() can tear down the main view: its render target is never released and its
+        // EventsTicker listener is removed only there
+        if (view.isMain)
+        {
+            // #if _DEBUG
+            warn('ViewSystem.removeView: the main view cannot be removed; it is torn down only by destroy().');
+            // #endif
+
+            return;
+        }
+
+        const index = this._views.indexOf(view);
+
+        if (index === -1) return;
+
+        this._views.splice(index, 1);
+        this._viewBySource.delete(view.source);
+
+        const onSourceDestroy = this._viewDestroyHandlers.get(view);
+
+        if (onSourceDestroy)
+        {
+            view.source.off('destroy', onSourceDestroy);
+            this._viewDestroyHandlers.delete(view);
+        }
+
+        // frees the render target but not its CanvasSource
+        this._renderer.renderTarget.releaseRenderTarget(view.canvas);
+        view.destroy();
+
+        this._renderer.runners.viewRemoved.emit(view);
+
+        // evicts the canvas from getCanvasTexture's module-level cache. A source its owner destroyed
+        // gets here through the view's 'destroy' listener, already destroyed
+        if (this._createdSources.delete(view.source) && !view.source.destroyed)
+        {
+            this._releasedSizes.set(view.canvas, { width: view.source.width, height: view.source.height });
+            view.source.destroy();
+        }
+    }
+
+    /**
+     * Resolves {@link ViewSystem#activeView} and records the container rendered to it in the view's
+     * `lastObjectRendered`
+     *
+     * Runs before the WebGL back buffer swaps `options.target` in `renderStart`, while the original
+     * target is still set.
+     * @param options - the options the renderer was called with
+     */
+    public prerender(options: RenderOptions): void
+    {
+        const view = options.target ? this.viewForTarget(options.target) : (this._views[0] ?? null);
+
+        if (view) view.lastObjectRendered = options.container;
+
+        this._activeView = view;
+    }
+
+    /**
+     * Maps a `render()` call's target to a registered view
+     *
+     * Call it with the target from a `prerender` hook; the back buffer swaps `options.target` in
+     * `renderStart`.
+     * @param target - The render surface the render targeted.
+     * @returns The matching view, or null when the target is not a registered on-screen canvas.
+     * @internal
+     */
+    public viewForTarget(target: RenderSurface): CanvasView | null
+    {
+        if (target === this.renderTarget)
+        {
+            return this._views[0] ?? null;
+        }
+
+        const source = this._renderer.renderTarget.getRenderTarget(target).colorTexture;
+
+        if (!(source instanceof CanvasSource)) return null;
+
+        return this._viewBySource.get(source) ?? null;
     }
 
     /**
@@ -269,6 +512,20 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
 
         TexturePool.removeScreen(this._renderer.uid);
         CanvasPool.removeScreen(this._renderer.uid);
+
+        // lets the per-canvas systems clean up; the users' canvases are not destroyed
+        for (let i = this._views.length - 1; i >= 0; i--)
+        {
+            this._views[i].destroy();
+            this._renderer.runners.viewRemoved.emit(this._views[i]);
+        }
+
+        this._views.length = 0;
+        this._viewBySource.clear();
+
+        // detach: a user-supplied canvas can outlive the renderer
+        this._viewDestroyHandlers.forEach((handler, view) => view.source.off('destroy', handler));
+        this._viewDestroyHandlers.clear();
 
         this.texture.destroy();
 

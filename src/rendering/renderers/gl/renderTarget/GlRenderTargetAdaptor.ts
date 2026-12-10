@@ -579,23 +579,34 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
             clear = clear ? CLEAR.ALL : CLEAR.NONE;
         }
 
-        // which attachments clear, one bit each; none on a depth-only target
-        const attachments = renderTarget.colorAttachments;
+        // which attachments clear, one bit each; none on a depth-only target. With no target (clear()
+        // before the first render) the bound framebuffer is cleared
+        const attachments = renderTarget?.colorAttachments;
         let colorMask = 0;
 
-        if (clear & CLEAR.COLOR)
+        if (attachments && (clear & CLEAR.COLOR))
         {
             for (let i = 0; i < attachments.length; i++)
             {
                 if (attachments[i].loadOp !== 'load') colorMask |= 1 << i;
             }
-        }
 
-        if (!colorMask) clear &= ~CLEAR.COLOR;
+            if (!colorMask) clear &= ~CLEAR.COLOR;
+        }
 
         if (!clear) return;
 
         const gl = this._renderer.gl;
+        const renderTargetSystem = this._renderTargetSystem;
+        const glRenderTarget = renderTarget ? renderTargetSystem.getGpuRenderTarget(renderTarget) : null;
+
+        // outside a render no pass has bound the target. During one the open pass's framebuffer stays bound,
+        // as before multi-view: rebinding would send the rest of the pass to the named target
+        // eslint-disable-next-line dot-notation
+        if (glRenderTarget && renderTargetSystem['_renderingDepth'] === 0)
+        {
+            this.bindFramebuffer(glRenderTarget.framebuffer);
+        }
 
         // gl.clear's depth write is masked by gl.depthMask, which 2D rendering
         // (State.for2d) leaves disabled — force it on for the clear, then restore
@@ -605,14 +616,12 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
 
         if (clear & CLEAR.COLOR)
         {
-            const glRenderTarget = this._renderTargetSystem.getGpuRenderTarget(renderTarget);
-
             // gl.clear knows one colour, clears every attachment, and rejects an integer one outright, so it
             // only serves a target with one non-integer attachment. Anything else clears each attachment on
             // its own, to its own value, with the clearBuffer call its format takes. WebGL2 only: WebGL1 has
             // no clearBuffer, so it clears all or none. clearBuffer* reaches the bound framebuffer, so only
             // while this target is the bound one
-            const eachAlone = this._renderer.context.webGLVersion === 2
+            const eachAlone = glRenderTarget && this._renderer.context.webGLVersion === 2
                 && (attachments.length > 1 || isIntegerFormat(attachments[0].texture.format));
 
             if (eachAlone && glRenderTarget.framebuffer === this._boundFramebuffer)
@@ -628,7 +637,7 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
             }
             else
             {
-                const color = attachments[0].clearValue ?? clearColor ?? this._renderTargetSystem.defaultClearColor;
+                const color = attachments?.[0].clearValue ?? clearColor ?? renderTargetSystem.defaultClearColor;
                 const cache = this._clearColorCache;
 
                 if (cache[0] !== color[0] || cache[1] !== color[1] || cache[2] !== color[2] || cache[3] !== color[3])
@@ -1063,11 +1072,16 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
         {
             const contextCanvas = this._renderer.context.canvas;
             const canvasSource = colorTexture as unknown as CanvasSource;
+            const context2D = canvasSource.context2D;
 
-            canvasSource.context2D.drawImage(
+            // 'copy' replaces the destination outright (alpha included), otherwise transparent
+            // frames would composite over the previous frame's pixels and ghost
+            context2D.globalCompositeOperation = 'copy';
+            context2D.drawImage(
                 contextCanvas as CanvasImageSource,
                 0, canvasSource.pixelHeight - contextCanvas.height
             );
+            context2D.globalCompositeOperation = 'source-over';
         }
     }
 

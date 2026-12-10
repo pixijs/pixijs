@@ -2,8 +2,21 @@ import { ExtensionType } from '../extensions/Extensions';
 import { Culler } from './Culler';
 
 import type { ExtensionMetadata } from '../extensions/Extensions';
-import type { Renderer } from '../rendering/renderers/types';
+import type { Rectangle } from '../maths/shapes/Rectangle';
 import type { Container } from '../scene/container/Container';
+
+/** The parts of a {@link RenderView} the {@link CullerPlugin} uses, declared here to avoid an import cycle with app */
+interface CullerView
+{
+    /** Whether {@link Application#render} renders this view. */
+    enabled: boolean;
+    /** The root container culled and rendered for this view. */
+    stage: Container;
+    /** The CSS-pixel viewport this view's stage is culled against. */
+    screen: Rectangle;
+    /** Renders this view's stage to its canvas. */
+    render(): void;
+}
 
 /**
  * Application options for the {@link CullerPlugin}.
@@ -60,6 +73,8 @@ export interface CullerPluginOptions
 /**
  * An {@link Application} plugin that automatically culls (hides) display objects that are outside
  * the visible screen area. This improves performance by not rendering objects that aren't visible.
+ *
+ * Each enabled view in {@link Application#views} has its stage culled against its own `screen`.
  *
  * Key Features:
  * - Automatic culling based on screen boundaries
@@ -125,9 +140,7 @@ export class CullerPlugin
     };
 
     /** @internal */
-    public static renderer: Renderer;
-    /** @internal */
-    public static stage: Container;
+    public static views: ReadonlyArray<CullerView>;
     /** @internal */
     public static render: () => void;
     private static _renderRef: () => void;
@@ -145,9 +158,17 @@ export class CullerPlugin
         {
             // default to true for updateTransform, unless specified otherwise
             const updateTransform = options?.culler?.updateTransform !== true;
+            const views = this.views;
 
-            Culler.shared.cull(this.stage, this.renderer.screen, updateTransform);
-            this.renderer.render({ container: this.stage });
+            for (let i = 0; i < views.length; i++)
+            {
+                const view = views[i];
+
+                if (!view.enabled) continue;
+
+                Culler.shared.cull(view.stage, view.screen, updateTransform);
+                view.render();
+            }
         };
     }
 

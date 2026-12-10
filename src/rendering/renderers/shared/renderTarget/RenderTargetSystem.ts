@@ -9,7 +9,7 @@ import { SystemRunner } from '../system/SystemRunner';
 import { CanvasSource } from '../texture/sources/CanvasSource';
 import { TextureSource } from '../texture/sources/TextureSource';
 import { Texture } from '../texture/Texture';
-import { getCanvasTexture } from '../texture/utils/getCanvasTexture';
+import { getCanvasTexture, hasCachedCanvasTexture } from '../texture/utils/getCanvasTexture';
 import { isIntegerFormat } from '../texture/utils/isIntegerFormat';
 import { isRenderingToScreen } from './isRenderingToScreen';
 import { RenderTarget } from './RenderTarget';
@@ -156,6 +156,8 @@ export interface RenderTargetAdaptor<RENDER_TARGET extends RendererRenderTarget>
      * @param {CLEAR_OR_BOOL} clear - the clear mode to use. Can be true or a CLEAR number 'COLOR | DEPTH | STENCIL' 0b111*
      * @param {RgbaArray} [clearColor] - the color to clear to
      * @param {Rectangle} [viewport] - the viewport to use
+     * @param {number} [mipLevel] - the mip level to clear (subresource)
+     * @param {number} [layer] - the array layer to clear (subresource)
      */
     clear(
         renderTarget: RenderTarget,
@@ -176,13 +178,13 @@ export interface RenderTargetAdaptor<RENDER_TARGET extends RendererRenderTarget>
     finishRenderPass(renderTarget: RenderTarget): void
 
     /**
-     * called after the render pass is finished
+     * called after a render or standalone clear of the target, to present it to its canvas
      * @param {RenderTarget} renderTarget - the render target that was rendered to
      */
     postrender?(renderTarget: RenderTarget): void;
 
     /**
-     * called before the render main pass is started
+     * called before the target is rendered to or cleared
      * @param {RenderTarget} renderTarget - the render target that will be rendered to
      */
     prerender?(renderTarget: RenderTarget): void;
@@ -305,6 +307,11 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
      */
     private readonly _renderSurfaceToRenderTargetHash: Map<RenderSurface, RenderTarget>
         = new Map();
+    /**
+     * The source 'destroy' handler of each render target, kept so releaseRenderTarget can detach it.
+     * Otherwise a canvas that is removed and added again collects one handler per cycle.
+     */
+    private readonly _renderTargetDestroyHandlers: Map<RenderTarget, () => void> = new Map();
     /** A hash that stores a gpu render target for a given render target. */
     private _gpuRenderTargetHash: Record<number, RENDER_TARGET> = Object.create(null);
     /** the pushed bindings; each entry is a replayable BindOptions that pop() re-binds */
@@ -323,6 +330,11 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
     };
     /** system-owned rect backing `_bindState.frame`; as-passed frames are copied into it */
     private readonly _bindFrame = new Rectangle();
+    /**
+     * The number of renders in progress, nested ones included. At 0 a clear is standalone: no pass
+     * (and on WebGPU no command encoder) is open to bind through.
+     */
+    private _renderingDepth = 0;
     /** A reference to the renderer */
     private readonly _renderer: Renderer;
 
@@ -363,21 +375,40 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
      */
     public renderStart(options: BindOptions): void
     {
+        this._renderingDepth++;
+
         // TODO no need to reset this - use optimised index instead
         this._renderTargetStack.length = 0;
+
+        // before the bind clears the target: growing the WebGL multiView canvas wipes its drawing buffer
+        this.adaptor.prerender?.(this.getRenderTarget(options.target));
 
         this.push(options);
 
         this.rootViewPort.copyFrom(this.viewport);
         this.rootRenderTarget = this.renderTarget;
         this.renderingToScreen = isRenderingToScreen(this.rootRenderTarget);
-
-        this.adaptor.prerender?.(this.rootRenderTarget);
     }
 
     public postrender()
     {
-        this.adaptor.postrender?.(this.rootRenderTarget);
+        this.presentRenderSurface(this.rootRenderTarget);
+
+        // leave the bind stack alone: an outer render may still be in progress and pop() from it
+        this._renderingDepth--;
+    }
+
+    /**
+     * Copies a finished render or clear to its canvas when the renderer draws through a shared
+     * context canvas (WebGL multiView). A no-op on renderers that draw to their targets directly.
+     * @param renderSurface - the surface to present
+     * @internal
+     */
+    public presentRenderSurface(renderSurface: RenderSurface): void
+    {
+        if (!renderSurface) return;
+
+        this.adaptor.postrender?.(this.getRenderTarget(renderSurface));
     }
 
     /**
@@ -479,16 +510,7 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
 
         this.renderTarget = renderTarget;
 
-        const gpuRenderTarget = this.getGpuRenderTarget(renderTarget);
-
-        if (renderTarget.pixelWidth !== gpuRenderTarget.width
-            || renderTarget.pixelHeight !== gpuRenderTarget.height)
-        {
-            this.adaptor.resizeGpuRenderTarget(renderTarget);
-
-            gpuRenderTarget.width = renderTarget.pixelWidth;
-            gpuRenderTarget.height = renderTarget.pixelHeight;
-        }
+        this._syncGpuRenderTargetSize(renderTarget);
 
         const source = renderTarget.colorAttachments[0]?.texture || renderTarget.depthStencilAttachment?.texture;
         const viewport = this.viewport;
@@ -714,6 +736,17 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         return this.isFrontFaceInverted();
     }
 
+    /**
+     * Clears a render surface, or the bound target when `target` is omitted
+     *
+     * Between renders it clears any surface, e.g. a secondary canvas, and leaves the binding unchanged.
+     * During a render it clears the bound target.
+     * @param target - the surface to clear; defaults to the bound target
+     * @param clear - which buffers to clear
+     * @param clearColor - the color to clear to
+     * @param mipLevel - the mip level to clear
+     * @param layer - the array layer to clear
+     */
     public clear(
         target?: RenderSurface,
         clear: CLEAR_OR_BOOL = CLEAR.ALL,
@@ -724,19 +757,54 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
     {
         if (!clear) return;
 
-        if (target)
+        const standalone = this._renderingDepth === 0;
+        let renderTarget = this.renderTarget;
+        let viewport = this.viewport;
+
+        if (target && target !== renderTarget)
         {
-            target = this.getRenderTarget(target);
+            renderTarget = this.getRenderTarget(target);
+
+            if (standalone)
+            {
+                // grow the WebGL multiView canvas to fit the target
+                this.adaptor.prerender?.(renderTarget);
+
+                // bind() normally does this; without it a resized target clears a stale MSAA texture
+                this._syncGpuRenderTargetSize(renderTarget);
+
+                // the bound viewport belongs to another target; with none the adaptor clears all of this one
+                viewport = undefined;
+            }
         }
 
-        this.adaptor.clear(
-            (target as RenderTarget) || this.renderTarget,
-            clear,
-            clearColor,
-            this.viewport,
-            mipLevel,
-            layer
-        );
+        this.adaptor.clear(renderTarget, clear, clearColor, viewport, mipLevel, layer);
+
+        // a render presents in postrender. WebGL multiView cleared the shared context canvas, so copy it
+        // to the target's canvas, unless only depth or stencil was cleared and its pixels are unchanged
+        if (standalone && (clear === true || clear & CLEAR.COLOR))
+        {
+            this.presentRenderSurface(renderTarget);
+        }
+    }
+
+    /**
+     * Resizes the gpu render target (and its MSAA textures) when the render target's pixel size changed.
+     * Called from {@link bind} and from a standalone {@link clear}, which skips bind()
+     * @param renderTarget - the render target whose gpu render target should match its size
+     */
+    private _syncGpuRenderTargetSize(renderTarget: RenderTarget): void
+    {
+        const gpuRenderTarget = this.getGpuRenderTarget(renderTarget);
+
+        if (renderTarget.pixelWidth !== gpuRenderTarget.width
+            || renderTarget.pixelHeight !== gpuRenderTarget.height)
+        {
+            this.adaptor.resizeGpuRenderTarget(renderTarget);
+
+            gpuRenderTarget.width = renderTarget.pixelWidth;
+            gpuRenderTarget.height = renderTarget.pixelHeight;
+        }
     }
 
     protected contextChange(): void
@@ -1067,27 +1135,72 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         }
     }
 
+    /**
+     * Maps a render surface to an existing render target, so `getRenderTarget` returns it instead of
+     * creating another. The view system uses this for the main canvas and its CanvasSource.
+     * @param renderSurface - the surface to associate
+     * @param renderTarget - the render target the surface should resolve to
+     * @internal
+     */
+    public registerRenderTarget(renderSurface: RenderSurface, renderTarget: RenderTarget): void
+    {
+        this._renderSurfaceToRenderTargetHash.set(renderSurface, renderTarget);
+    }
+
     /** nukes the render target system */
     public destroy()
     {
+        const viewCanvas = this._renderer.view?.canvas;
+        // view sources (the main view and every addView canvas) belong to the user and survive destroy
+        const viewSources = new Set(this._renderer.view?.views.map((view) => view.source));
+
         (this._renderer as null) = null;
+
+        // detach source listeners while the render targets still have their color textures; otherwise
+        // destroying the implicit canvas sources below re-enters releaseRenderTarget on destroyed targets
+        this._renderTargetDestroyHandlers.forEach((handler, renderTarget) =>
+            renderTarget.colorTexture?.off('destroy', handler));
+        this._renderTargetDestroyHandlers.clear();
+
+        const destroyed = new Set<RenderTarget>();
+        const canvasSources = new Set<CanvasSource>();
 
         this._renderSurfaceToRenderTargetHash.forEach((renderTarget, key) =>
         {
-            if (renderTarget !== key)
+            // this system created the CanvasSource for a raw canvas target (render({ target: canvas })), so
+            // it destroys it too, which evicts it from the shared canvas texture cache
+            if (CanvasSource.test(key) && key !== viewCanvas)
             {
-                this._releaseRenderTarget(key as TextureSource, renderTarget);
+                // a render target keyed twice may already be destroyed, with no attachments left
+                const source = renderTarget.colorAttachments ? renderTarget.colorTexture : null;
+
+                if (source instanceof CanvasSource && !source.destroyed && !viewSources.has(source))
+                {
+                    canvasSources.add(source);
+                }
             }
-            else
+
+            if (renderTarget === key)
             {
                 // a caller-owned target outlives the system: stop listening, leave it intact
                 renderTarget.off('destroy', this._onRenderTargetDestroy, this);
             }
+            else if (!destroyed.has(renderTarget))
+            {
+                destroyed.add(renderTarget);
+                renderTarget.destroy();
+            }
+        });
+
+        canvasSources.forEach((source) =>
+        {
+            source.destroy();
         });
 
         this._renderSurfaceToRenderTargetHash.clear();
 
-        // free the backend targets built for caller-owned surfaces, which the loop above leaves intact
+        // free the backend targets the loop above leaves behind: those built for caller-owned
+        // surfaces, and those of the render targets it destroyed
         for (const gpuRenderTarget of Object.values(this._gpuRenderTargetHash))
         {
             if (gpuRenderTarget) this.adaptor.destroyGpuRenderTarget(gpuRenderTarget);
@@ -1096,13 +1209,101 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         this._gpuRenderTargetHash = Object.create(null);
     }
 
+    /**
+     * Releases the render target created for a render surface
+     *
+     * Destroys the render target and its gpu render target, and removes both of its keys (the raw
+     * canvas and its CanvasSource). The color source is left intact, so a user canvas and its
+     * {@link CanvasSource} survive.
+     *
+     * Does nothing when the surface has no render target, so a second call, or one from the
+     * source's own `destroy` listener, is safe. Never call it for the main view's surface.
+     * @param renderSurface - the render surface whose render target should be released
+     * @internal
+     */
+    public releaseRenderTarget(renderSurface: RenderSurface): void
+    {
+        // look up a raw canvas by its CanvasSource, as getRenderTarget does. Once the source is destroyed
+        // the canvas cache no longer has it, so fall back to the raw-canvas key
+        const coercedSurface = (CanvasSource.test(renderSurface) && hasCachedCanvasTexture(renderSurface))
+            ? getCanvasTexture(renderSurface).source
+            : renderSurface;
+
+        const renderTarget = this._renderSurfaceToRenderTargetHash.get(coercedSurface)
+            ?? this._renderSurfaceToRenderTargetHash.get(renderSurface);
+
+        if (!renderTarget) return;
+
+        // an already-destroyed render target has no attachments left, so its colorTexture is gone
+        const colorTexture: TextureSource | null = renderTarget.colorAttachments
+            ? renderTarget.colorTexture
+            : null;
+
+        // detach the listener _initRenderTarget added, or re-adding the canvas stacks another one
+        const onSourceDestroy = this._renderTargetDestroyHandlers.get(renderTarget);
+
+        if (onSourceDestroy)
+        {
+            colorTexture?.off('destroy', onSourceDestroy);
+            this._renderTargetDestroyHandlers.delete(renderTarget);
+        }
+
+        this._renderSurfaceToRenderTargetHash.delete(renderSurface);
+        if (colorTexture) this._renderSurfaceToRenderTargetHash.delete(colorTexture);
+
+        this.invalidateGpuRenderTarget(renderTarget);
+
+        // the render target doesn't own a color texture it was given, so the CanvasSource survives
+        renderTarget.destroy();
+    }
+
+    /**
+     * Destroys the cached gpu render target, so the next {@link getGpuRenderTarget} rebuilds it from
+     * the source's current flags
+     *
+     * Needed when a flag read only at gpu init (antialias, transparent) changes afterwards, such as
+     * `addView` on a canvas that was already rendered to. Does nothing when none is cached.
+     * @param renderTarget - the render target whose gpu render target should be invalidated
+     * @internal
+     */
+    public invalidateGpuRenderTarget(renderTarget: RenderTarget): void
+    {
+        const gpu = this._gpuRenderTargetHash[renderTarget.uid];
+
+        if (gpu)
+        {
+            this._gpuRenderTargetHash[renderTarget.uid] = null;
+            this.adaptor.destroyGpuRenderTarget(gpu);
+        }
+    }
+
     private _initRenderTarget(renderSurface: RenderSurface): RenderTarget
     {
         let renderTarget: RenderTarget = null;
 
+        // a raw canvas resolves to its CanvasSource, but the hash is keyed by the canvas too, or every
+        // getRenderTarget(canvas) would miss and build a new RenderTarget
+        const originalSurface = renderSurface;
+
         if (CanvasSource.test(renderSurface))
         {
-            renderSurface = getCanvasTexture(renderSurface as ICanvas).source;
+            // only a CanvasSource created by this lookup gets the defaults below; an existing one may
+            // carry a value a caller (e.g. ViewSystem.addView) set
+            const isNewSource = !hasCachedCanvasTexture(renderSurface as ICanvas);
+            const canvasSource = getCanvasTexture(renderSurface as ICanvas).source;
+
+            if (isNewSource)
+            {
+                // match the main view: transparent when the background alpha is below 1. On WebGPU this
+                // picks the canvas alphaMode. Pass a CanvasSource as the target to control it explicitly
+                canvasSource.transparent = this._renderer.background.alpha < 1;
+
+                // WebGPU sets the canvas up in this format and keys its pipelines by it, so every canvas
+                // shares the main one's: the browser's preferred format unless the renderer was given one
+                canvasSource.format = this._renderer.view.texture.source.format;
+            }
+
+            renderSurface = canvasSource;
         }
 
         if (renderSurface instanceof RenderTarget)
@@ -1126,19 +1327,21 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
                 renderTarget.isRoot = true;
             }
 
-            renderSurface.once('destroy', this._onRenderSurfaceDestroy, this);
+            // free the render target when its source is destroyed
+            const onSourceDestroy = (): void => this.releaseRenderTarget(originalSurface);
+
+            renderSurface.once('destroy', onSourceDestroy);
+            this._renderTargetDestroyHandlers.set(renderTarget, onSourceDestroy);
+        }
+
+        if (originalSurface !== renderSurface)
+        {
+            this._renderSurfaceToRenderTargetHash.set(originalSurface, renderTarget);
         }
 
         this._renderSurfaceToRenderTargetHash.set(renderSurface, renderTarget);
 
         return renderTarget;
-    }
-
-    private _onRenderSurfaceDestroy(renderSurface: TextureSource): void
-    {
-        const renderTarget = this._renderSurfaceToRenderTargetHash.get(renderSurface);
-
-        if (renderTarget) this._releaseRenderTarget(renderSurface, renderTarget);
     }
 
     /**
@@ -1149,37 +1352,7 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
     private _onRenderTargetDestroy(renderTarget: RenderTarget): void
     {
         this._renderSurfaceToRenderTargetHash.delete(renderTarget);
-        this._releaseGpuRenderTarget(renderTarget);
-    }
-
-    /**
-     * Tears down a render target that wraps a texture source, removing every reference the
-     * system holds to it so neither the system's own teardown nor the source's `destroy`
-     * event can destroy it a second time.
-     * @param renderSurface - the texture source the render target wraps
-     * @param renderTarget - the render target to release
-     */
-    private _releaseRenderTarget(renderSurface: TextureSource, renderTarget: RenderTarget): void
-    {
-        renderTarget.destroy();
-        this._renderSurfaceToRenderTargetHash.delete(renderSurface);
-        renderSurface.off('destroy', this._onRenderSurfaceDestroy, this);
-        this._releaseGpuRenderTarget(renderTarget);
-    }
-
-    /**
-     * Frees the backend objects (framebuffers, own renderbuffers, a canvas's MSAA textures) cached for a render target.
-     * @param renderTarget - the render target whose backend counterpart is no longer needed
-     */
-    private _releaseGpuRenderTarget(renderTarget: RenderTarget): void
-    {
-        const gpuRenderTarget = this._gpuRenderTargetHash[renderTarget.uid];
-
-        if (gpuRenderTarget)
-        {
-            this._gpuRenderTargetHash[renderTarget.uid] = null;
-            this.adaptor.destroyGpuRenderTarget(gpuRenderTarget);
-        }
+        this.invalidateGpuRenderTarget(renderTarget);
     }
 
     public getGpuRenderTarget(renderTarget: RenderTarget)

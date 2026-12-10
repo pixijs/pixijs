@@ -613,6 +613,9 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
 
         if (standAlone)
         {
+            // clear() before the first render has no target, and no open pass to clear instead
+            if (!renderTarget) return;
+
             const commandEncoder = device.createCommandEncoder();
             const { descriptor, restore } = this._buildDescriptor(renderTarget, clear, clearColor, mipLevel, layer);
             const beginPass = () => commandEncoder.beginRenderPass(descriptor);
@@ -621,8 +624,6 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
             const passEncoder = restore
                 ? this._beginRestoredPass(renderTarget, restore, commandEncoder, beginPass)
                 : beginPass();
-
-            passEncoder.setViewport(viewport.x, viewport.y, viewport.width, viewport.height, 0, 1);
 
             passEncoder.end();
 
