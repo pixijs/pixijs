@@ -111,6 +111,25 @@ describe('GCSystem', () =>
 
             expect(gcSystem.maxUnusedTime).toBe(120000);
         });
+
+        it('should keep the timestamp in whole milliseconds', () =>
+        {
+            const nowSpy = jest.spyOn(performance, 'now').mockReturnValue(1234.567);
+
+            gcSystem.init({ gcActive: true, gcMaxUnusedTime: 1000, gcFrequency: 100 });
+
+            expect(gcSystem.now).toBe(1234);
+
+            const renderGroup = { gcTick: 0, instructionSet: { gcTick: 0 }, renderGroupChildren: [] as any[] };
+            const prerender = gcSystem['prerender'].bind(gcSystem);
+
+            nowSpy.mockReturnValue(2345.678);
+            prerender({ container: { renderGroup } as any });
+
+            expect(gcSystem.now).toBe(2345);
+
+            nowSpy.mockRestore();
+        });
     });
 
     describe('enabled', () =>
