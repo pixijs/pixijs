@@ -297,7 +297,8 @@ export class EventBoundary
         {
             e.currentTarget = composedPath[i];
 
-            this.notifyTarget(e, type);
+            // the `on${type}` handler is called once, at the target or while bubbling
+            this.notifyTarget(e, type, false);
 
             if (e.propagationStopped || e.propagationImmediatelyStopped) return;
         }
@@ -649,8 +650,9 @@ export class EventBoundary
      * simulating the behavior from version 6.x and prior.
      * @param e - The event passed to the target.
      * @param type - The type of event to notify. Defaults to `e.type`.
+     * @param callHandler - Whether to call the `on<type>` handler, which the capture walk skips.
      */
-    protected notifyTarget(e: FederatedEvent, type?: string): void
+    protected notifyTarget(e: FederatedEvent, type?: string, callHandler = true): void
     {
         if (!e.currentTarget.isInteractive())
         {
@@ -660,9 +662,12 @@ export class EventBoundary
         type ??= e.type;
 
         // call the `on${type}` for the current target if it exists
-        const handlerKey = (handlerKeys[type] ??= `on${type}`) as keyof Container;
+        if (callHandler)
+        {
+            const handlerKey = (handlerKeys[type] ??= `on${type}`) as keyof Container;
 
-        (e.currentTarget[handlerKey] as FederatedEventHandler<FederatedEvent>)?.(e);
+            (e.currentTarget[handlerKey] as FederatedEventHandler<FederatedEvent>)?.(e);
+        }
 
         const key = e.eventPhase === e.CAPTURING_PHASE || e.eventPhase === e.AT_TARGET
             ? (captureKeys[type] ??= `${type}capture`)
