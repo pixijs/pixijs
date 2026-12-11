@@ -849,6 +849,20 @@ describe('Resolver', () =>
         expect(resolver.resolveUrl('my-image.png')).toBe('my-image.png?hello=world&lucky=23');
     });
 
+    it('should not append default url params to data or blob urls', () =>
+    {
+        const resolver = new Resolver();
+        const dataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+        const blobUrl = 'blob:http://localhost/12345678-1234-1234-1234-123456789012';
+        const svgUrl = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+
+        resolver.setDefaultSearchParams('hello=world&lucky=23');
+
+        expect(resolver.resolveUrl(dataUrl)).toBe(dataUrl);
+        expect(resolver.resolveUrl(blobUrl)).toBe(blobUrl);
+        expect(resolver.resolveUrl(svgUrl)).toBe(svgUrl);
+    });
+
     it('should allow custom parsers to override src', () =>
     {
         const resolver = new Resolver();

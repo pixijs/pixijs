@@ -122,7 +122,7 @@ Global defaults live on `Loader.defaultOptions`, or pass `loadOptions` to `Asset
 
 `Assets.init(options)` accepts, alongside `basePath`, `manifest` and `texturePreference` ([resolution](assets/resolution.md)):
 
-- `defaultSearchParams`: string or `Record<string, any>` appended to every resolved URL (cache busting).
+- `defaultSearchParams`: string or `Record<string, any>` appended to every resolved URL except `data:` and `blob:` URLs (cache busting).
 - `skipDetections: boolean`: skip browser format detection and treat every registered format (avif, webp, ...) as supported. Set `texturePreference.format` to the formats you actually ship, or the resolver may pick avif on a browser that can't decode it.
 - `bundleIdentifier: BundleIdentifierOptions`: customise how bundle keys resolve so the same alias can live in several bundles.
 - `loadOptions: Partial<LoadOptions>`: default `strategy`, `retryCount`, `retryDelay` and callbacks for every later `Assets.load`.
