@@ -99,6 +99,7 @@ export class CanvasContextSystem implements System
         ) as unknown as CrossPlatformCanvasRenderingContext2D;
         this.activeContext = this.rootContext;
         this.activeResolution = this._renderer.resolution;
+        this._renderer.background.premultipliedAlpha = false;
 
         if (!this.rootContext.imageSmoothingEnabled)
         {

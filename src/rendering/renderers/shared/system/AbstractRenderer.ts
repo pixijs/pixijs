@@ -370,7 +370,7 @@ export class AbstractRenderer<
             // TODO get rid of this
             this._lastObjectRendered = options.container;
 
-            options.clearColor ??= this.background.colorRgba;
+            options.clearColor ??= this.background.clearColorRgba;
             options.clear ??= this.background.clearBeforeRender;
         }
 
@@ -436,7 +436,9 @@ export class AbstractRenderer<
         const renderer = this as unknown as Renderer;
 
         options.target ||= renderer.renderTarget.renderTarget;
-        options.clearColor ||= this.background.colorRgba;
+        options.clearColor ||= options.target === this.view.renderTarget
+            ? this.background.clearColorRgba
+            : this.background.colorRgba;
         options.clear ??= CLEAR.ALL;
 
         const { clear, clearColor, target, mipLevel, layer } = options;

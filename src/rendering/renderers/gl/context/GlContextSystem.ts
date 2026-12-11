@@ -291,6 +291,8 @@ export class GlContextSystem implements System<ContextSystemOptions>
 
         this.validateContext(gl);
 
+        this._renderer.background.premultipliedAlpha = gl.getContextAttributes()?.premultipliedAlpha ?? true;
+
         this._renderer.runners.contextChange.emit(gl);
 
         const element = this._renderer.view.canvas;
