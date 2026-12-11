@@ -438,8 +438,9 @@ export const path: Path = {
 
         const trailingSeparator = path.endsWith('/');
 
-        // Normalize the path
-        path = normalizeStringPosix(path, false);
+        // Normalize the path. A relative path can point above its starting
+        // directory, so keep any leading '..' segments it cannot resolve.
+        path = normalizeStringPosix(path, !isAbsolute && !protocol);
 
         if (path.length > 0 && trailingSeparator) path += '/';
         if (isAbsolute) return `/${path}`;

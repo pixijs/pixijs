@@ -108,6 +108,11 @@ describe('Paths', () =>
         expect(path.normalize('/foo/../../../../../bar/baz//file')).toBe('/bar/baz/file');
         expect(path.normalize('/foo/bar/baz/file')).toBe('/foo/bar/baz/file');
         expect(path.normalize('foo')).toBe('foo');
+        expect(path.normalize('../foo/bar')).toBe('../foo/bar');
+        expect(path.normalize('../../foo/bar')).toBe('../../foo/bar');
+        expect(path.normalize('foo/../../bar')).toBe('../bar');
+        expect(path.normalize('foo/../bar')).toBe('bar');
+        expect(path.normalize('..\\foo\\bar')).toBe('../foo/bar');
     });
 
     it('should join paths', () =>
@@ -144,6 +149,9 @@ describe('Paths', () =>
         expect(path.join('/foo', 'bar/baz/file', '../test')).toBe('/foo/bar/baz/test');
         expect(path.join('C:/foo', 'bar/baz/file', '../test')).toBe('C:/foo/bar/baz/test');
         expect(path.join('C:\\foo', 'bar/baz/file', '../test')).toBe('C:/foo/bar/baz/test');
+
+        expect(path.join('../foo', 'bar/file')).toBe('../foo/bar/file');
+        expect(path.join('foo', '../../bar/file')).toBe('../bar/file');
     });
 
     it('should get the directory name', () =>
