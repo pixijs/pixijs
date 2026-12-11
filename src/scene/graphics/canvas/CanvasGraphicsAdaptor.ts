@@ -27,6 +27,7 @@ const tempTextureMatrix = new Matrix();
 const tempGradientMatrix = new Matrix();
 const tempPatternMatrix = new Matrix();
 const tempUvMatrix = new Matrix();
+const tempHoleMatrix = new Matrix();
 
 function fillTriangles(
     context: CrossPlatformCanvasRenderingContext2D,
@@ -157,7 +158,11 @@ function buildShapePath(context: CrossPlatformCanvasRenderingContext2D, shape: S
     }
 }
 
-function addHolePaths(context: CrossPlatformCanvasRenderingContext2D, holes?: ShapePrimitiveWithHoles[]): boolean
+function addHolePaths(
+    context: CrossPlatformCanvasRenderingContext2D,
+    holes?: ShapePrimitiveWithHoles[],
+    shapeTransform?: Matrix
+): boolean
 {
     if (!holes?.length) return false;
 
@@ -167,8 +172,13 @@ function addHolePaths(context: CrossPlatformCanvasRenderingContext2D, holes?: Sh
 
         if (!hole?.shape) continue;
 
-        const transform = hole.transform;
-        const hasTransform = transform && !transform.isIdentity();
+        // the context already has the outer shape's transform applied, so undo it before applying the hole's own
+        const transform = tempHoleMatrix.identity();
+
+        if (shapeTransform) transform.copyFrom(shapeTransform).invert();
+        if (hole.transform) transform.append(hole.transform);
+
+        const hasTransform = !transform.isIdentity();
 
         if (hasTransform)
         {
@@ -526,7 +536,7 @@ export class CanvasGraphicsAdaptor implements GraphicsAdaptor
                     context.beginPath();
                     buildShapePath(context, primitive.shape);
 
-                    const hasHoles = addHolePaths(context, primitive.holes);
+                    const hasHoles = addHolePaths(context, primitive.holes, hasTransform ? transform : undefined);
 
                     if (hasHoles)
                     {

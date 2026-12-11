@@ -21,6 +21,7 @@ import type { ConvertedFillStyle, ConvertedStrokeStyle, FillInput, StrokeInput }
 import type { RoundedPoint } from './path/roundShape';
 
 const tmpPoint = new Point();
+const tmpHolePoint = new Point();
 
 /**
  * The mode for batching graphics instructions.
@@ -1193,7 +1194,8 @@ export class GraphicsContext extends EventEmitter<{
 
                 const holes = data.hole;
 
-                if (holes)
+                // like the renderers, holes only cut a fill, and only its last shape
+                if (holes && instruction.action === 'fill' && i === shapes.length - 1)
                 {
                     const holeShapes = holes.shapePath?.shapePrimitives;
 
@@ -1201,7 +1203,10 @@ export class GraphicsContext extends EventEmitter<{
                     {
                         for (let j = 0; j < holeShapes.length; j++)
                         {
-                            if (holeShapes[j].shape.contains(transformedPoint.x, transformedPoint.y))
+                            const holeTransform = holeShapes[j].transform;
+                            const holePoint = holeTransform ? holeTransform.applyInverse(point, tmpHolePoint) : point;
+
+                            if (holeShapes[j].shape.contains(holePoint.x, holePoint.y))
                             {
                                 hasHit = false;
                             }

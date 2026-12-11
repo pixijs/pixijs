@@ -1,6 +1,8 @@
 import { Graphics } from '../shared/Graphics';
 import { GraphicsContext } from '../shared/GraphicsContext';
+import { GpuGraphicsContext } from '../shared/GraphicsContextSystem';
 import { GraphicsPath } from '../shared/path/GraphicsPath';
+import { buildContextBatches } from '../shared/utils/buildContextBatches';
 import { toFillStyle } from '../shared/utils/convertFillInputToFillStyle';
 import { generateTextureMatrix as generateTextureFillMatrix } from '../shared/utils/generateTextureFillMatrix';
 import { getWebGLRenderer, getWebGPURenderer, itLocalOnly } from '@test-utils';
@@ -132,6 +134,40 @@ describe('Graphics', () =>
 
         expect(textureMatrix.a).toBe(1 / 2);
         expect(textureMatrix.d).toBe(1 / 3);
+    });
+
+    it('should cut a hole where the active transform places it', () =>
+    {
+        const context = new GraphicsContext()
+            .translate(40, 10)
+            .rect(0, 0, 110, 80)
+            .fill(0xff0000)
+            .circle(30, 30, 8)
+            .cut();
+        const gpuContext = new GpuGraphicsContext();
+
+        buildContextBatches(context, gpuContext);
+
+        const { vertices, indices } = gpuContext.geometryData;
+        const isCovered = (x: number, y: number) =>
+        {
+            for (let i = 0; i < indices.length; i += 3)
+            {
+                const [ax, ay, bx, by, cx, cy] = indices
+                    .slice(i, i + 3)
+                    .flatMap((index) => [vertices[index * 2], vertices[(index * 2) + 1]]);
+                const d1 = ((x - bx) * (ay - by)) - ((ax - bx) * (y - by));
+                const d2 = ((x - cx) * (by - cy)) - ((bx - cx) * (y - cy));
+                const d3 = ((x - ax) * (cy - ay)) - ((cx - ax) * (y - ay));
+
+                if ((d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0)) return true;
+            }
+
+            return false;
+        };
+
+        expect(isCovered(70, 40)).toBe(false);
+        expect(isCovered(45, 15)).toBe(true);
     });
 
     describe('tint', () =>
