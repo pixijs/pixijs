@@ -277,7 +277,7 @@ export class Resolver
 
     /**
      * Sets the default URL search parameters for the URL resolver. The urls can be specified as a string or an object.
-     * @param searchParams - the default url parameters to append when resolving urls
+     * @param searchParams - the default url parameters to append when resolving urls, except data and blob urls
      */
     public setDefaultSearchParams(searchParams: string | Record<string, unknown>): void
     {
@@ -833,6 +833,7 @@ export class Resolver
     private _appendDefaultSearchParams(url: string): string
     {
         if (!this._defaultSearchParams) return url;
+        if ((/^(data|blob):/i).test(url)) return url;
 
         const paramConnector = (/\?/).test(url) ? '&' : '?';
 

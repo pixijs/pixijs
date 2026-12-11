@@ -211,7 +211,7 @@ await Assets.init({
 | Option                | Type                          | Description                                                |
 | --------------------- | ----------------------------- | ---------------------------------------------------------- |
 | `basePath`            | `string`                      | Prefix applied to all relative asset paths (e.g. for CDNs) |
-| `defaultSearchParams` | `string \| Record<string, any>` | Default URL parameters to append to all asset requests   |
+| `defaultSearchParams` | `string \| Record<string, any>` | Default URL parameters to append to all asset requests, except `data:` and `blob:` URLs |
 | `skipDetections`      | `boolean`                     | Skip environment detection parsers for assets              |
 | `manifest`            | `AssetsManifest`              | A descriptor of named asset bundles and their contents     |
 | `preferences`         | `AssetsPreferences`           | Format and resolution preferences for loading              |
