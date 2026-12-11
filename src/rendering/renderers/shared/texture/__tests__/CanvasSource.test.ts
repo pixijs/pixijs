@@ -42,6 +42,53 @@ describe('getCanvasTexture', () =>
         texture.destroy();
     });
 
+    it('should not resize or clear a drawn canvas wrapped at a fractional resolution', () =>
+    {
+        const canvas = DOMAdapter.get().createCanvas(61, 61);
+        const context = canvas.getContext('2d');
+
+        context.fillStyle = '#ff0000';
+        context.fillRect(0, 0, 61, 61);
+
+        const texture = new Texture(new CanvasSource({ resource: canvas, resolution: 1.75 }));
+
+        expect(canvas.width).toEqual(61);
+        expect(canvas.height).toEqual(61);
+        expect(texture.source.pixelWidth).toEqual(61);
+        expect(texture.source.pixelHeight).toEqual(61);
+        expect(Array.from(context.getImageData(30, 30, 1, 1).data)).toEqual([255, 0, 0, 255]);
+
+        texture.destroy();
+    });
+
+    it('should take the size of the canvas over a default texture size', () =>
+    {
+        const canvas = DOMAdapter.get().createCanvas(61, 61);
+        const context = canvas.getContext('2d');
+
+        context.fillStyle = '#ff0000';
+        context.fillRect(0, 0, 61, 61);
+
+        TextureSource.defaultOptions.width = 32;
+        TextureSource.defaultOptions.height = 32;
+
+        try
+        {
+            const texture = new Texture(new CanvasSource({ resource: canvas }));
+
+            expect(canvas.width).toEqual(61);
+            expect(canvas.height).toEqual(61);
+            expect(Array.from(context.getImageData(30, 30, 1, 1).data)).toEqual([255, 0, 0, 255]);
+
+            texture.destroy();
+        }
+        finally
+        {
+            delete TextureSource.defaultOptions.width;
+            delete TextureSource.defaultOptions.height;
+        }
+    });
+
     it('should manually set width and height', () =>
     {
         const canvas = DOMAdapter.get().createCanvas(2, 3);
