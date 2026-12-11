@@ -872,6 +872,8 @@ describe('Resolver', () =>
         expect(getUrlExtension('http://example.com/bunny.webp')).toBe('webp');
         expect(getUrlExtension('http://example.com/bunny.webp?abc=123&efg=456')).toBe('webp');
         expect(getUrlExtension('http://example.com/bunny.webp?abc#hash')).toBe('webp');
+        expect(getUrlExtension('http://example.com/bunny.webp?v=1.2')).toBe('webp');
+        expect(getUrlExtension('http://example.com/bunny.webp#section.2')).toBe('webp');
     });
 
     it('should be able to resolve format with query parameters', () =>
@@ -889,5 +891,22 @@ describe('Resolver', () =>
 
         expect(resolver.resolveUrl('bunny')).toBe('http://example.com/bunny.webp');
         expect(resolver.resolveUrl('bunny2')).toBe('http://example.com/bunny.webp?abc');
+    });
+
+    it('should resolve format with query parameters using the texture url parser', () =>
+    {
+        const resolver = new Resolver();
+
+        resolver['_parsers'].push(resolveTextureUrl);
+
+        resolver.prefer({
+            params: {
+                format: ['webp', 'png'],
+            },
+        });
+
+        resolver.add({ alias: 'bunny', src: 'bunny.{png,webp}?v=1.2' });
+
+        expect(resolver.resolveUrl('bunny')).toBe('bunny.webp?v=1.2');
     });
 });
