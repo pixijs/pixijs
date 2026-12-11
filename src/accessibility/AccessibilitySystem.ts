@@ -471,12 +471,12 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             globalThis.addEventListener('keydown', this._boundOnKeyDown, false);
         }
 
+        this._renderer.runners.postrender.remove(this);
+
         if (mergedOptions.accessibilityOptions.enabledByDefault)
         {
             this._activate();
         }
-
-        this._renderer.runners.postrender.remove(this);
     }
 
     /**
