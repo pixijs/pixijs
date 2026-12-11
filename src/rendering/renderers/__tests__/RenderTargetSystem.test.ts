@@ -296,6 +296,37 @@ describe('RenderTargetSystem idempotent bind (WebGL)', () =>
     });
 });
 
+describe('RenderTargetSystem stack (WebGL)', () =>
+{
+    it('restores a pushed frame by value, and reuses its entries from one render to the next', async () =>
+    {
+        renderer = await getWebGLRenderer() as WebGLRenderer;
+
+        const targetA = createTarget({ width: 64, height: 64 });
+        const targetB = createTarget({ width: 64, height: 64 });
+        const frame = new Rectangle(0, 0, 32, 32);
+
+        renderer.renderTarget.renderStart({ target: targetA, clear: false, frame });
+
+        // the caller reuses its rectangle: the stack keeps the frame it was given
+        frame.width = 8;
+        renderer.renderTarget.push({ target: targetB, clear: false });
+        renderer.renderTarget.pop();
+
+        expect(renderer.renderTarget.viewport.width).toBe(32);
+
+        const stack = (renderer.renderTarget as unknown as { _renderTargetStack: BindOptions[] })._renderTargetStack;
+        const firstEntry = stack[0];
+
+        renderer.renderTarget.renderStart({ target: targetB, clear: false });
+
+        expect(stack).toHaveLength(1);
+        expect(stack[0]).toBe(firstEntry);
+        expect(stack[0].target).toBe(targetB);
+        expect(stack[0].frame).toBeUndefined();
+    });
+});
+
 describe('RenderTargetSystem flipY orientation toggle (WebGL)', () =>
 {
     it('is a no-op by default / when false, and toggles the projection only when true', async () =>

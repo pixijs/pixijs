@@ -190,10 +190,12 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
 
         // do the work..
 
-        renderTarget.colorAttachments.forEach((attachment) =>
+        const colorAttachments = renderTarget.colorAttachments;
+
+        for (let i = 0; i < colorAttachments.length; i++)
         {
-            this._renderer.texture.unbind(attachment.texture);
-        });
+            this._renderer.texture.unbind(colorAttachments[i].texture);
+        }
 
         const gl = this._renderer.gl;
 

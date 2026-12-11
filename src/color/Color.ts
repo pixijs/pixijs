@@ -619,12 +619,13 @@ export class Color
         }
 
         out ||= this._arrayRgba as T;
-        const [r, g, b, a] = this._components;
+        // read by index: destructuring a typed array goes through its iterator
+        const components = this._components;
 
-        out[0] = r;
-        out[1] = g;
-        out[2] = b;
-        out[3] = a;
+        out[0] = components[0];
+        out[1] = components[1];
+        out[2] = components[2];
+        out[3] = components[3];
 
         return out;
     }

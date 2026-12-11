@@ -96,6 +96,12 @@ export class GlobalUniformSystem implements System
 
     private _currentGlobalUniformData: GlobalUniformData;
 
+    // the per-bind uniform data objects are pooled and returned on reset, so a frame allocates none
+    private readonly _dataPool: GlobalUniformData[] = [];
+    private readonly _activeData: GlobalUniformData[] = [];
+    // the defaults a bind falls back to at the bottom of the stack
+    private readonly _rootData = { worldTransformMatrix: new Matrix(), worldColor: 0xFFFFFFFF, offset: new Point() };
+
     constructor(renderer: GlobalUniformRenderer)
     {
         this._renderer = renderer;
@@ -115,8 +121,16 @@ export class GlobalUniformSystem implements System
             this._bindGroupPool.push(this._activeBindGroups[i]);
         }
 
-        this._activeUniforms.length = 0;
-        this._activeBindGroups.length = 0;
+        for (let i = 0; i < this._activeData.length; i++)
+        {
+            this._dataPool.push(this._activeData[i]);
+        }
+
+        // emptied with pop: setting `length = 0` drops the arrays' backing stores,
+        // so the next frame's pushes would allocate new ones
+        while (this._activeUniforms.length > 0) this._activeUniforms.pop();
+        while (this._activeBindGroups.length > 0) this._activeBindGroups.pop();
+        while (this._activeData.length > 0) this._activeData.pop();
     }
 
     public start(options: GlobalUniformOptions): void
@@ -136,21 +150,27 @@ export class GlobalUniformSystem implements System
     {
         const renderTarget = this._renderer.renderTarget.renderTarget;
 
-        const currentGlobalUniformData = this._stackIndex ? this._globalUniformDataStack[this._stackIndex - 1] : {
-            projectionData: renderTarget,
-            worldTransformMatrix: new Matrix(),
-            worldColor: 0xFFFFFFFF,
-            offset: new Point(),
-        };
+        const currentGlobalUniformData = this._stackIndex
+            ? this._globalUniformDataStack[this._stackIndex - 1]
+            : this._rootData;
 
-        const globalUniformData: GlobalUniformData = {
-            projectionMatrix: projectionMatrix || this._renderer.renderTarget.projectionMatrix,
-            resolution: size || renderTarget.size,
-            worldTransformMatrix: worldTransformMatrix || currentGlobalUniformData.worldTransformMatrix,
-            worldColor: worldColor || currentGlobalUniformData.worldColor,
-            offset: offset || currentGlobalUniformData.offset,
+        const globalUniformData: GlobalUniformData = this._dataPool.pop() || {
+            projectionMatrix: null,
+            resolution: null,
+            worldTransformMatrix: null,
+            worldColor: 0,
+            offset: null,
             bindGroup: null,
         };
+
+        this._activeData.push(globalUniformData);
+
+        globalUniformData.projectionMatrix = projectionMatrix || this._renderer.renderTarget.projectionMatrix;
+        globalUniformData.resolution = size || renderTarget.size;
+        globalUniformData.worldTransformMatrix = worldTransformMatrix || currentGlobalUniformData.worldTransformMatrix;
+        globalUniformData.worldColor = worldColor || currentGlobalUniformData.worldColor;
+        globalUniformData.offset = offset || currentGlobalUniformData.offset;
+        globalUniformData.bindGroup = null;
 
         const uniformGroup = this._uniformsPool.pop() || this._createUniforms();
 
