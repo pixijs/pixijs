@@ -1,8 +1,10 @@
+import '~/rendering/init';
 import { FillGradient } from '../shared/fill/FillGradient';
 import { Graphics } from '../shared/Graphics';
 import '../init';
 import { Rectangle } from '~/maths';
 import { CanvasRenderer, ImageSource, Texture } from '~/rendering';
+import { Container } from '~/scene';
 
 import type { GradientType } from '../shared/fill/FillGradient';
 
@@ -88,6 +90,87 @@ describe('Graphics Canvas rendering', () =>
             renderer.destroy();
             graphics.destroy();
             texture.destroy(true);
+        }
+    });
+
+    it('should cut holes where their own transform places them', async () =>
+    {
+        const renderer = new CanvasRenderer();
+
+        await renderer.init({ width: 200, height: 120, backgroundAlpha: 0 });
+
+        const shared = new Graphics()
+            .translateTransform(40, 10)
+            .rect(0, 0, 110, 80)
+            .fill(0xff0000)
+            .circle(30, 30, 8)
+            .cut();
+        const reset = new Graphics()
+            .translateTransform(40, 10)
+            .rect(0, 0, 110, 80)
+            .fill(0xff0000)
+            .resetTransform()
+            .circle(70, 40, 8)
+            .cut();
+
+        try
+        {
+            const context = renderer.canvas.getContext('2d') as CanvasRenderingContext2D;
+            const alpha = (x: number, y: number) => context.getImageData(x, y, 1, 1).data[3];
+
+            for (const graphics of [shared, reset])
+            {
+                renderer.render({ container: graphics });
+
+                expect(alpha(70, 40)).toBe(0);
+                expect(alpha(110, 50)).toBe(255);
+            }
+        }
+        finally
+        {
+            renderer.destroy();
+            shared.destroy();
+            reset.destroy();
+        }
+    });
+
+    it('should cut holes in a Canvas mask where their own transform places them', async () =>
+    {
+        const renderer = new CanvasRenderer();
+
+        await renderer.init({ width: 200, height: 120, backgroundAlpha: 0 });
+
+        const mask = new Graphics()
+            .translateTransform(40, 10)
+            .rect(0, 0, 110, 80)
+            .fill(0xffffff)
+            .resetTransform()
+            .circle(70, 40, 8)
+            .cut();
+        const content = new Graphics()
+            .rect(0, 0, 200, 120)
+            .fill(0xff0000);
+        const scene = new Container();
+
+        content.mask = mask;
+        scene.addChild(content, mask);
+
+        try
+        {
+            const context = renderer.canvas.getContext('2d') as CanvasRenderingContext2D;
+            const alpha = (x: number, y: number) => context.getImageData(x, y, 1, 1).data[3];
+
+            renderer.render({ container: mask });
+            renderer.render({ container: scene });
+
+            expect(alpha(70, 40)).toBe(0);
+            expect(alpha(110, 50)).toBe(255);
+            expect(alpha(20, 20)).toBe(0);
+        }
+        finally
+        {
+            renderer.destroy();
+            scene.destroy({ children: true });
         }
     });
 });
