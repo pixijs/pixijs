@@ -68,4 +68,25 @@ describe('bitmapFontTextParser', () =>
 
         expect(Object.keys(parsedText.chars)).toEqual([' ', '!']);
     });
+
+    it('should keep a face and a page file that start with a digit as strings', () =>
+    {
+        const parsedText = bitmapFontTextParser.parse(
+            rawFontString
+                .replace('face="sans-serif"', 'face="8bitWonder"')
+                .replace('file="sans-serif.png"', 'file="04b03_0.png"')
+        );
+
+        expect(parsedText.fontFamily).toBe('8bitWonder');
+        expect(parsedText.pages).toEqual([{ id: 0, file: '04b03_0.png' }]);
+    });
+
+    it('should parse a letter that is an equals sign', () =>
+    {
+        const parsedText = bitmapFontTextParser.parse(
+            `${rawFontString}char id=61 x=10 y=0 width=8 height=8 xoffset=0 yoffset=0 xadvance=9 page=0 chnl=15 letter="="\n`
+        );
+
+        expect(Object.keys(parsedText.chars)).toEqual([' ', '!', '=']);
+    });
 });
