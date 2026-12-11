@@ -876,7 +876,9 @@ export class Resolver
  */
 export function getUrlExtension(url: string)
 {
-    return url.split('.').pop().split('?').shift()
+    return url.split('?').shift()
         .split('#')
-        .shift();
+        .shift()
+        .split('.')
+        .pop();
 }
