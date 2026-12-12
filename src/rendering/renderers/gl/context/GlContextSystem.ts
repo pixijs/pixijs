@@ -271,8 +271,8 @@ export class GlContextSystem implements System<ContextSystemOptions>
 
         if (canvas.width < targetCanvas.width || canvas.height < targetCanvas.height)
         {
-            canvas.width = Math.max(targetCanvas.width, targetCanvas.width);
-            canvas.height = Math.max(targetCanvas.height, targetCanvas.height);
+            canvas.width = Math.max(canvas.width, targetCanvas.width);
+            canvas.height = Math.max(canvas.height, targetCanvas.height);
         }
     }
 
