@@ -338,10 +338,14 @@ export class DynamicBitmapFont extends AbstractBitmapFont<DynamicBitmapFont>
         this._currentPageIndex++;
 
         const textureResolution = this.resolution;
+        // willReadFrequently: glyph pages are drawn once and re-uploaded from this
+        // canvas after a GPU context restore, so the canvas must not lose its
+        // contents when the GPU process crashes.
         const canvasAndContext = CanvasPool.getOptimalCanvasAndContext(
             this._textureSize,
             this._textureSize,
-            textureResolution
+            textureResolution,
+            { willReadFrequently: true }
         );
 
         this._setupContext(canvasAndContext.context, this._style, textureResolution);

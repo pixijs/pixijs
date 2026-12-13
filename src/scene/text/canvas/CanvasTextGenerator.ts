@@ -90,7 +90,10 @@ class CanvasTextGeneratorClass
         const width = Math.ceil(Math.ceil((Math.max(1, measured.width) + (padding * 2))) * resolution);
         const height = Math.ceil(Math.ceil((Math.max(1, measured.height) + (padding * 2))) * resolution);
 
-        const canvasAndContext = CanvasPool.getOptimalCanvasAndContext(width, height);
+        // willReadFrequently: text is redrawn and uploaded straight after a GPU
+        // context restore, when a GPU-backed canvas may still have a lost context
+        // and would upload blank. It also matches the getImageData readback below.
+        const canvasAndContext = CanvasPool.getOptimalCanvasAndContext(width, height, 1, { willReadFrequently: true });
 
         this._renderTextToCanvas(style, padding, resolution, canvasAndContext, measured);
 

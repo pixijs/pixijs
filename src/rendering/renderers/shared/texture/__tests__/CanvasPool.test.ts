@@ -158,6 +158,45 @@ describe('CanvasPool', () =>
         expect(pool.getOptimalCanvasAndContext(1280, 720).canvas).not.toBe(canvasAndContext.canvas);
     });
 
+    it('should create willReadFrequently contexts only when requested', () =>
+    {
+        const spy = jest.spyOn(HTMLCanvasElement.prototype, 'getContext');
+
+        try
+        {
+            pool.getOptimalCanvasAndContext(256, 256);
+
+            expect(spy.mock.calls.some((args) =>
+                ((args as unknown[])[1] as CanvasRenderingContext2DSettings | undefined)?.willReadFrequently === true))
+                .toBe(false);
+
+            spy.mockClear();
+
+            pool.getOptimalCanvasAndContext(256, 256, 1, { willReadFrequently: true });
+
+            expect(spy).toHaveBeenCalledWith('2d', { willReadFrequently: true });
+        }
+        finally
+        {
+            spy.mockRestore();
+        }
+    });
+
+    it('should pool willReadFrequently and default canvases separately', () =>
+    {
+        const software = pool.getOptimalCanvasAndContext(256, 256, 1, { willReadFrequently: true });
+        const hardware = pool.getOptimalCanvasAndContext(256, 256);
+
+        expect(software.canvas).not.toBe(hardware.canvas);
+
+        pool.returnCanvasAndContext(software);
+        pool.returnCanvasAndContext(hardware);
+
+        expect(pool.getOptimalCanvasAndContext(256, 256).canvas).toBe(hardware.canvas);
+        expect(pool.getOptimalCanvasAndContext(256, 256, 1, { willReadFrequently: true }).canvas)
+            .toBe(software.canvas);
+    });
+
     it('should keep enableFullScreen as a deprecated accessor', () =>
     {
         const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => { /* silence the deprecation */ });
