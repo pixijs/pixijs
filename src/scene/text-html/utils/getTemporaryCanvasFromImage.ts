@@ -19,10 +19,14 @@ export function getTemporaryCanvasFromImage(image: ImageLike, resolution: number
 {
     // Get an optimal canvas and context from the CanvasPool, based on the
     // dimensions of the image and the desired resolution.
+    // willReadFrequently: this canvas is drawn and uploaded straight after a GPU
+    // context restore, when a GPU-backed canvas may still have a lost context and
+    // would upload blank.
     const canvasAndContext = CanvasPool.getOptimalCanvasAndContext(
         image.width,
         image.height,
-        resolution
+        resolution,
+        { willReadFrequently: true }
     );
 
     // Clear the context of the canvas, and draw the image onto it.

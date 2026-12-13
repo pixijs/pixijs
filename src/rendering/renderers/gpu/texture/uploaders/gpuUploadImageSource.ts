@@ -21,7 +21,11 @@ export const gpuUploadImageResource = {
         if (globalThis.HTMLImageElement && resource instanceof HTMLImageElement)
         {
             const canvas = DOMAdapter.get().createCanvas(resource.width, resource.height);
-            const context = canvas.getContext('2d');
+            // willReadFrequently keeps the canvas in software rasterization: it replaces
+            // the image as the texture source and is re-uploaded after a GPU context
+            // restore, and a GPU-backed canvas would be restored empty after a GPU
+            // process crash.
+            const context = canvas.getContext('2d', { willReadFrequently: true });
 
             context.drawImage(resource, 0, 0, resource.width, resource.height);
 

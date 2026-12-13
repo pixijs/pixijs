@@ -561,7 +561,10 @@ function addColorStops(gradient: CanvasGradient, colorStops: { offset: number, c
 function getCanvas(width: number, height: number): CanvasAndContext
 {
     const canvas = DOMAdapter.get().createCanvas(width, height);
-    const context = canvas.getContext('2d');
+    // willReadFrequently keeps the canvas in software rasterization: it is kept as
+    // the gradient's texture source and re-uploaded after a GPU context restore,
+    // and a GPU-backed canvas would be restored empty after a GPU process crash.
+    const context = canvas.getContext('2d', { willReadFrequently: true });
 
     return { canvas, context };
 }
