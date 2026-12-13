@@ -412,19 +412,15 @@ export class GpuEncoderSystem implements System
     private _syncBindGroup(bindGroup: BindGroup)
     {
         const resources = bindGroup.resources;
-        const keys = bindGroup._resourceKeys;
+        // only the uniform groups need syncing, and most groups (textures, samplers, buffers) hold none
+        const keys = bindGroup._syncKeys;
 
         for (let i = 0; i < keys.length; i++)
         {
-            const resource = resources[keys[i]];
+            const resource = resources[keys[i]] as UniformGroup;
 
-            // a destroyed buffer-like resource leaves a null slot (see BindGroup.onResourceChange)
-            if (!resource) continue;
-
-            if ((resource as UniformGroup).isUniformGroup)
-            {
-                this._renderer.ubo.updateUniformGroup(resource as UniformGroup);
-            }
+            // a destroyed uniform group leaves a null slot (see BindGroup.onResourceChange)
+            if (resource) this._renderer.ubo.updateUniformGroup(resource);
         }
     }
 
