@@ -438,15 +438,23 @@ export class GpuEncoderSystem implements System
         baseVertex?: number;
         instanceCount?: number;
         skipSync?: boolean;
+        /**
+         * If true, leaves the bind groups as they are: the caller has set every group the shader reads
+         * with {@link GpuEncoderSystem#setBindGroup} and uploaded their uniform groups. Lets a run of draws
+         * that share groups bind them once.
+         */
+        skipBindGroups?: boolean;
         firstInstance?: number;
     })
     {
-        const { geometry, shader, state, topology, size, start, baseVertex, instanceCount, skipSync, firstInstance }
-            = options;
+        const {
+            geometry, shader, state, topology, size, start, baseVertex, instanceCount, skipSync, skipBindGroups,
+            firstInstance,
+        } = options;
 
         this.setPipelineFromGeometryProgramAndState(geometry, shader.gpuProgram, state, topology, shader._overrides);
         this.setGeometry(geometry, shader.gpuProgram);
-        this._setShaderBindGroups(shader, skipSync);
+        if (!skipBindGroups) this._setShaderBindGroups(shader, skipSync);
 
         if (geometry.indexBuffer)
         {
@@ -479,6 +487,7 @@ export class GpuEncoderSystem implements System
      * @param options.state - Optional render state (blending, depth, etc.).
      * @param options.topology - Optional primitive topology override.
      * @param options.skipSync - If true, skips syncing uniform groups to their GPU buffers.
+     * @param options.skipBindGroups - If true, leaves the bind groups as they are, as in {@link GpuEncoderSystem#draw}.
      * @param options.indirectBuffer - The GPU buffer containing the indirect draw parameters.
      * @param options.indirectOffset - Byte offset into the indirect buffer.
      */
@@ -488,15 +497,16 @@ export class GpuEncoderSystem implements System
         state?: State;
         topology?: Topology;
         skipSync?: boolean;
+        skipBindGroups?: boolean;
         indirectBuffer: GPUBuffer;
         indirectOffset: number;
     })
     {
-        const { geometry, shader, state, topology, skipSync, indirectBuffer, indirectOffset } = options;
+        const { geometry, shader, state, topology, skipSync, skipBindGroups, indirectBuffer, indirectOffset } = options;
 
         this.setPipelineFromGeometryProgramAndState(geometry, shader.gpuProgram, state, topology, shader._overrides);
         this.setGeometry(geometry, shader.gpuProgram);
-        this._setShaderBindGroups(shader, skipSync);
+        if (!skipBindGroups) this._setShaderBindGroups(shader, skipSync);
 
         if (geometry.indexBuffer)
         {
