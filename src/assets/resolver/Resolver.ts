@@ -608,6 +608,8 @@ export class Resolver
             aliasesToUse.forEach((alias) =>
             {
                 this._assetMap[alias] = resolvedAssets;
+                // drop any previous resolve for this alias so the new sources are used
+                delete this._resolverHash[alias];
             });
         });
     }
