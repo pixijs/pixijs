@@ -178,4 +178,58 @@ describe('CanvasPool', () =>
         warnSpy.mockRestore();
         groupSpy.mockRestore();
     });
+
+    it('should default to willReadFrequently: true and pass canvasOptions to getContext', () =>
+    {
+        const getContextSpy = jest.spyOn(HTMLCanvasElement.prototype, 'getContext');
+
+        pool.getOptimalCanvasAndContext(64, 64);
+
+        expect(pool.canvasOptions.willReadFrequently).toBe(true);
+        expect(getContextSpy).toHaveBeenCalledWith('2d', { willReadFrequently: true });
+
+        getContextSpy.mockRestore();
+    });
+
+    it('should respect custom canvasOptions passed to the constructor', () =>
+    {
+        const getContextSpy = jest.spyOn(HTMLCanvasElement.prototype, 'getContext');
+        const customPool = new CanvasPoolClass({ willReadFrequently: false });
+
+        customPool.getOptimalCanvasAndContext(64, 64);
+
+        expect(customPool.canvasOptions.willReadFrequently).toBe(false);
+        expect(getContextSpy).toHaveBeenCalledWith('2d', { willReadFrequently: false });
+
+        getContextSpy.mockRestore();
+        customPool.clear();
+    });
+
+    it('should not return a canvas with a lost 2D context to the pool', () =>
+    {
+        const canvasAndContext = pool.getOptimalCanvasAndContext(64, 64);
+
+        jest.spyOn(canvasAndContext.context, 'isContextLost').mockReturnValue(true);
+
+        pool.returnCanvasAndContext(canvasAndContext);
+
+        const next = pool.getOptimalCanvasAndContext(64, 64);
+
+        expect(next.canvas).not.toBe(canvasAndContext.canvas);
+    });
+
+    it('should discard idle pooled canvases whose 2D context became lost', () =>
+    {
+        const first = pool.getOptimalCanvasAndContext(64, 64);
+        const second = pool.getOptimalCanvasAndContext(64, 64);
+
+        pool.returnCanvasAndContext(first);
+        pool.returnCanvasAndContext(second);
+
+        jest.spyOn(second.context, 'isContextLost').mockReturnValue(true);
+
+        const next = pool.getOptimalCanvasAndContext(64, 64);
+
+        expect(next.canvas).toBe(first.canvas);
+    });
 });

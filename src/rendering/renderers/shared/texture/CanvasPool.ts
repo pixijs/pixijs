@@ -48,7 +48,7 @@ export class CanvasPoolClass
 
     constructor(canvasOptions?: ICanvasRenderingContext2DSettings)
     {
-        this.canvasOptions = canvasOptions || {};
+        this.canvasOptions = { willReadFrequently: true, ...canvasOptions };
     }
 
     /**
@@ -88,7 +88,7 @@ export class CanvasPoolClass
         canvas.width = pixelWidth;
         canvas.height = pixelHeight;
 
-        const context = canvas.getContext('2d');
+        const context = canvas.getContext('2d', this.canvasOptions);
 
         return { canvas, context };
     }
@@ -122,6 +122,11 @@ export class CanvasPoolClass
         }
 
         let canvasAndContext = bucket.pop();
+
+        while (canvasAndContext?.context.isContextLost?.())
+        {
+            canvasAndContext = bucket.pop();
+        }
 
         if (!canvasAndContext)
         {
@@ -165,6 +170,8 @@ export class CanvasPoolClass
      */
     public returnCanvasAndContext(canvasAndContext: CanvasAndContext): void
     {
+        if (canvasAndContext.context.isContextLost?.()) return;
+
         const canvas = canvasAndContext.canvas;
         const { width, height } = canvas;
 
