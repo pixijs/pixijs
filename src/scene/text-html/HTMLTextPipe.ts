@@ -131,16 +131,13 @@ export class HTMLTextPipe implements RenderPipe<HTMLText>
 
         htmlText._resolution = htmlText._autoResolution ? this._renderer.resolution : htmlText.resolution;
 
-        let texturePromise = this._renderer.htmlText.getTexturePromise(htmlText);
+        const htmlTextSystem = this._renderer.htmlText;
+        let texturePromise = htmlTextSystem.getTexturePromise(htmlText);
 
         if (oldTexturePromise)
         {
-            // Release old texture after new one is generated.
-            texturePromise = texturePromise.finally(() =>
-            {
-                this._renderer.htmlText.decreaseReferenceCount(batchableHTMLText.currentKey);
-                this._renderer.htmlText.returnTexturePromise(oldTexturePromise);
-            });
+            // The pipe may have been destroyed by the time the replacement is ready.
+            texturePromise = texturePromise.finally(() => htmlTextSystem.returnTexturePromise(oldTexturePromise));
         }
 
         batchableHTMLText.texturePromise = texturePromise;
@@ -197,11 +194,8 @@ export class HTMLTextPipe implements RenderPipe<HTMLText>
         // nothing to release if no texture was ever requested for this renderer
         if (!gpuData?.texturePromise) return;
 
-        const { htmlText } = this._renderer;
-
-        htmlText.getReferenceCount(gpuData.currentKey) === null
-            ? htmlText.returnTexturePromise(gpuData.texturePromise)
-            : htmlText.decreaseReferenceCount(gpuData.currentKey);
+        // getTexturePromise owns a separate texture even if a managed texture has the same key.
+        this._renderer.htmlText.returnTexturePromise(gpuData.texturePromise);
     }
 
     public destroy()
