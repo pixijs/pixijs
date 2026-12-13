@@ -212,6 +212,8 @@ export class GpuDeviceSystem implements System<GpuContextOptions>
             // more formats for TextureSource `storage`
             'bgra8unorm-storage',
             'texture-formats-tier1',
+            // implied by texture-formats-tier1, but Firefox offers it without tier1; lets rg11b10ufloat be drawn into
+            'rg11b10ufloat-renderable',
         ].filter((feature) => adapter.features.has(feature)) as GPUFeatureName[];
 
         const device = await adapter.requestDevice({
