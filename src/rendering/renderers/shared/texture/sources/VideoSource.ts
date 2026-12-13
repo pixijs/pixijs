@@ -179,12 +179,21 @@ export class VideoSource extends TextureSource<VideoResource>
             // Account for if video has had its playbackRate changed
             const elapsedMS = Ticker.shared.elapsedMS * this.resource.playbackRate;
 
-            this._msToNextUpdate = Math.floor(this._msToNextUpdate - elapsedMS);
-        }
+            this._msToNextUpdate -= elapsedMS;
 
-        if (!this._updateFPS || this._msToNextUpdate <= 0)
-        {
-            this._msToNextUpdate = this._updateFPS ? Math.floor(1000 / this._updateFPS) : 0;
+            if (this._msToNextUpdate > 0)
+            {
+                return;
+            }
+
+            // Keep the overshoot so the average rate matches updateFPS,
+            // but don't try to catch up after a long pause
+            this._msToNextUpdate += 1000 / this._updateFPS;
+
+            if (this._msToNextUpdate <= 0)
+            {
+                this._msToNextUpdate = 1000 / this._updateFPS;
+            }
         }
 
         if (this.isValid)

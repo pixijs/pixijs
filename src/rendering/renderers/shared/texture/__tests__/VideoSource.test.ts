@@ -2,6 +2,7 @@ import '~/environment-browser/browserAll';
 import { VideoSource } from '../sources/VideoSource';
 import { getAsset } from '@test-utils';
 import { Assets } from '~/assets';
+import { Ticker } from '~/ticker';
 
 import type { VideoSourceOptions } from '../sources/VideoSource';
 import type { Texture } from '../Texture';
@@ -165,5 +166,69 @@ describe('VideoSource', () =>
         expect(configureSpy).toHaveBeenCalledTimes(1);
         expect(mediaReadySpy).not.toHaveBeenCalled();
     });
-});
 
+    describe('updateFPS', () =>
+    {
+        const countUpdates = (updateFPS: number, frameMS: number, frames: number) =>
+        {
+            const video = document.createElement('video');
+
+            Object.defineProperty(video, 'videoWidth', { value: 16, configurable: true });
+            Object.defineProperty(video, 'videoHeight', { value: 16, configurable: true });
+
+            const source = new VideoSource({ resource: video, autoLoad: false, updateFPS });
+            const updateSpy = jest.spyOn(source, 'update');
+            const updateFrame = (VideoSource.prototype as unknown as { updateFrame(): void }).updateFrame;
+            const elapsedMS = Ticker.shared.elapsedMS;
+
+            Ticker.shared.elapsedMS = frameMS;
+
+            try
+            {
+                for (let i = 0; i < frames; i++)
+                {
+                    Reflect.apply(updateFrame, source, []);
+                }
+            }
+            finally
+            {
+                Ticker.shared.elapsedMS = elapsedMS;
+            }
+
+            const count = updateSpy.mock.calls.length;
+
+            source.destroy();
+
+            return count;
+        };
+
+        // An update can land one tick early or late when the interval is a whole number of ticks,
+        // so the counts are checked to within one update
+        it('should only update the texture at the requested rate', () =>
+        {
+            // 60 ticks at 60fps is one second
+            expect(Math.abs(countUpdates(30, 1000 / 60, 60) - 30)).toBeLessThanOrEqual(1);
+            expect(Math.abs(countUpdates(10, 1000 / 60, 60) - 10)).toBeLessThanOrEqual(1);
+        });
+
+        it('should keep the average rate when ticks do not divide the update interval', () =>
+        {
+            // 24 and 25 fps on a 60Hz ticker need 2.5 and 2.4 ticks per update
+            expect(Math.abs(countUpdates(24, 1000 / 60, 600) - 240)).toBeLessThanOrEqual(1);
+            expect(Math.abs(countUpdates(25, 1000 / 60, 600) - 250)).toBeLessThanOrEqual(1);
+            // 30 fps on a 144Hz ticker
+            expect(Math.abs(countUpdates(30, 1000 / 144, 1440) - 300)).toBeLessThanOrEqual(1);
+        });
+
+        it('should update every tick when updateFPS is higher than the tick rate', () =>
+        {
+            expect(countUpdates(120, 1000 / 60, 60)).toBe(60);
+            expect(countUpdates(0, 1000 / 60, 60)).toBe(60);
+        });
+
+        it('should not catch up with extra updates after a long tick', () =>
+        {
+            expect(countUpdates(30, 1000, 3)).toBe(3);
+        });
+    });
+});
