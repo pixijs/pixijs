@@ -27,7 +27,7 @@ export interface BufferSourceOptions extends TextureSourceOptions<TypedArray | A
  *
  * Pass `depth` for a 3D texture, or `arrayLayerCount` for a 2D array. The buffer holds the slices (or layers)
  * one after another, each in row-major order, so texel `(x, y, z)` sits at index
- * `x + (y * width) + (z * width * height)`. These upload whole, so {@link BufferImageSource#update} takes no range.
+ * `x + (y * width) + (z * width * height)`.
  * `rgba32float`, the default for a `Float32Array`, needs an optional feature for linear filtering that PixiJS
  * doesn't request on WebGPU. Use `scaleMode: 'nearest'` with it, or pick `rgba8unorm`, `r8unorm` or
  * `rgba16float` for smooth sampling.
@@ -198,8 +198,9 @@ export class BufferImageSource extends TextureSource<TypedArray | ArrayBuffer>
      * Uploads the buffer to the GPU. Call this after changing the data in {@link TextureSource#resource}.
      *
      * The buffer is a flat list of texels in row-major order, so texel `i` sits at
-     * `x = i % width`, `y = floor(i / width)`. Pass a texel range to upload only that part of
-     * the texture; leave it out to upload everything.
+     * `x = i % width`, `y = floor(i / width) % height` and, for a 3D texture or 2D array,
+     * `z = floor(i / (width * height))`. Pass a texel range to upload only that part of the
+     * texture; leave it out to upload everything.
      *
      * The upload happens immediately for every renderer that already holds the texture, and the
      * range applies to this call only. If you change several parts of the buffer, track the dirty
@@ -207,8 +208,7 @@ export class BufferImageSource extends TextureSource<TypedArray | ArrayBuffer>
      * top of the bytes it moves, which reaches tens of microseconds on some mobile GPUs. One span
      * usually beats many small calls.
      *
-     * Partial uploads assume the buffer holds exactly `width * height` texels. A 3D texture or 2D array
-     * always uploads whole, so it takes no range.
+     * Partial uploads assume the buffer holds exactly `width * height * depthOrArrayLayers` texels.
      * @example
      * ```ts
      * const data = new Float32Array(4096 * 64 * 4);
@@ -220,18 +220,27 @@ export class BufferImageSource extends TextureSource<TypedArray | ArrayBuffer>
      * // upload only those 16 texels
      * source.update(100, 116);
      * ```
+     * @example
+     * ```ts
+     * const layerSize = 256 * 256;
+     * const data = new Uint8Array(layerSize * 8 * 4);
+     * const layers = new BufferImageSource({
+     *     resource: data,
+     *     width: 256,
+     *     height: 256,
+     *     arrayLayerCount: 8,
+     *     format: 'rgba8unorm',
+     * });
+     *
+     * // rewrite layer 3, then upload only that layer
+     * data.fill(255, layerSize * 3 * 4, layerSize * 4 * 4);
+     * layers.update(layerSize * 3, layerSize * 4);
+     * ```
      * @param start - index of the first texel to upload
      * @param end - index one past the last texel to upload (exclusive, like `TypedArray.subarray`)
      */
     public override update(start = 0, end = Infinity): void
     {
-        // #if _DEBUG
-        if ((start > 0 || end < Infinity) && this.depthOrArrayLayers > 1)
-        {
-            throw new Error('[BufferImageSource] a 3D texture or 2D array uploads whole: call update() with no range.');
-        }
-        // #endif
-
         this._updateStart = start;
         this._updateEnd = end;
 
