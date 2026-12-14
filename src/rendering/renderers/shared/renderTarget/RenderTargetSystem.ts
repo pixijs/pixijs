@@ -475,9 +475,7 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         // a rebind counts as a change when the winding it resolves to changes, not only when the
         // target does: WebGL applies the front-face inversion from this signal, so rebinding the
         // same target with the other `flipY` must re-emit or the GL winding goes stale
-        const didChange = this.renderTarget !== renderTarget || !!renderTarget.flipY !== !!flipY;
-
-        this.renderTarget = renderTarget;
+        const didChange = this.renderTarget !== renderTarget || !!this._bindState.flipY !== !!flipY;
 
         const gpuRenderTarget = this.getGpuRenderTarget(renderTarget);
 
@@ -499,16 +497,6 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         {
             throw new Error(`[RenderTargetSystem] layer ${layer} is out of bounds (layer count=${layerCount}).`);
         }
-
-        // retain the as-passed bind state for the getters and getBindState; the frame is
-        // copied, not referenced — callers reuse their rects
-        const bindState = this._bindState;
-
-        bindState.target = renderSurface;
-        bindState.frame = frame ? this._bindFrame.copyFrom(frame) : undefined;
-        bindState.mipLevel = mipLevel;
-        bindState.layer = layer;
-        bindState.flipY = flipY;
 
         const pixelWidth = Math.max(source.pixelWidth >> mipLevel, 1);
         const pixelHeight = Math.max(source.pixelHeight >> mipLevel, 1);
@@ -594,6 +582,19 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         );
 
         this.adaptor.startRenderPass(renderTarget, clear, clearColor, viewport, mipLevel, layer);
+
+        // Publish the binding only after the pass starts. A rejected bind must not make the
+        // next successful bind skip the target-change notification (stencil depends on it).
+        this.renderTarget = renderTarget;
+
+        const bindState = this._bindState;
+
+        bindState.target = renderSurface;
+        // Keep the as-passed frame, not the texture fallback or a caller-owned reference.
+        bindState.frame = options.frame ? this._bindFrame.copyFrom(options.frame) : undefined;
+        bindState.mipLevel = mipLevel;
+        bindState.layer = layer;
+        bindState.flipY = flipY;
 
         if (didChange)
         {
