@@ -103,6 +103,33 @@ describe('Graphics Destroy', () =>
         expect(spy).toHaveBeenCalled();
     });
 
+    it('should free an owned context and its GPU data when destroying a parent recursively', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const container = new Container();
+        const graphics = new Graphics().rect(0, 0, 10, 10).fill(0xFF0000);
+        const context = graphics.context;
+
+        context.batchMode = 'no-batch';
+        container.addChild(graphics);
+
+        try
+        {
+            renderer.render({ container });
+            expect(context._gpuData[renderer.uid]).toBeDefined();
+
+            container.destroy({ children: true });
+
+            expect(context.destroyed).toBe(true);
+            expect(context._gpuData[renderer.uid]).toBeUndefined();
+        }
+        finally
+        {
+            context.destroy();
+            renderer.destroy();
+        }
+    });
+
     it('should unregister from its own context when the context is preserved', () =>
     {
         const graphics = new Graphics();
