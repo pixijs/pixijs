@@ -41,6 +41,14 @@ export class GlLimitsSystem implements System
     /** The maximum number of batchable textures */
     public maxBatchableTextures: number;
 
+    /**
+     * The maximum width or height of a 2D texture, in pixels.
+     * A texture larger than this cannot be uploaded: WebGL rejects it and it samples as black.
+     * Low-end devices can report as little as 4096 while desktop GPUs report 16384,
+     * so check this before choosing an atlas size.
+     */
+    public maxTextureSize: number;
+
     /** The maximum number of uniform bindings */
     public maxUniformBindings: number;
 
@@ -66,6 +74,8 @@ export class GlLimitsSystem implements System
 
         // step 2: check the maximum number of if statements the shader can have too..
         this.maxBatchableTextures = checkMaxIfStatementsInShader(this.maxTextures, gl);
+
+        this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
 
         // step 3: check the limit of uniform buffer bindings.
         // UBs are available only in WebGL2 context, requesting within WebGL1 produces a warning.

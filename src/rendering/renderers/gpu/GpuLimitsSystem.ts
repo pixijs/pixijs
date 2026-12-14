@@ -40,6 +40,11 @@ export class GpuLimitsSystem implements System
     public maxTextures: number;
     /** The maximum number of batchable textures */
     public maxBatchableTextures: number;
+    /**
+     * The maximum width or height of a 2D texture, in pixels.
+     * A texture larger than this cannot be created on this device.
+     */
+    public maxTextureSize: number;
     /** Uniform buffer offsets, such as a `BufferResource` offset, must be a multiple of this many bytes */
     public minUniformBufferOffsetAlignment: number;
     /** Whether the GPU supports pipeline-level `constants` (WGSL `override`). Falls back to source baking when `false`. */
@@ -61,6 +66,7 @@ export class GpuLimitsSystem implements System
             device.limits.maxSamplersPerShaderStage,
         );
         this.maxBatchableTextures = this.maxTextures;
+        this.maxTextureSize = device.limits.maxTextureDimension2D;
         this.minUniformBufferOffsetAlignment = device.limits.minUniformBufferOffsetAlignment;
 
         this._detectOverrideConstantsSupport(device);
