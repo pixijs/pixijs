@@ -258,6 +258,15 @@ export class BlurFilter extends Filter
         }
     }
 
+    public destroy(destroyPrograms = false): void
+    {
+        // the blur passes own their bind groups, uniform groups and destroy
+        // listeners, so the base destroy would leave them behind
+        this.blurXFilter.destroy(destroyPrograms);
+        this.blurYFilter.destroy(destroyPrograms);
+        super.destroy(destroyPrograms);
+    }
+
     protected updatePadding(): void
     {
         if (this._repeatEdgePixels)

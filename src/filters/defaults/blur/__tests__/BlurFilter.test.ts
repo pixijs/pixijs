@@ -58,4 +58,16 @@ describe('BlurFilter', () =>
 
         filter.destroy();
     });
+
+    it('should destroy both blur passes on destroy', () =>
+    {
+        const filter = new BlurFilter();
+        const blurXDestroy = jest.spyOn(filter.blurXFilter, 'destroy');
+        const blurYDestroy = jest.spyOn(filter.blurYFilter, 'destroy');
+
+        filter.destroy();
+
+        expect(blurXDestroy).toHaveBeenCalledTimes(1);
+        expect(blurYDestroy).toHaveBeenCalledTimes(1);
+    });
 });
