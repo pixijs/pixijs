@@ -9,6 +9,7 @@ function createGlobalUniformSystem(): GlobalUniformSystem
 {
     const renderer = {
         renderTarget: {
+            viewport: { width: 13, height: 11 },
             projectionMatrix: new Matrix(2, 2, 2, 2, 2, 2),
             renderTarget: {
                 size: [1, 1],
@@ -50,6 +51,26 @@ describe('GlobalUniformSystem', () =>
         expect((bindGroup.resources[0] as UniformGroup).uniforms.uWorldTransformMatrix).toMatchObject({
             a: 2, b: 2, c: 2, d: 2, tx: 2, ty: 2,
         });
+    });
+
+    it('should snapshot the viewport size for pixel rounding unless a size was provided', () =>
+    {
+        const system = createGlobalUniformSystem();
+        const size = [20, 30];
+
+        system.start({ size });
+        expect(system.uniformGroup.uniforms.uResolution).toEqual([20, 30]);
+
+        system.push({});
+        expect(system.uniformGroup.uniforms.uResolution).toEqual([13, 11]);
+        expect(system.globalUniformData.resolution).toEqual([13, 11]);
+
+        system.pop();
+        expect(system.uniformGroup.uniforms.uResolution).toEqual([20, 30]);
+
+        system.start({});
+        expect(system.uniformGroup.uniforms.uResolution).toEqual([13, 11]);
+        expect(size).toEqual([20, 30]);
     });
 
     it('should push correctly', async () =>

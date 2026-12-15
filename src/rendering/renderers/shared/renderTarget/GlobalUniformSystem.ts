@@ -134,7 +134,7 @@ export class GlobalUniformSystem implements System
         offset,
     }: GlobalUniformOptions)
     {
-        const renderTarget = this._renderer.renderTarget.renderTarget;
+        const { renderTarget, viewport } = this._renderer.renderTarget;
 
         const currentGlobalUniformData = this._stackIndex ? this._globalUniformDataStack[this._stackIndex - 1] : {
             projectionData: renderTarget,
@@ -143,24 +143,25 @@ export class GlobalUniformSystem implements System
             offset: new Point(),
         };
 
+        const uniformGroup = this._uniformsPool.pop() || this._createUniforms();
+        const uniforms = uniformGroup.uniforms;
+
+        // Pixel rounding must use the viewport that the projection maps to, not the larger pooled texture.
+        uniforms.uResolution[0] = size ? size[0] : viewport.width;
+        uniforms.uResolution[1] = size ? size[1] : viewport.height;
+
         const globalUniformData: GlobalUniformData = {
             projectionMatrix: projectionMatrix || this._renderer.renderTarget.projectionMatrix,
-            resolution: size || renderTarget.size,
+            resolution: uniforms.uResolution,
             worldTransformMatrix: worldTransformMatrix || currentGlobalUniformData.worldTransformMatrix,
             worldColor: worldColor || currentGlobalUniformData.worldColor,
             offset: offset || currentGlobalUniformData.offset,
             bindGroup: null,
         };
 
-        const uniformGroup = this._uniformsPool.pop() || this._createUniforms();
-
         this._activeUniforms.push(uniformGroup);
 
-        const uniforms = uniformGroup.uniforms;
-
         uniforms.uProjectionMatrix = globalUniformData.projectionMatrix;
-
-        uniforms.uResolution = globalUniformData.resolution;
 
         uniforms.uWorldTransformMatrix.copyFrom(globalUniformData.worldTransformMatrix);
 
