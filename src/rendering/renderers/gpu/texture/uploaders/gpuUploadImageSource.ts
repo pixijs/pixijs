@@ -12,7 +12,7 @@ export const gpuUploadImageResource = {
 
     upload(source: TextureSource, gpuTexture: GPUTexture, gpu: GPU, originZOverride = 0)
     {
-        const resource = source.resource as ImageBitmap | HTMLCanvasElement | OffscreenCanvas | HTMLImageElement;
+        let resource = source.resource as ImageBitmap | HTMLCanvasElement | OffscreenCanvas | HTMLImageElement;
 
         if (!resource) return;
 
@@ -20,13 +20,14 @@ export const gpuUploadImageResource = {
         // so we need to convert it to a canvas
         if (globalThis.HTMLImageElement && resource instanceof HTMLImageElement)
         {
-            const canvas = DOMAdapter.get().createCanvas(resource.width, resource.height);
+            const { resourceWidth, resourceHeight } = source;
+            const canvas = DOMAdapter.get().createCanvas(resourceWidth, resourceHeight);
             const context = canvas.getContext('2d');
 
-            context.drawImage(resource, 0, 0, resource.width, resource.height);
+            context.drawImage(resource, 0, 0, resourceWidth, resourceHeight);
 
-            // replace with the canvas - for future uploads
-            source.resource = canvas;
+            resource = canvas as HTMLCanvasElement | OffscreenCanvas;
+            source.resource = resource;
 
             // #if _DEBUG
             warn('ImageSource: Image element passed, converting to canvas and replacing resource.');
