@@ -4,6 +4,7 @@ import { Graphics } from '../shared/Graphics';
 import { GraphicsContext } from '../shared/GraphicsContext';
 import '../init';
 import { getWebGLRenderer } from '@test-utils';
+import { Texture, TextureSource } from '~/rendering';
 
 describe('Graphics Destroy', () =>
 {
@@ -128,6 +129,26 @@ describe('Graphics Destroy', () =>
             context.destroy();
             renderer.destroy();
         }
+    });
+
+    it.each([false, true])('should destroy child fill and stroke textures (textureSource: %s)', (textureSource) =>
+    {
+        const fillSource = new TextureSource({ width: 2, height: 2 });
+        const strokeSource = new TextureSource({ width: 2, height: 2 });
+        const fillTexture = new Texture({ source: fillSource });
+        const strokeTexture = new Texture({ source: strokeSource });
+        const container = new Container();
+
+        container.addChild(new Graphics().rect(0, 0, 10, 10)
+            .fill({ texture: fillTexture })
+            .stroke({ texture: strokeTexture, width: 1 }));
+
+        container.destroy({ children: true, texture: true, textureSource });
+
+        expect(fillTexture.destroyed).toBe(true);
+        expect(strokeTexture.destroyed).toBe(true);
+        expect(fillSource.destroyed).toBe(textureSource);
+        expect(strokeSource.destroyed).toBe(textureSource);
     });
 
     it('should unregister from its own context when the context is preserved', () =>
