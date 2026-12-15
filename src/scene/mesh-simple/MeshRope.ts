@@ -6,6 +6,29 @@ import type { PointData } from '../../maths/point/PointData';
 import type { Texture } from '../../rendering/renderers/shared/texture/Texture';
 import type { MeshOptions } from '../mesh/shared/Mesh';
 
+function updateTextureAspectRatio(geometry: RopeGeometry, { width, height }: Texture, willRebuild = false): void
+{
+    const ratio = width > 0 && height > 0 ? width / height : 1;
+    const previous = geometry._textureAspectRatio ?? 1;
+
+    if (previous === ratio) return;
+
+    geometry._textureAspectRatio = ratio;
+
+    if (willRebuild) return;
+
+    // Keep pending point edits out of a width-only texture change when autoUpdate is disabled.
+    const { uvs } = geometry;
+    const scale = previous / ratio;
+
+    for (let i = 0; i < uvs.length; i += 2)
+    {
+        uvs[i] *= scale;
+    }
+
+    geometry.getBuffer('aUV').update();
+}
+
 /**
  * Constructor options used for `MeshRope` instances. Allows configuration of a rope-like mesh
  * that follows a series of points with a texture applied.
@@ -178,6 +201,8 @@ export class MeshRope extends Mesh
         {
             // attempt to set UV wrapping, will fail on non-power of two textures
             texture.source.style.addressMode = 'repeat';
+
+            updateTextureAspectRatio(ropeGeometry, texture);
         }
         super(definedProps({
             ...rest,
@@ -192,9 +217,12 @@ export class MeshRope extends Mesh
 
     private _render(): void
     {
-        const geometry: RopeGeometry = this.geometry as any;
+        const geometry = this.geometry as RopeGeometry;
+        const rebuild = this.autoUpdate || geometry._width !== this.texture.height;
 
-        if (this.autoUpdate || geometry._width !== this.texture.height)
+        if (geometry.textureScale > 0) updateTextureAspectRatio(geometry, this.texture, rebuild);
+
+        if (rebuild)
         {
             geometry._width = this.texture.height;
             geometry.update();
