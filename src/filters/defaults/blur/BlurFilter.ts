@@ -264,6 +264,8 @@ export class BlurFilter extends Filter
         // listeners, so the base destroy would leave them behind
         this.blurXFilter.destroy(destroyPrograms);
         this.blurYFilter.destroy(destroyPrograms);
+        (this.blurXFilter as null) = null;
+        (this.blurYFilter as null) = null;
         super.destroy(destroyPrograms);
     }
 

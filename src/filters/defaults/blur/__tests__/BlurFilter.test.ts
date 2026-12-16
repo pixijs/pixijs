@@ -69,5 +69,7 @@ describe('BlurFilter', () =>
 
         expect(blurXDestroy).toHaveBeenCalledTimes(1);
         expect(blurYDestroy).toHaveBeenCalledTimes(1);
+        expect(filter.blurXFilter).toBeNull();
+        expect(filter.blurYFilter).toBeNull();
     });
 });
