@@ -464,24 +464,25 @@ describe('Ticker', () =>
 
     describe('minFPS / maxFPS', () =>
     {
-        it('should keep a steady cadence at half the display refresh rate', () =>
+        it.each([
+            [60, 1000],
+            [144, 64.1],
+        ])('should update every other frame at half of %i Hz with a %s ms offset', (refreshRate, offset) =>
         {
             const ticker = new Ticker();
 
-            ticker.maxFPS = 30;
+            ticker.maxFPS = refreshRate / 2;
 
             const listener = jest.fn();
-            const frameDuration = 1000 / 60;
-            const startTime = 2999;
+            const frameDuration = 1000 / refreshRate;
 
             ticker.add(listener);
-            ticker.update(startTime);
 
             for (let frame = 1; frame <= 720; frame++)
             {
-                ticker.update(startTime + (frame * frameDuration));
+                ticker.update(offset + (frame * frameDuration));
 
-                expect(listener).toHaveBeenCalledTimes(1 + Math.floor(frame / 2));
+                expect(listener).toHaveBeenCalledTimes(Math.ceil(frame / 2));
             }
 
             ticker.destroy();

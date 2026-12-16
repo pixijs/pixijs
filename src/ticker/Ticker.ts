@@ -678,15 +678,16 @@ export class Ticker
             if (this._minElapsedMS)
             {
                 const delta = currentTime - this._lastFrame;
-                // Allow rounding error at a frame boundary without discarding fractional milliseconds.
-                const tolerance = Number.EPSILON * Math.max(Math.abs(currentTime), Math.abs(this._lastFrame));
+                // Both timestamps can contribute rounding error at a frame boundary.
+                const tolerance = Number.EPSILON * (Math.abs(currentTime) + Math.abs(this._lastFrame));
 
                 if (delta + tolerance < this._minElapsedMS)
                 {
                     return;
                 }
 
-                const remainder = delta % this._minElapsedMS;
+                // The first manual update has no previous frame to carry a remainder from.
+                const remainder = this._lastFrame === -1 ? 0 : delta % this._minElapsedMS;
 
                 this._lastFrame = remainder + tolerance >= this._minElapsedMS ? currentTime : currentTime - remainder;
             }
