@@ -26,7 +26,7 @@ Every mesh class takes one options object. The base `Mesh` requires a `geometry`
 | `MeshRope`        | Texture following a polyline (ropes, trails); thickness is `texture.height` | [mesh-rope.md](scene-mesh/mesh-rope.md)         |
 | `PerspectiveMesh` | 2D plane warped to four corners (tilted card, floor); not 3D, no depth buffer | [mesh-perspective.md](scene-mesh/mesh-perspective.md) |
 
-A plain textured quad is a `Sprite` ([scene-sprite](scene-sprite.md)), not a mesh. Shader authoring is in [custom-rendering](custom-rendering.md).
+A plain textured quad is a `Sprite` ([scene-sprite](scene-sprite.md)), not a mesh. 3D geometry with depth, a camera and lights is `@pixi/3d` (the `pixijs-3d` skill). Shader authoring is in [custom-rendering](custom-rendering.md).
 
 ## MeshGeometry owns the vertex data
 
