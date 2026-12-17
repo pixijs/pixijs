@@ -15,6 +15,9 @@ export function getAdjustedBlendModeBlend(blendMode: BLEND_MODES, textureSource:
 {
     if (textureSource.alphaMode === 'no-premultiply-alpha')
     {
+        // Darken is applied by a filter after batching. Its source render target needs premultiplied pixels.
+        if (blendMode === 'darken') return 'normal-npm';
+
         return (BLEND_TO_NPM[blendMode as keyof typeof BLEND_TO_NPM] || blendMode) as BLEND_MODES;
     }
 
