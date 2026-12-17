@@ -419,7 +419,6 @@ export class GpuEncoderSystem implements System
         {
             const resource = resources[keys[i]] as UniformGroup;
 
-            // a destroyed uniform group leaves a null slot (see BindGroup.onResourceChange)
             if (resource) this._renderer.ubo.updateUniformGroup(resource);
         }
     }

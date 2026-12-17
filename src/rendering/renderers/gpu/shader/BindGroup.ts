@@ -348,8 +348,7 @@ export class BindGroup
     }
 
     /**
-     * The binding numbers that hold a uniform group, see {@link BindGroup#_syncKeysValue}. A slot here
-     * is null once its uniform group is destroyed.
+     * The binding numbers that hold a uniform group, see {@link BindGroup#_syncKeysValue}.
      * @internal
      */
     public get _syncKeys(): number[]
