@@ -234,6 +234,18 @@ export interface Path
     joinExtensions: string[],
 }
 
+const protocolPattern = /^[^/:]+:(?=\/\/)/;
+
+// gives a protocol relative url (//host/path) the protocol of the base url, or of the page
+function addProtocol(url: string, baseUrl?: string): string
+{
+    if (!(/^\/\/[^/]/).test(url)) return url;
+
+    const protocol = protocolPattern.exec(baseUrl ?? '') ?? protocolPattern.exec(DOMAdapter.get().getBaseUrl());
+
+    return protocol ? protocol[0] + url : url;
+}
+
 /**
  * Path utilities for working with URLs and file paths in a cross-platform way.
  * All paths that are passed in will become normalized to have posix separators.
@@ -390,17 +402,18 @@ export const path: Path = {
         if (this.isDataUrl(url) || this.isBlobUrl(url)) return url;
 
         const baseUrl = removeUrlParams(this.toPosix(customBaseUrl ?? DOMAdapter.get().getBaseUrl()));
-        const rootUrl = removeUrlParams(this.toPosix(customRootUrl ?? this.rootname(baseUrl)));
 
-        url = this.toPosix(url);
+        url = addProtocol(this.toPosix(url), baseUrl);
 
         // root relative url
         if (url.startsWith('/'))
         {
-            return path.join(rootUrl, url.slice(1));
+            const rootUrl = removeUrlParams(this.toPosix(customRootUrl ?? this.rootname(addProtocol(baseUrl))));
+
+            return path.join(addProtocol(rootUrl, baseUrl), url.slice(1));
         }
 
-        const absolutePath = this.isAbsolute(url) ? url : this.join(baseUrl, url);
+        const absolutePath = this.isAbsolute(url) ? url : this.join(addProtocol(baseUrl), url);
 
         return absolutePath;
     },

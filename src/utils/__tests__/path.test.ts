@@ -1,4 +1,5 @@
 import { path } from '../path';
+import { DOMAdapter } from '~/environment';
 
 describe('Paths', () =>
 {
@@ -253,6 +254,41 @@ describe('Paths', () =>
         ));
     });
 
+    it('should give protocol relative urls the protocol of the page', () =>
+    {
+        const spy = jest.spyOn(DOMAdapter.get(), 'getBaseUrl').mockReturnValue('https://example.com/page-1/');
+
+        try
+        {
+            expect(path.toAbsolute('//cdn.example.com/img/browser.png', 'assets/'))
+                .toEqual(`https://cdn.example.com/img/browser.png`);
+            expect(path.toAbsolute('img/browser.png', '//cdn.example.com/assets/'))
+                .toEqual(`https://cdn.example.com/assets/img/browser.png`);
+            expect(path.toAbsolute('/img/browser.png', '//cdn.example.com/assets/'))
+                .toEqual(`https://cdn.example.com/img/browser.png`);
+        }
+        finally
+        {
+            spy.mockRestore();
+        }
+    });
+
+    it('should not read the page url for an absolute url', () =>
+    {
+        const spy = jest.spyOn(DOMAdapter.get(), 'getBaseUrl');
+
+        try
+        {
+            expect(path.toAbsolute('https://example.com/browser.png', 'assets/', '//cdn.example.com/'))
+                .toEqual(`https://example.com/browser.png`);
+            expect(spy).not.toHaveBeenCalled();
+        }
+        finally
+        {
+            spy.mockRestore();
+        }
+    });
+
     it('should create absolute urls', () =>
     {
         // relative paths
@@ -320,6 +356,12 @@ describe('Paths', () =>
         expect(path.toAbsolute('/windows.png', undefined, 'C:\\foo\\')).toEqual(`C:/foo/windows.png`);
         expect(path.toAbsolute('/mac.png', undefined, '/foo/')).toEqual(`/foo/mac.png`);
         expect(path.toAbsolute('/mac.png', undefined, '/foo')).toEqual(`/foo/mac.png`);
+
+        // protocol relative urls
+        expect(path.toAbsolute('//cdn.example.com/img/browser.png', 'https://example.com/page-1/'))
+            .toEqual(`https://cdn.example.com/img/browser.png`);
+        expect(path.toAbsolute('//cdn.example.com/img/browser.png', 'http://example.com/page-1/index.html?var=a#hash'))
+            .toEqual(`http://cdn.example.com/img/browser.png`);
 
         // url is already absolute
         expect(path.toAbsolute('http://example.com/browser.png')).toEqual(`http://example.com/browser.png`);
