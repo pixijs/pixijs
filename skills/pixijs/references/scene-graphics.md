@@ -166,7 +166,7 @@ const g2 = new Graphics(ctx); // tessellated once, drawn twice
 
 The drawing instructions live on a `GraphicsContext`; sharing one avoids duplicate tessellation and GPU geometry. Assign one later with `g.context = ctx`.
 
-- `g.clone()` shares the source context (both change together); `g.clone(true)` copies the context so the clone edits independently. `ctx.clone()` copies the instruction list (the instruction objects and their paths are shared), active path, transform, styles and stack.
+- `g.clone()` shares the source context (both change together); `g.clone(true)` copies the context so the clone edits independently. `ctx.clone()` copies the instruction list (the instruction objects and their paths are shared), active path, transform, styles and stack, and keeps the same `customShader`.
 - `clear()` wipes the active path, instructions and drawing transform; fill/stroke styles persist.
 - `g.bounds` / `ctx.bounds` are the geometry bounds before the `Container` transform, cached across fill/stroke/texture instructions.
 - `ctx.batchMode` is `'auto'` | `'batch'` | `'no-batch'`; `ctx.customShader` overrides the graphics shader.

@@ -185,6 +185,7 @@ export class GraphicsContext extends EventEmitter<{
         const clone = new GraphicsContext();
 
         clone.batchMode = this.batchMode;
+        clone.customShader = this.customShader;
         clone.instructions = this.instructions.slice();
         clone._activePath = this._activePath.clone();
         clone._transform = this._transform.clone();
