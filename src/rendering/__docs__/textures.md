@@ -93,7 +93,7 @@ PixiJS supports multiple `TextureSource` types depending on the input data:
 
 `HTMLSource` and `ElementImageSource` are experimental and only register when you import `pixi.js/html-source`. See the [HTML Source guide](../../html-source/__docs__/html-source.md).
 
-A 2D `BufferImageSource` defaults to `alphaMode: 'premultiply-alpha-on-upload'` unless its format is an integer one. WebGL then multiplies each texel's red, green and blue by its alpha as it uploads; WebGPU uploads the bytes unchanged. So texels with alpha below 1 differ: straight color draws brighter on WebGPU, and a data texel such as `[3, 7, 11, 0]` reaches a WebGL shader as zeros. PixiJS accepts this mismatch rather than slow those uploads on WebGPU. Set `alphaMode` to describe your bytes and both renderers match: `'no-premultiply-alpha'` if red, green and blue aren't multiplied by alpha or the buffer holds data, and `'premultiplied-alpha'` if they are.
+A 2D `BufferImageSource` defaults to `alphaMode: 'premultiply-alpha-on-upload'` unless its format is an integer one. WebGL then multiplies each texel's red, green and blue by its alpha as it uploads; WebGPU uploads the bytes unchanged. So texels with alpha other than 1 differ: straight color draws brighter on WebGPU, and a data texel such as `[3, 7, 11, 0]` reaches a WebGL shader as zeros. PixiJS accepts this mismatch rather than slow those uploads on WebGPU. Set `alphaMode` to describe your bytes and both renderers match: `'no-premultiply-alpha'` for data, and `'premultiplied-alpha'` for color whose red, green and blue are already multiplied by alpha. Premultiply straight color yourself before you upload it, so scaled and faded objects blend correctly.
 
 ### Updating part of a buffer texture
 
