@@ -129,6 +129,12 @@ export class BindGroup
     private _touchKeysValue: number[] = null;
 
     /**
+     * The binding numbers that hold a uniform group, the only resources a draw syncs. Rebuilt when a
+     * binding is added or changes type.
+     */
+    private _syncKeysValue: number[] = null;
+
+    /**
      * One half of the key used internally to match this group up to a WebGPU BindGroup: a hash of
      * every binding number and the id of the resource bound there, kept up to date as resources
      * are set and as they change. Two groups holding the same resources at the same bindings have
@@ -244,7 +250,11 @@ export class BindGroup
 
         const id = resource._resourceId;
 
-        if (currentResource?._resourceType !== resource._resourceType) this._touchKeysValue = null;
+        if (currentResource?._resourceType !== resource._resourceType)
+        {
+            this._touchKeysValue = null;
+            this._syncKeysValue = null;
+        }
 
         // a destroyed resource leaves null, not undefined, so this is only true for a new binding
         if (currentResource === undefined)
@@ -337,6 +347,18 @@ export class BindGroup
         return this._touchKeysValue;
     }
 
+    /**
+     * The binding numbers that hold a uniform group, see {@link BindGroup#_syncKeysValue}.
+     * @internal
+     */
+    public get _syncKeys(): number[]
+    {
+        this._syncKeysValue ??= this._resourceKeys.filter((index) =>
+            this.resources[index]?._resourceType === 'uniformGroup');
+
+        return this._syncKeysValue;
+    }
+
     /** Destroys this bind group and removes all listeners. */
     public destroy()
     {
@@ -352,6 +374,7 @@ export class BindGroup
         this.resources = null;
         this._resourceKeysValue = null;
         this._touchKeysValue = null;
+        this._syncKeysValue = null;
         this._gpuEntry = null;
     }
 

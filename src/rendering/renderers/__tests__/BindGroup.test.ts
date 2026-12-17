@@ -569,6 +569,28 @@ describe('BindGroup', () =>
         style.destroy();
     });
 
+    it('lists the uniform groups a draw syncs, and follows bindings that change type', () =>
+    {
+        const source = new TextureSource({ width: 2, height: 2 });
+        const block = new UniformGroup({ uValue: { value: 1, type: 'f32' } });
+        const other = new UniformGroup({ uValue: { value: 2, type: 'f32' } });
+        const bindGroup = new BindGroup({ 0: source, 1: source.style, 2: block });
+
+        expect(bindGroup._syncKeys).toEqual([2]);
+
+        bindGroup.setResource(other, 0);
+        expect(bindGroup._syncKeys).toEqual([0, 2]);
+
+        bindGroup.setResource(source, 2);
+        expect(bindGroup._syncKeys).toEqual([0]);
+
+        bindGroup.setResource(block, 4);
+        expect(bindGroup._syncKeys).toEqual([0, 4]);
+
+        bindGroup.destroy();
+        source.destroy();
+    });
+
     it('keeps its key and cached GPU bind group when a binding moves to a resource with the same id', () =>
     {
         const source = new TextureSource({ width: 2, height: 2 });
