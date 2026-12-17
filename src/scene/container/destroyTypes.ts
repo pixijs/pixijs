@@ -106,7 +106,7 @@ export interface ContextDestroyOptions
 {
     /**
      * Whether to destroy the graphics context associated with the graphics object.
-     * @default false
+     * Defaults to true for a context created by the graphics object and false for an externally supplied context.
      * @example
      * ```js
      * graphics.destroy({ context: true });
