@@ -206,7 +206,9 @@ export class BufferImageSource extends TextureSource<TypedArray | ArrayBuffer>
      * range applies to this call only. If you change several parts of the buffer, track the dirty
      * span yourself and call `update` once with the combined range. Each call has a fixed cost on
      * top of the bytes it moves, which reaches tens of microseconds on some mobile GPUs. One span
-     * usually beats many small calls.
+     * usually beats many small calls. When the changed layers of a 2D array aren't adjacent, call
+     * `update` once for each, because one span also uploads every layer between them. With
+     * `autoGenerateMipmaps`, each call rebuilds the mipmaps of every layer, so keep to one span.
      *
      * Partial uploads assume the buffer holds exactly `width * height * depthOrArrayLayers` texels.
      * @example

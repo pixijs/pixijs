@@ -30,7 +30,7 @@ data.fill(1, 100 * 4, 116 * 4); // change texels 100 to 115
 source.update(100, 116); // upload only those 16 texels
 ```
 
-Texel `i` sits at `x = i % width`, `y = floor(i / width)`, and `end` is exclusive. The range applies to that call only, so track the lowest and highest changed texel yourself and call `update` once per frame. `update()` with no arguments uploads the whole texture. Works on WebGL and WebGPU. In a 3D texture (`depth`) or 2D array (`arrayLayerCount`), the range runs on through the slices or layers, so `update(z * width * height, (z + 1) * width * height)` uploads only layer `z`.
+Texel `i` sits at `x = i % width`, `y = floor(i / width)`, and `end` is exclusive. The range applies to that call only, so track the lowest and highest changed texel yourself and call `update` once per frame. `update()` with no arguments uploads the whole texture. Works on WebGL and WebGPU. In a 3D texture (`depth`) or 2D array (`arrayLayerCount`), the range runs on through the slices or layers, so `update(z * width * height, (z + 1) * width * height)` uploads only layer `z`. When the changed layers of a 2D array aren't adjacent, call `update` once for each, because one range also uploads every layer between them. With `autoGenerateMipmaps`, each call rebuilds the mipmaps of every layer, so keep to one range.
 
 ## Vertex count, index count, winding, and culling
 
