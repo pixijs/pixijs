@@ -1090,6 +1090,40 @@ describe('Container', () =>
         });
     });
 
+    describe('rotation and skew', () =>
+    {
+        it('should compute localTransform identically for zero skew, non-zero skew, and reset skew', () =>
+        {
+            const container = new Container();
+            const r = Math.PI / 5;
+
+            container.scale.set(2, 3);
+            container.rotation = r;
+            container.updateLocalTransform();
+
+            expect(container.localTransform.a).toBeCloseTo(Math.cos(r) * 2, 10);
+            expect(container.localTransform.b).toBeCloseTo(Math.sin(r) * 2, 10);
+            expect(container.localTransform.c).toBeCloseTo(-Math.sin(r) * 3, 10);
+            expect(container.localTransform.d).toBeCloseTo(Math.cos(r) * 3, 10);
+
+            container.skew.set(0.3, -0.4);
+            container.updateLocalTransform();
+
+            expect(container.localTransform.a).toBeCloseTo(Math.cos(r - 0.4) * 2, 10);
+            expect(container.localTransform.b).toBeCloseTo(Math.sin(r - 0.4) * 2, 10);
+            expect(container.localTransform.c).toBeCloseTo(-Math.sin(r - 0.3) * 3, 10);
+            expect(container.localTransform.d).toBeCloseTo(Math.cos(r - 0.3) * 3, 10);
+
+            container.skew.set(0, 0);
+            container.updateLocalTransform();
+
+            expect(container.localTransform.a).toBeCloseTo(Math.cos(r) * 2, 10);
+            expect(container.localTransform.b).toBeCloseTo(Math.sin(r) * 2, 10);
+            expect(container.localTransform.c).toBeCloseTo(-Math.sin(r) * 3, 10);
+            expect(container.localTransform.d).toBeCloseTo(Math.cos(r) * 3, 10);
+        });
+    });
+
     function assertRemovedFromParent(parent: Container, container: Container, child: Container, functionToAssert: () => void)
     {
         parent.addChild(child);

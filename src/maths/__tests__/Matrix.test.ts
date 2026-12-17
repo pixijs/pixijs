@@ -290,4 +290,31 @@ describe('Matrix', () =>
             expect(localTransform.ty).toBeCloseTo(matrix.ty, 0.001);
         });
     });
+
+    describe('setTransform', () =>
+    {
+        it('should compute matrix with zero skew and non-zero skew', () =>
+        {
+            const matrix = new Matrix();
+            const r = Math.PI / 5;
+
+            matrix.setTransform(10, 20, 4, 5, 2, 3, r, 0, 0);
+
+            expect(matrix.a).toBeCloseTo(Math.cos(r) * 2, 10);
+            expect(matrix.b).toBeCloseTo(Math.sin(r) * 2, 10);
+            expect(matrix.c).toBeCloseTo(-Math.sin(r) * 3, 10);
+            expect(matrix.d).toBeCloseTo(Math.cos(r) * 3, 10);
+            expect(matrix.tx).toBeCloseTo(10 - ((4 * matrix.a) + (5 * matrix.c)), 10);
+            expect(matrix.ty).toBeCloseTo(20 - ((4 * matrix.b) + (5 * matrix.d)), 10);
+
+            matrix.setTransform(10, 20, 4, 5, 2, 3, r, 0.3, -0.4);
+
+            expect(matrix.a).toBeCloseTo(Math.cos(r - 0.4) * 2, 10);
+            expect(matrix.b).toBeCloseTo(Math.sin(r - 0.4) * 2, 10);
+            expect(matrix.c).toBeCloseTo(-Math.sin(r - 0.3) * 3, 10);
+            expect(matrix.d).toBeCloseTo(Math.cos(r - 0.3) * 3, 10);
+            expect(matrix.tx).toBeCloseTo(10 - ((4 * matrix.a) + (5 * matrix.c)), 10);
+            expect(matrix.ty).toBeCloseTo(20 - ((4 * matrix.b) + (5 * matrix.d)), 10);
+        });
+    });
 });

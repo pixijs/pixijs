@@ -108,5 +108,33 @@ describe('Transform', () =>
 
             expect(observer._onUpdate).toHaveBeenCalled();
         });
+
+        it('should compute matrix identically for zero skew, non-zero skew, and reset skew', () =>
+        {
+            const transform = new Transform();
+            const r = Math.PI / 5;
+
+            transform.scale.set(2, 3);
+            transform.rotation = r;
+
+            expect(transform.matrix.a).toBeCloseTo(Math.cos(r) * 2, 10);
+            expect(transform.matrix.b).toBeCloseTo(Math.sin(r) * 2, 10);
+            expect(transform.matrix.c).toBeCloseTo(-Math.sin(r) * 3, 10);
+            expect(transform.matrix.d).toBeCloseTo(Math.cos(r) * 3, 10);
+
+            transform.skew.set(0.3, -0.4);
+
+            expect(transform.matrix.a).toBeCloseTo(Math.cos(r - 0.4) * 2, 10);
+            expect(transform.matrix.b).toBeCloseTo(Math.sin(r - 0.4) * 2, 10);
+            expect(transform.matrix.c).toBeCloseTo(-Math.sin(r - 0.3) * 3, 10);
+            expect(transform.matrix.d).toBeCloseTo(Math.cos(r - 0.3) * 3, 10);
+
+            transform.skew.set(0, 0);
+
+            expect(transform.matrix.a).toBeCloseTo(Math.cos(r) * 2, 10);
+            expect(transform.matrix.b).toBeCloseTo(Math.sin(r) * 2, 10);
+            expect(transform.matrix.c).toBeCloseTo(-Math.sin(r) * 3, 10);
+            expect(transform.matrix.d).toBeCloseTo(Math.cos(r) * 3, 10);
+        });
     });
 });
