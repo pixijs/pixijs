@@ -184,6 +184,19 @@ function stencilMaskSuite(
         expect(pixelAt(renderer, textureA, 8, 16)).toEqual([255, 0, 0, 255]);
         expect(pixelAt(renderer, textureA, 24, 16)[0]).toBe(0);
     });
+
+    it('should mask on the first successful bind after the target rejects a mip level', () =>
+    {
+        const target = RenderTexture.create({ width: 32, height: 32, antialias: true });
+
+        expect(() => renderer.render({ container: scene, target, mipLevel: 1 }))
+            .toThrow('Rendering to mip levels is not supported with MSAA render targets.');
+
+        renderer.render({ container: scene, target });
+
+        expect(pixelAt(renderer, target, 8, 16)).toEqual([255, 0, 0, 255]);
+        expect(pixelAt(renderer, target, 24, 16)).toEqual([0, 0, 0, 0]);
+    });
 }
 
 describe('StencilMaskPipe (WebGL)', () =>
@@ -194,28 +207,4 @@ describe('StencilMaskPipe (WebGL)', () =>
 describeLocalOnly('StencilMaskPipe (WebGPU)', () =>
 {
     stencilMaskSuite(getWebGPURenderer, (renderer) => loseAndRestoreDevice(renderer as WebGPURenderer));
-
-    it('should mask on the first successful bind after the target rejects a mip level', async () =>
-    {
-        const renderer = await getWebGPURenderer();
-        const scene = createMaskedScene();
-        const target = RenderTexture.create({ width: 32, height: 32, antialias: true });
-
-        try
-        {
-            expect(() => renderer.render({ container: scene, target, mipLevel: 1 }))
-                .toThrow('Rendering to mip levels is not supported with MSAA render targets.');
-
-            renderer.render({ container: scene, target });
-
-            expect(pixelAt(renderer, target, 8, 16)).toEqual([255, 0, 0, 255]);
-            expect(pixelAt(renderer, target, 24, 16)).toEqual([0, 0, 0, 0]);
-        }
-        finally
-        {
-            renderer.destroy();
-            scene.destroy({ children: true });
-            target.destroy(true);
-        }
-    });
 });

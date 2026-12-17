@@ -345,7 +345,8 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
      * Takes the program rather than its outputs so they're only read (and parsed, on first use)
      * for a target that has several attachments.
      * @param program - the bound program; outputs it couldn't read switch every attachment on
-     * @param renderTarget - the pass being opened, or the currently bound target
+     * @param renderTarget - the target to switch attachments on; defaults to the bound one, which is
+     * still the previous target while `bind` is opening a pass
      * @internal
      */
     public setFragmentOutputs(program: GlProgram, renderTarget = this._renderTargetSystem.renderTarget): void

@@ -310,9 +310,9 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
     /** the pushed bindings; each entry is a replayable BindOptions that pop() re-binds */
     private readonly _renderTargetStack: BindOptions[] = [];
     /**
-     * the state of the current binding, written on every bind — backs the `renderSurface`,
-     * `mipLevel` and `layer` getters and `getBindState`. Its `frame` aliases `_bindFrame`
-     * and must never be handed out by reference.
+     * the state of the current binding, written by every bind that succeeds — backs the
+     * `renderSurface`, `mipLevel` and `layer` getters and `getBindState`. Its `frame` aliases
+     * `_bindFrame` and must never be handed out by reference.
      */
     private readonly _bindState: BindState = {
         target: null,
@@ -460,7 +460,8 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         }
 
         // the options object is caller-owned and read-only: read everything into locals here
-        // and never write back into it (the frame fallback below reassigns the local)
+        // and never write back into it (the frame fallback below reassigns the local, so the bind
+        // state re-reads `options.frame`)
         const renderSurface = options.target;
 
         clear = options.clear ?? true;
@@ -474,7 +475,8 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
 
         // a rebind counts as a change when the winding it resolves to changes, not only when the
         // target does: WebGL applies the front-face inversion from this signal, so rebinding the
-        // same target with the other `flipY` must re-emit or the GL winding goes stale
+        // same target with the other `flipY` must re-emit or the GL winding goes stale. The published
+        // `flipY` is compared because a rejected bind can overwrite `renderTarget.flipY`
         const didChange = this.renderTarget !== renderTarget || !!this._bindState.flipY !== !!flipY;
 
         const gpuRenderTarget = this.getGpuRenderTarget(renderTarget);
@@ -590,7 +592,7 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         const bindState = this._bindState;
 
         bindState.target = renderSurface;
-        // Keep the as-passed frame, not the texture fallback or a caller-owned reference.
+        // the frame is copied, not referenced, because callers reuse their rects
         bindState.frame = options.frame ? this._bindFrame.copyFrom(options.frame) : undefined;
         bindState.mipLevel = mipLevel;
         bindState.layer = layer;
