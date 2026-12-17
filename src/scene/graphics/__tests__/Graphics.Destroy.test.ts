@@ -1,5 +1,6 @@
 import { Container } from '../../container/Container';
 import { FillGradient } from '../shared/fill/FillGradient';
+import { FillPattern } from '../shared/fill/FillPattern';
 import { Graphics } from '../shared/Graphics';
 import { GraphicsContext } from '../shared/GraphicsContext';
 import '../init';
@@ -88,7 +89,7 @@ describe('Graphics Destroy', () =>
         expect(fill.outerCenter).toBeNull();
     });
 
-    it('should destroy its own context', async () =>
+    it.each([undefined, false])('should destroy its own context (options: %j)', async (options) =>
     {
         const g = new Graphics();
 
@@ -99,7 +100,7 @@ describe('Graphics Destroy', () =>
 
         context.on('destroy', spy);
 
-        g.destroy();
+        g.destroy(options);
 
         expect(spy).toHaveBeenCalled();
     });
@@ -151,6 +152,22 @@ describe('Graphics Destroy', () =>
         expect(strokeSource.destroyed).toBe(textureSource);
     });
 
+    it('should destroy a scene whose graphics share a fill pattern', () =>
+    {
+        const source = new TextureSource({ width: 2, height: 2 });
+        const pattern = new FillPattern(new Texture({ source }), 'repeat');
+        const container = new Container();
+
+        container.addChild(
+            new Graphics().rect(0, 0, 10, 10).fill(pattern).stroke({ fill: pattern, width: 1 }),
+            new Graphics().rect(0, 0, 10, 10).fill(pattern),
+        );
+
+        container.destroy({ children: true, texture: true });
+
+        expect(source.destroyed).toBe(true);
+    });
+
     it('should unregister from its own context when the context is preserved', () =>
     {
         const graphics = new Graphics();
@@ -166,7 +183,10 @@ describe('Graphics Destroy', () =>
         expect(context.listenerCount('unload')).toBe(0);
     });
 
-    it('should not destroy its context if its managed externally', async () =>
+    it.each([
+        undefined,
+        { children: true },
+    ])('should not destroy its context if its managed externally (options: %j)', async (options) =>
     {
         const context = new GraphicsContext();
 
@@ -180,7 +200,7 @@ describe('Graphics Destroy', () =>
         expect(context.listenerCount('update')).toBe(1);
         expect(context.listenerCount('unload')).toBe(1);
 
-        g.destroy();
+        g.destroy(options);
 
         expect(spy).not.toHaveBeenCalled();
         expect(context.listenerCount('update')).toBe(0);

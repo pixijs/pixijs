@@ -252,12 +252,14 @@ export class Graphics extends ViewContainer<GraphicsGpuData> implements Instruct
      * When the context is destroyed, `texture: true` also destroys the current fill and
      * stroke textures, even if `context` is omitted. This applies when those options are
      * passed down by a parent's `destroy({ children: true, texture: true })`.
-     * For fills and strokes that use a `Texture` directly, add `textureSource: true` to
-     * destroy its source too. Leave `texture` unset to keep shared textures alive.
+     * A plain `Texture` keeps its source unless `textureSource: true` is also passed.
+     * A `FillGradient` or `FillPattern` is always destroyed together with its source.
+     * Leave `texture` unset to keep shared fills alive.
      *
      * An externally supplied context is only destroyed by `destroy(true)` or
      * `destroy({ context: true })`.
-     * @param options - Controls which resources are destroyed.
+     * @param options - Options parameter. `true` acts as if all options have been set to `true`,
+     *  including `texture` and `textureSource`. `false` behaves like `destroy()`
      * @example
      * ```ts
      * // Destroy the graphics and its context
