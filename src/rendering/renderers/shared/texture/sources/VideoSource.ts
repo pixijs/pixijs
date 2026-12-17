@@ -29,6 +29,8 @@ export interface VideoSourceOptions extends TextureSourceOptions<VideoResource>
     autoLoad?: boolean;
     /** If true, the video will start playing as soon as it is loaded. */
     autoPlay?: boolean;
+    /** If true, the texture will automatically update itself from the video while it is playing. */
+    autoUpdate?: boolean;
     /** The number of times a second to update the texture from the video. Leave at 0 to update at every render. */
     updateFPS?: number;
     /** If true, the video will be loaded with the `crossorigin` attribute. */
@@ -67,6 +69,8 @@ export class VideoSource extends TextureSource<VideoResource>
         autoLoad: true,
         /** If true, the video will start playing as soon as it is loaded. */
         autoPlay: true,
+        /** If true, the texture will automatically update itself from the video while it is playing. */
+        autoUpdate: true,
         /** The number of times a second to update the texture from the video. Leave at 0 to update at every render. */
         updateFPS: 0,
         /** If true, the video will be loaded with the `crossorigin` attribute. */
@@ -136,7 +140,7 @@ export class VideoSource extends TextureSource<VideoResource>
             ...options
         };
 
-        this._autoUpdate = true;
+        this._autoUpdate = options.autoUpdate !== false;
         this._isConnectedToTicker = false;
         this._updateFPS = options.updateFPS || 0;
         this._msToNextUpdate = 0;
