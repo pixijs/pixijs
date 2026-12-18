@@ -21,11 +21,11 @@ export function updateRenderGroupTransforms(renderGroup: RenderGroup, updateChil
 
     const updateTick = renderGroup.updateTick++;
 
-    for (const j in childrenToUpdate)
+    for (let renderGroupDepth = 0; renderGroupDepth <= renderGroup._maxChildDepth; renderGroupDepth++)
     {
-        const renderGroupDepth = Number(j);
+        const childrenAtDepth = childrenToUpdate[renderGroupDepth];
 
-        const childrenAtDepth = childrenToUpdate[j];
+        if (!childrenAtDepth) continue;
 
         const list = childrenAtDepth.list;
         const index = childrenAtDepth.index;

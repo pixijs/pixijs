@@ -794,3 +794,28 @@ describe('RenderGroup', () =>
     });
 });
 
+describe('updateRenderGroupTransforms depth walk', () =>
+{
+    it('should update a child whose depth is the only one with changes', () =>
+    {
+        const root = new Container({ isRenderGroup: true });
+        const a = new Container();
+        const b = new Container();
+        const c = new Container();
+
+        root.addChild(a);
+        a.addChild(b);
+        b.addChild(c);
+
+        updateRenderGroupTransforms(root.renderGroup, true);
+
+        // only the deepest child changes: the depths above it have nothing to update
+        c.x = 10;
+
+        expect(root.renderGroup._maxChildDepth).toBeGreaterThanOrEqual(c.relativeRenderGroupDepth);
+
+        updateRenderGroupTransforms(root.renderGroup, true);
+
+        expect(c.relativeGroupTransform.tx).toBe(10);
+    });
+});

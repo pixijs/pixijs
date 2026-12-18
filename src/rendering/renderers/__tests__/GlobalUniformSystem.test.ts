@@ -108,6 +108,34 @@ describe('GlobalUniformSystem', () =>
         expect(bindGroup5).toBe(bindGroup);
     });
 
+    it('should reuse its uniform data objects from one frame to the next', async () =>
+    {
+        const globalUniformSystem = createGlobalUniformSystem();
+
+        globalUniformSystem.push({ projectionMatrix: new Matrix(3, 3, 3, 3, 3, 3), size: [1, 1] });
+
+        const firstFrame = [globalUniformSystem.globalUniformData];
+
+        globalUniformSystem.pop();
+        firstFrame.unshift(globalUniformSystem.globalUniformData);
+
+        globalUniformSystem.start({ projectionMatrix: new Matrix(6, 6, 6, 6, 6, 6), size: [1, 1] });
+
+        const rootData = globalUniformSystem.globalUniformData;
+
+        globalUniformSystem.push({ worldTransformMatrix: new Matrix(7, 7, 7, 7, 7, 7) });
+
+        const pushedData = globalUniformSystem.globalUniformData;
+
+        // the same objects again, written with this frame's values
+        expect(firstFrame).toContain(rootData);
+        expect(firstFrame).toContain(pushedData);
+        expect(rootData).not.toBe(pushedData);
+        expect(rootData.projectionMatrix).toMatchObject({ a: 6, b: 6, c: 6, d: 6, tx: 6, ty: 6 });
+        expect(rootData.worldColor).toBe(0xFFFFFFFF);
+        expect(pushedData.worldTransformMatrix).toMatchObject({ a: 7, b: 7, c: 7, d: 7, tx: 7, ty: 7 });
+    });
+
     it('should apply offset correctly to world uniform matrix', async () =>
     {
         const globalUniformSystem = createGlobalUniformSystem();

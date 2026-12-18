@@ -66,6 +66,12 @@ export class RenderGroup implements Instruction
 
     // these updates are transform changes..
     public readonly childrenToUpdate: Record<number, { list: Container[]; index: number; }> = Object.create(null);
+    /**
+     * The deepest key childrenToUpdate has had, so the per-frame walk can count up to it instead of
+     * running for...in over integer keys, which builds a fresh key list on every call.
+     * @internal
+     */
+    public _maxChildDepth = -1;
     public updateTick = 0;
     public gcTick = 0;
 
@@ -328,6 +334,11 @@ export class RenderGroup implements Instruction
         }
 
         childrenToUpdate.list[childrenToUpdate.index++] = child;
+
+        if (child.relativeRenderGroupDepth > this._maxChildDepth)
+        {
+            this._maxChildDepth = child.relativeRenderGroupDepth;
+        }
     }
 
     public updateRenderable(renderable: ViewContainer)
