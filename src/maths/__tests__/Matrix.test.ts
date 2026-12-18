@@ -137,6 +137,17 @@ describe('Matrix', () =>
         expect(m3.ty).toEqual(m4.ty);
     });
 
+    it('can append or prepend a matrix to itself', () =>
+    {
+        const original = new Matrix(1, 2, 3, 4, 5, 6);
+        const appended = original.clone();
+        const prepended = original.clone();
+        const expected = original.clone().append(original);
+
+        expect(appended.append(appended)).toEqual(expected);
+        expect(prepended.prepend(prepended)).toEqual(expected);
+    });
+
     it('should get IDENTITY', () =>
     {
         expect(Matrix.IDENTITY instanceof Matrix).toBe(true);

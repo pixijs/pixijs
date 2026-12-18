@@ -488,6 +488,8 @@ export class Matrix
      */
     public append(matrix: Matrix): this
     {
+        if (matrix === this) return this.appendFrom(this, this);
+
         const a1 = this.a;
         const b1 = this.b;
         const c1 = this.c;
@@ -618,6 +620,8 @@ export class Matrix
      */
     public prepend(matrix: Matrix): this
     {
+        if (matrix === this) return this.appendFrom(this, this);
+
         const tx1 = this.tx;
 
         if (matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1)
