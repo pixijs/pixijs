@@ -81,7 +81,7 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
     private _useBackBufferThisRender = false;
     private _antialias: boolean;
     private _state: State;
-    private _bigTriangleShader: Shader;
+    private _bigTriangleShader: Shader | null;
 
     constructor(renderer: WebGLRenderer)
     {
@@ -174,6 +174,8 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
 
         renderer.renderTarget.bind({ target: this._targetTexture, clear: false });
 
+        if (!this._bigTriangleShader) return;
+
         this._bigTriangleShader.resources.uTexture = this._backBufferTexture.source;
 
         renderer.encoder.draw({
@@ -211,6 +213,15 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
         {
             this._backBufferTexture.destroy();
             this._backBufferTexture = null;
+        }
+
+        // The shader owns a bind group that subscribes to Texture.WHITE's
+        // `change` event. Without destroying it, every renderer leaves one
+        // listener on that shared, module-level texture.
+        if (this._bigTriangleShader)
+        {
+            this._bigTriangleShader.destroy(true);
+            this._bigTriangleShader = null;
         }
     }
 }
