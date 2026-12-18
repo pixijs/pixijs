@@ -142,8 +142,8 @@ export type FederatedEventHandler<T = FederatedPointerEvent> = (event: T) => voi
  *
  * Available modes:
  * - `'none'`: Ignores all interaction events, even on its children
- * - `'passive'`: **(default)** Does not emit events and ignores hit testing on itself and non-interactive children.
- * Interactive children will still emit events.
+ * - `'passive'`: **(default)** Does not emit events itself; interactive children can still emit events.
+ *   Under an interactive ancestor it can be hit tested and block objects behind it. Use `'none'` for a visual overlay.
  * - `'auto'`: Does not emit events but is hit tested if parent is interactive. Same as `interactive = false` in v7
  * - `'static'`: Emit events and is hit tested. Same as `interactive = true` in v7
  * - `'dynamic'`: Emits events and is hit tested but will also receive mock interaction events fired from
@@ -254,8 +254,8 @@ export interface FederatedOptions
      * Available modes:
      *
      * - `'none'`: Ignores all interaction events, even on its children. Best for pure visuals.
-     * - `'passive'`: **(default)** Does not emit events and ignores hit testing on itself and non-interactive
-     * children. Interactive children will still emit events.
+     * - `'passive'`: **(default)** Does not emit events itself; interactive children can still emit events.
+     *   Under an interactive ancestor it can be hit tested and block objects behind it. Use `'none'` for a visual overlay.
      * - `'auto'`: Does not emit events but is hit tested if parent is interactive. Same as `interactive = false` in v7.
      * - `'static'`: Emit events and is hit tested. Same as `interactive = true` in v7. Best for buttons/UI.
      * - `'dynamic'`: Like static but also receives synthetic events when pointer is idle. Best for moving objects.

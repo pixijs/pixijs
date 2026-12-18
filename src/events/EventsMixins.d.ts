@@ -35,8 +35,9 @@ declare global
              *
              * Available modes:
              * - `'none'`: Ignores all interaction events, even on its children
-             * - `'passive'`: **(default)** Does not emit events and ignores hit testing on itself and
-             * non-interactive children. Interactive children will still emit events.
+             * - `'passive'`: **(default)** Does not emit events itself; interactive children can still emit events.
+             *   Under an interactive ancestor it can be hit tested and block objects behind it.
+             *   Use `'none'` for a visual overlay.
              * - `'auto'`: Does not emit events but is hit tested if parent is interactive.
              * Same as `interactive = false` in v7
              * - `'static'`: Emit events and is hit tested. Same as `interactive = true` in v7
