@@ -6,7 +6,6 @@ import { State } from '../../../shared/state/State';
 import { TextureSource } from '../../../shared/texture/sources/TextureSource';
 import { Texture } from '../../../shared/texture/Texture';
 import { GpuProgram } from '../../shader/GpuProgram';
-import { PipelineSystem } from '../PipelineSystem';
 import { describeLocalOnly, getWebGPURenderer } from '@test-utils';
 import { Mesh } from '~/scene/mesh/shared/Mesh';
 import { Sprite } from '~/scene/sprite/Sprite';
@@ -611,59 +610,84 @@ describeLocalOnly('PipelineSystem winding cache', () =>
     });
 });
 
-describe('PipelineSystem pipeline cache', () =>
+describeLocalOnly('PipelineSystem pipeline cache', () =>
 {
-    function setup()
-    {
-        const pipeline = new PipelineSystem({} as WebGPURenderer);
+    type Draw = [Geometry, GpuProgram, State, Topology, ShaderOverrides];
 
-        pipeline['_createPipeline'] = jest.fn(() => ({}) as GPURenderPipeline);
+    const source = (red: string) => /* wgsl */`
+        override uRed: f32 = 0.0;
 
-        const geometry = (layoutKey: number) => ({ _layoutKey: layoutKey, topology: 'triangle-list' }) as Geometry;
-        const program = (layoutKey: number) => ({ _layoutKey: layoutKey }) as GpuProgram;
-        const state = (blendMode: BLEND_MODES) =>
+        @vertex fn mainVert(@location(0) aPosition: vec2<f32>) -> @builtin(position) vec4<f32>
         {
-            const value = State.for2d();
+            return vec4<f32>(aPosition, 0.0, 1.0);
+        }
 
-            value.blendMode = blendMode;
+        @fragment fn mainFrag() -> @location(0) vec4<f32>
+        {
+            return vec4<f32>(${red} + uRed, 0.0, 0.0, 1.0);
+        }
+    `;
+    const program = (red: string) => new GpuProgram({
+        vertex: { source: source(red), entryPoint: 'mainVert' },
+        fragment: { source: source(red), entryPoint: 'mainFrag' },
+    });
+    const geometry = (stride: number) => new Geometry({
+        attributes: { aPosition: { buffer: new Float32Array(stride * 3), format: 'float32x2', stride, offset: 0 } },
+    });
+    const state = (blendMode: BLEND_MODES = 'normal', culling = false) =>
+    {
+        const value = State.for2d();
 
-            return value;
-        };
+        value.blendMode = blendMode;
+        value.culling = culling;
 
-        return { pipeline, geometry, program, state };
+        return value;
+    };
+
+    // one draw, then that draw changed in one part of its pipeline at a time
+    function draws(): Draw[]
+    {
+        const a = geometry(8);
+        const red = program('1.0');
+        const none = new ShaderOverrides({});
+
+        return [
+            [a, red, state(), 'triangle-list', none],
+            [geometry(16), red, state(), 'triangle-list', none],
+            [a, program('0.5'), state(), 'triangle-list', none],
+            [a, red, state('add'), 'triangle-list', none],
+            [a, red, state('normal', true), 'triangle-list', none],
+            [a, red, state(), 'line-list', none],
+            [a, red, state(), 'triangle-list', new ShaderOverrides({ uRed: 0.25 })],
+        ];
     }
 
-    it('should give the same draw the same pipeline, and a draw that differs in any part of its key its own', () =>
+    // the first draw again from new objects, as when two meshes share a vertex layout and a shader
+    const twin = (): Draw => [geometry(8), program('1.0'), state(), 'triangle-list', new ShaderOverrides({})];
+
+    it('should give the same draw the same pipeline, and a draw that differs in any part of its key its own', async () =>
     {
-        const { pipeline, geometry, program, state } = setup();
-        const overrides = new ShaderOverrides({ uPipelineCacheTest: 1 });
-        const get = (
-            g = 2, p = 3, blend: BLEND_MODES = 'normal', topology: Topology = 'triangle-list', o?: ShaderOverrides
-        ) => pipeline.getPipeline(geometry(g), program(p), state(blend), topology, o);
+        renderer = (await getWebGPURenderer()) as WebGPURenderer;
 
-        const base = get();
+        const device = renderer.gpu.device;
 
-        expect(get()).toBe(base);
+        device.pushErrorScope('validation');
 
-        const others = [
-            get(4),
-            get(2, 5),
-            get(2, 3, 'add'),
-            get(2, 3, 'normal', 'line-list'),
-            get(2, 3, 'normal', 'triangle-list', overrides),
-        ];
+        const pipelines = draws().map((draw) => renderer.pipeline.getPipeline(...draw));
 
-        expect(new Set([base, ...others]).size).toBe(6);
-        expect(pipeline['_createPipeline']).toHaveBeenCalledTimes(6);
+        expect(await device.popErrorScope()).toBeNull();
+        expect(renderer.pipeline.getPipeline(...twin())).toBe(pipelines[0]);
+        expect(new Set(pipelines).size).toBe(pipelines.length);
     });
 
-    it('should keep the pipeline key it has always returned', () =>
+    it('should give draws the same pipeline key only when they can share a pipeline', async () =>
     {
-        const { pipeline, geometry, program, state } = setup();
-        const add = state('add');
+        renderer = (await getWebGPURenderer()) as WebGPURenderer;
 
-        // geometry layout at 2^45, shader at 2^29, overrides at 2^14, then state, blend mode and topology
-        expect(pipeline.getPipelineKey(geometry(2), program(3), add, 'line-list', { id: 5 } as ShaderOverrides))
-            .toBe((2 * (2 ** 45)) + (3 * (2 ** 29)) + (5 * (2 ** 14)) + (add.data << 8) + (add._blendModeId << 3) + 1);
+        // pixi-3d batches meshes whose keys are equal and draws each batch with one pipeline
+        const keys = draws().map((draw) => renderer.pipeline.getPipelineKey(...draw));
+
+        expect(renderer.pipeline.getPipelineKey(...twin())).toBe(keys[0]);
+        expect(new Set(keys).size).toBe(keys.length);
     });
 });

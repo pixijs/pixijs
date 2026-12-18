@@ -177,8 +177,8 @@ function getBundleStateKey(
          | multiSampleCount;
 }
 
-// pipelines by getGeometryShaderKey, then by getDrawStateKey. Maps, not plain objects: numeric keys
-// on objects get stringified per lookup once they go to dictionary mode, where a Map hashes a number
+// pipelines by getGeometryShaderKey, then by getDrawStateKey. Maps, not plain objects: an object
+// keeps sparse integer keys like these in a dictionary, which looks up slower than a Map
 type PipeHash = Map<number, Map<number, GPURenderPipeline>>;
 
 /**
@@ -193,9 +193,9 @@ type PipeHash = Map<number, Map<number, GPURenderPipeline>>;
  * State Management: The system differentiates between "global" state properties (like color masks
  * and stencil masks, which do not change frequently) and properties that may vary between draw calls
  * (such as geometry, shaders, and blend modes). Unique keys are generated for both these categories
- * using getStateKey for global state and getGeometryShaderKey and getDrawStateKey for draw-specific settings. These keys are
- * then then used to caching the pipe. The next time we need a pipe we can check
- * the cache by first looking at the state cache and then the pipe cache.
+ * using getGlobalStateKey for global state, and getGeometryShaderKey and getDrawStateKey for
+ * draw-specific settings. These keys are then used to cache the pipe. The next time we need a pipe
+ * we can check the cache by first looking at the state cache and then the pipe cache.
  * @category rendering
  * @advanced
  */
