@@ -62,6 +62,9 @@ export class GlBatchAdaptor implements BatcherAdaptor
 
     public execute(batchPipe: BatcherPipe, batch: Batch): void
     {
+        // geometry.draw treats a size of 0 as "the whole index buffer"
+        if (!batch.size) return;
+
         const renderer = batchPipe.renderer as WebGLRenderer;
 
         this._tempState.blendMode = batch.blendMode;
