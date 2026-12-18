@@ -1,5 +1,5 @@
 import { ExtensionType } from '../../../extensions/Extensions';
-import { type Matrix } from '../../../maths/matrix/Matrix';
+import { Matrix } from '../../../maths/matrix/Matrix';
 import { buildLine } from '../../../scene/graphics/shared/buildCommands/buildLine';
 import { Graphics } from '../../../scene/graphics/shared/Graphics';
 import { shapeBuilders } from '../../../scene/graphics/shared/utils/buildContextBatches';
@@ -15,6 +15,8 @@ import type { InstructionSet } from '../../renderers/shared/instructions/Instruc
 import type { InstructionPipe } from '../../renderers/shared/instructions/RenderPipe';
 import type { Renderer } from '../../renderers/types';
 import type { StencilMaskInstruction } from './StencilMaskTypes';
+
+const tempHoleMatrix = new Matrix();
 
 function buildRoundedRectPath(
     context: CrossPlatformCanvasRenderingContext2D,
@@ -152,7 +154,8 @@ function buildStrokeMaskPath(
 
 function addHolePaths(
     context: CrossPlatformCanvasRenderingContext2D,
-    holes?: ShapePrimitiveWithHoles[]
+    holes?: ShapePrimitiveWithHoles[],
+    shapeTransform?: Matrix
 ): boolean
 {
     if (!holes?.length) return false;
@@ -163,8 +166,13 @@ function addHolePaths(
 
         if (!hole?.shape) continue;
 
-        const transform = hole.transform;
-        const hasTransform = transform && !transform.isIdentity();
+        // the context already has the outer shape's transform applied, so undo it before applying the hole's own
+        const transform = tempHoleMatrix.identity();
+
+        if (shapeTransform) transform.copyFrom(shapeTransform).invert();
+        if (hole.transform) transform.append(hole.transform);
+
+        const hasTransform = !transform.isIdentity();
 
         if (hasTransform)
         {
@@ -348,7 +356,7 @@ export class CanvasStencilMaskPipe implements InstructionPipe<StencilMaskInstruc
                 else
                 {
                     buildShapePath(context, primitive.shape as ShapePrimitive);
-                    hasHoles = addHolePaths(context, primitive.holes) || hasHoles;
+                    hasHoles = addHolePaths(context, primitive.holes, hasTransform ? transform : undefined) || hasHoles;
                     drewPath = true;
                 }
 

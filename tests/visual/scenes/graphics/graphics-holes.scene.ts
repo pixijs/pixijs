@@ -4,14 +4,16 @@ import type { TestScene } from '../../types';
 import type { Container } from '~/scene';
 
 export const scene: TestScene = {
-    it: 'should cut holes',
+    it: 'should cut holes with and without an active transform',
     create: async (scene: Container) =>
     {
         const rect = new Graphics()
             .rect(0, 0, 100, 100)
             .fill('red')
-            .rect(60, 60, 30, 30)
+            .translateTransform(50, 50)
+            .rect(10, 10, 30, 30)
             .cut()
+            .resetTransform()
             .rect(10, 10, 30, 30)
             .cut();
 

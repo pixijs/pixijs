@@ -241,6 +241,51 @@ describe('Graphics Bounds', () =>
             expect(graphics.context.containsPoint(new Point(5, 5))).toBe(false);
         });
 
+        it('should test a hole in the space of its own transform', () =>
+        {
+            const graphics = new Graphics();
+
+            graphics
+                .rect(0, 0, 100, 100)
+                .fill()
+                .translateTransform(50, 50)
+                .circle(0, 0, 10)
+                .cut();
+
+            expect(graphics.context.containsPoint(new Point(50, 50))).toBe(false);
+            expect(graphics.context.containsPoint(new Point(5, 5))).toBe(true);
+        });
+
+        it('should only cut a hole from the last shape of its fill', () =>
+        {
+            const graphics = new Graphics();
+
+            graphics
+                .rect(50, 45, 20, 20)
+                .rect(0, 0, 100, 100)
+                .fill()
+                .translateTransform(30, 30)
+                .circle(25, 25, 8)
+                .cut();
+
+            expect(graphics.context.containsPoint(new Point(55, 55))).toBe(true);
+            expect(graphics.context.containsPoint(new Point(48, 55))).toBe(false);
+        });
+
+        it('should not cut a hole from a stroke', () =>
+        {
+            const graphics = new Graphics();
+
+            graphics
+                .rect(0, 0, 100, 100)
+                .stroke({ width: 20 })
+                .translateTransform(50, 12)
+                .circle(0, 0, 10)
+                .cut();
+
+            expect(graphics.context.containsPoint(new Point(50, 6))).toBe(true);
+        });
+
         // note: failing, needs investigation
         // eslint-disable-next-line jest/no-disabled-tests
         it.skip('should handle extra shapes in holes', () =>

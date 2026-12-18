@@ -271,15 +271,19 @@ function getHoleArrays(holePrimitives: ShapePrimitiveWithHoles[])
 
     for (let k = 0; k < holePrimitives.length; k++)
     {
-        const holePrimitive = holePrimitives[k].shape;
+        const { shape: holePrimitive, transform } = holePrimitives[k];
 
-        // TODO - need to transform the points via there transform here..
         const holePoints: number[] = [];
 
         const holeBuilder = shapeBuilders[holePrimitive.type] as ShapeBuildCommand;
 
         if (holeBuilder.build(holePrimitive, holePoints))
         {
+            if (transform)
+            {
+                transformVertices(holePoints, transform);
+            }
+
             holeArrays.push(holePoints);
         }
     }
