@@ -78,8 +78,15 @@ export class BackgroundSystem implements System<BackgroundSystemOptions>
      * your game has a canvas filling background image you often don't need this set.
      */
     public clearBeforeRender: boolean;
+    /**
+     * Whether the view's drawing buffer holds premultiplied alpha, so the clear colour must be premultiplied too.
+     * Set by the renderer once its context is known.
+     * @internal
+     */
+    public premultipliedAlpha = true;
 
     private readonly _backgroundColor: Color;
+    private readonly _clearColorRgba: RgbaArray = [0, 0, 0, 0];
 
     constructor()
     {
@@ -144,6 +151,28 @@ export class BackgroundSystem implements System<BackgroundSystemOptions>
     get colorRgba(): RgbaArray
     {
         return this._backgroundColor.toArray() as RgbaArray;
+    }
+
+    /**
+     * The colour used to clear the view: {@link BackgroundSystem#colorRgba}, premultiplied by its alpha
+     * when the view's drawing buffer is premultiplied, so a transparent background stays transparent.
+     * @internal
+     */
+    get clearColorRgba(): RgbaArray
+    {
+        const rgba = this.colorRgba;
+
+        if (!this.premultipliedAlpha) return rgba;
+
+        const out = this._clearColorRgba;
+        const a = rgba[3];
+
+        out[0] = rgba[0] * a;
+        out[1] = rgba[1] * a;
+        out[2] = rgba[2] * a;
+        out[3] = a;
+
+        return out;
     }
 
     /**
