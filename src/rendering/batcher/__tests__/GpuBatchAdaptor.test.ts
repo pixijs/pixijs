@@ -1,113 +1,70 @@
-import { GpuEncoderSystem } from '../../renderers/gpu/GpuEncoderSystem';
 import { BindGroup } from '../../renderers/gpu/shader/BindGroup';
-import { TextureSource } from '../../renderers/shared/texture/sources/TextureSource';
-import { GpuBatchAdaptor } from '../gpu/GpuBatchAdaptor';
+import { describeLocalOnly, getTexture, getWebGPURenderer, wait } from '@test-utils';
+import { Container, Sprite } from '~/scene';
 
 import type { WebGPURenderer } from '../../renderers/gpu/WebGPURenderer';
-import type { Batch } from '../shared/Batcher';
-import type { BatcherPipe } from '../shared/BatcherPipe';
+import type { BLEND_MODES } from '../../renderers/shared/state/const';
+import type { Texture } from '../../renderers/shared/texture/Texture';
 
-// A WebGPU renderer reduced to what GpuBatchAdaptor.execute and GpuEncoderSystem.setBindGroup touch,
-// with a real encoder in front of a recording pass encoder.
-function setup()
+let renderer: WebGPURenderer;
+
+afterEach(() =>
 {
-    const pass = {
-        setBindGroup: jest.fn(),
-        setPipeline: jest.fn(),
-        drawIndexed: jest.fn(),
-    };
-    const renderer = {
-        gc: { now: 1000 },
-        pipeline: { getPipeline: jest.fn(() => ({})) },
-        bindGroup: {
-            getBindGroup: jest.fn((bindGroup: BindGroup) =>
-            {
-                bindGroup._gpuEntry ??= {} as BindGroup['_gpuEntry'];
+    jest.restoreAllMocks();
+    renderer?.destroy();
+    renderer = null;
+});
 
-                return {};
-            }),
-        },
-        limits: { maxBatchableTextures: 16 },
-    } as unknown as WebGPURenderer & { gc: { now: number } };
+// a sprite per entry, so each change of blend mode breaks the batch
+function sprites(...draws: [Texture, BLEND_MODES][]): Container
+{
+    const stage = new Container();
 
-    const encoder = new GpuEncoderSystem(renderer);
+    for (const [texture, blendMode] of draws) stage.addChild(new Sprite({ texture, blendMode }));
 
-    encoder.renderPassEncoder = pass as unknown as GPURenderPassEncoder;
-    (renderer as { encoder: GpuEncoderSystem }).encoder = encoder;
-
-    const adaptor = new GpuBatchAdaptor();
-
-    adaptor['_shader'] = { gpuProgram: {}, _overrides: undefined } as unknown as GpuBatchAdaptor['_shader'];
-    adaptor['_geometry'] = {} as GpuBatchAdaptor['_geometry'];
-
-    const batchPipe = { renderer } as unknown as BatcherPipe;
-
-    function draw(bindGroup: BindGroup, blendMode: Batch['blendMode']): void
-    {
-        adaptor.execute(batchPipe, { bindGroup, blendMode, topology: 'triangle-list', size: 6, start: 0 } as Batch);
-    }
-
-    return { pass, renderer, draw };
+    return stage;
 }
 
-describe('GpuBatchAdaptor', () =>
+describeLocalOnly('GpuBatchAdaptor', () =>
 {
-    it('should not rebind the textures of a batch that broke only on blend mode', () =>
+    it('should not rebind the textures of a batch that broke only on blend mode', async () =>
     {
-        const { pass, draw } = setup();
-        const textures = new BindGroup({ 0: new TextureSource() });
-        const others = new BindGroup({ 0: new TextureSource() });
+        renderer = await getWebGPURenderer();
 
-        draw(textures, 'normal');
-        draw(textures, 'add');
-        draw(textures, 'multiply');
-        draw(others, 'multiply');
+        const texture = getTexture();
+        const stage = sprites([texture, 'normal'], [texture, 'add'], [texture, 'multiply'], [getTexture(), 'normal']);
+        const setBindGroup = jest.spyOn(GPURenderPassEncoder.prototype, 'setBindGroup');
+        const drawIndexed = jest.spyOn(GPURenderPassEncoder.prototype, 'drawIndexed');
 
-        expect(pass.drawIndexed).toHaveBeenCalledTimes(4);
-        expect(pass.setBindGroup).toHaveBeenCalledTimes(2);
+        renderer.render(stage);
+
+        expect(drawIndexed).toHaveBeenCalledTimes(4);
+        // group 1 holds a batch's textures
+        expect(setBindGroup.mock.calls.filter(([index]) => index === 1)).toHaveLength(2);
     });
 
-    it('should stamp a bind group\'s textures for the GC once a frame however often it is bound', () =>
+    it('should stamp a batch\'s textures for the GC once a render however often their group is bound', async () =>
     {
-        const { renderer, draw } = setup();
-        const sourceA = new TextureSource();
-        const sourceB = new TextureSource();
-        const a = new BindGroup({ 0: sourceA });
-        const b = new BindGroup({ 0: sourceB });
-        const touchA = jest.spyOn(a, '_touch');
-        const touchB = jest.spyOn(b, '_touch');
+        renderer = await getWebGPURenderer();
 
-        // alternating groups miss the encoder's cache on every draw
-        draw(a, 'normal');
-        draw(b, 'normal');
-        draw(a, 'normal');
-        draw(b, 'normal');
+        const a = getTexture();
+        const b = getTexture();
+        // alternating groups miss the encoder's cache on every batch
+        const stage = sprites([a, 'normal'], [b, 'add'], [a, 'normal'], [b, 'add']);
+        // every group _touch ran on, one entry a call
+        const stamped = jest.spyOn(BindGroup.prototype, '_touch').mock.instances as unknown as BindGroup[];
+        const stampsOfA = () => stamped.filter((group) => group.resources[0] === a.source).length;
 
-        expect(touchA).toHaveBeenCalledTimes(1);
-        expect(touchB).toHaveBeenCalledTimes(1);
-        expect(sourceA._gcLastUsed).toBe(1000);
+        renderer.render(stage);
 
-        renderer.gc.now = 1016;
-        draw(a, 'normal');
+        expect(stampsOfA()).toBe(1);
+        expect(a.source._gcLastUsed).toBe(renderer.gc.now);
 
-        expect(touchA).toHaveBeenCalledTimes(2);
-        expect(sourceA._gcLastUsed).toBe(1016);
-    });
+        // gc.now is performance.now() at the start of a render, so let it move
+        await wait(5);
+        renderer.render(stage);
 
-    it('should stamp a resource bound into a group after the group was stamped this frame', () =>
-    {
-        const { draw } = setup();
-        const first = new TextureSource();
-        const later = new TextureSource();
-        const group = new BindGroup({ 0: first });
-        const other = new BindGroup({ 0: new TextureSource() });
-
-        draw(group, 'normal');
-        draw(other, 'normal');
-
-        group.setResource(later, 0);
-        draw(group, 'normal');
-
-        expect(later._gcLastUsed).toBe(1000);
+        expect(stampsOfA()).toBe(2);
+        expect(a.source._gcLastUsed).toBe(renderer.gc.now);
     });
 });

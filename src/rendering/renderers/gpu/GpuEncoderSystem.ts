@@ -357,8 +357,8 @@ export class GpuEncoderSystem implements System
 
         const now = this._renderer.gc.now;
 
-        // the GC only needs one stamp a frame: a group bound for many draws (a batch's textures)
-        // would otherwise stamp every slot on every draw
+        // a group can miss the cache above several times a render (batches alternating texture
+        // groups, a new batch run or render pass, another program), but the GC needs one stamp
         if (bindGroup._touchedAt !== now)
         {
             bindGroup._touchedAt = now;
