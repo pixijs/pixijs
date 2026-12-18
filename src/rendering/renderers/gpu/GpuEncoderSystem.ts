@@ -355,7 +355,15 @@ export class GpuEncoderSystem implements System
         slot.bindGroup = bindGroup;
         slot.program = program;
 
-        bindGroup._touch(this._renderer.gc.now);
+        const now = this._renderer.gc.now;
+
+        // a group can miss the cache above several times a render (batches alternating texture
+        // groups, a new batch run or render pass, another program), but the GC needs one stamp
+        if (bindGroup._touchedAt !== now)
+        {
+            bindGroup._touchedAt = now;
+            bindGroup._touch(now);
+        }
 
         const gpuBindGroup = this._renderer.bindGroup.getBindGroup(bindGroup, program, index);
 
