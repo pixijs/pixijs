@@ -161,6 +161,14 @@ export class BindGroup
     public _gpuEntryLayoutKey = -1;
 
     /**
+     * The `gc.now` this group last stamped its resources at with {@link BindGroup#_touch}, so a group
+     * bound many times in one frame stamps them once. Reset whenever a binding is re-pointed, so a
+     * resource bound later in the frame is stamped too.
+     * @internal
+     */
+    public _touchedAt = -1;
+
+    /**
      * The resource id each binding is in the key with, by binding number. A resource's id can move
      * before this group hears about it, so the mix taken out is this one, never the resource's own.
      */
@@ -249,6 +257,8 @@ export class BindGroup
         if (resource === currentResource) return;
 
         const id = resource._resourceId;
+
+        this._touchedAt = -1;
 
         if (currentResource?._resourceType !== resource._resourceType)
         {

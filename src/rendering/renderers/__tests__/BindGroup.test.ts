@@ -343,6 +343,19 @@ describe('BindGroup', () =>
         expect(keyOf(bindGroup)).toBe(keyOf(new BindGroup({ 0: texture })));
     });
 
+    it('should forget it was stamped this frame when a binding is re-pointed', () =>
+    {
+        const bindGroup = new BindGroup({ 0: new TextureSource() });
+
+        bindGroup._touchedAt = 1000;
+        bindGroup.setResource(new TextureSource(), 0);
+        expect(bindGroup._touchedAt).toBe(-1);
+
+        bindGroup._touchedAt = 1000;
+        bindGroup.setResourceUnwatched(new TextureSource(), 0);
+        expect(bindGroup._touchedAt).toBe(-1);
+    });
+
     it('should give every distinct set of resources its own key', () =>
     {
         // dense ascending ids, as uid('resource') hands them out, in the two shapes groups come in
