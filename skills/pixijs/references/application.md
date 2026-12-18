@@ -36,27 +36,22 @@ app.destroy(
 
 ## ResizePlugin
 
-Set `resizeTo` at init (or reassign `app.resizeTo` later) to have the plugin call `renderer.resize()` with the target's size (`innerWidth`/`innerHeight` for `window`, `clientWidth`/`clientHeight` for an element). Assigning `resizeTo` resizes immediately.
+Set `resizeTo` at init (or reassign `app.resizeTo` later) to have the plugin call `renderer.resize()` with the target's size whenever it changes: `innerWidth`/`innerHeight` for `window`, the content box (`clientWidth`/`clientHeight` minus padding) for an element. Assigning `resizeTo` resizes immediately.
 
-The plugin listens only to the window `resize` event. An element target that changes size without a window resize (layout change, sidebar toggle, CSS change) leaves the canvas at its old size unless you observe the element:
+The window is followed on `resize` events. An element is watched with a `ResizeObserver`, so layout changes that don't resize the window are caught too, and the canvas gets `display: block` unless it has an inline `display`. The element's size must come from the layout, not the canvas inside it: give a `flex: 1` item or grid `1fr` row `min-width: 0; min-height: 0`, or it can grow but never shrink.
 
 ```ts
 import type { Application } from "pixi.js";
 
 declare const app: Application;
 
-const container = document.querySelector("#game-container") as HTMLElement;
-app.resizeTo = container;
-
-const observer = new ResizeObserver(() => app.queueResize());
-observer.observe(container);
-// before app.destroy(): observer.disconnect();
+app.resizeTo = document.querySelector("#game-container") as HTMLElement;
 
 app.resize(); // immediate resize to the target's current size
 app.queueResize(); // resize on the next animation frame; repeated calls coalesce
 ```
 
-A window resize is applied on the next animation frame, so your own `window` `resize` listener still reads the old `app.screen`. Lay out from the renderer's event, which fires after every resize (plugin, `app.resize()` or `renderer.resize()`):
+A size change is applied on the next animation frame, so your own `window` `resize` listener still reads the old `app.screen`. Lay out from the renderer's event, which fires after every resize (plugin, `app.resize()` or `renderer.resize()`):
 
 ```ts
 import type { Application, Container } from "pixi.js";
@@ -69,7 +64,7 @@ app.renderer.on("resize", (width, height) => {
 });
 ```
 
-`resizeTo` does not work inside a Web Worker; resize by message there (see [environments](environments.md#web-worker-with-offscreencanvas)). `app.cancelResize()` is declared in the typings but does not exist at runtime in 8.22 (calling it throws); `queueResize()` already cancels a pending request.
+`resizeTo` does not work inside a Web Worker; resize by message there (see [environments](environments.md#web-worker-with-offscreencanvas)). `app.cancelResize()` drops a queued resize; `queueResize()` already cancels a pending request.
 
 ## Changing resolution after init
 
@@ -91,7 +86,37 @@ The `TickerPlugin` creates `app.ticker`, registers `app.render()` on it, and add
 
 ## CullerPlugin (opt-in)
 
-`extensions.add(CullerPlugin)` before `app.init()` makes every render cull `app.stage` against the screen; only objects with `cullable = true` are culled, and by default with last frame's transforms. Setup and the one-frame lag: [performance](performance.md#culling).
+`extensions.add(CullerPlugin)` before `app.init()` makes every render cull each enabled view's stage against that view's `screen` (with one canvas, `app.stage` against `app.screen`); only objects with `cullable = true` are culled, and by default with last frame's transforms. Setup and the one-frame lag: [performance](performance.md#culling).
+
+## Multiple canvases (multiView)
+
+One app can draw to several canvases with one renderer and ticker. Always pass `multiView: true` to `init()` when you use `addView`, whatever the `preference`. It can't be enabled later, and on WebGL `addView` throws without it. WebGPU ignores it, but a `preference: 'webgpu'` app falls back to WebGL on browsers without WebGPU.
+
+```ts
+import type { Application, Sprite } from "pixi.js";
+
+declare const app: Application, mapSprite: Sprite;
+
+await app.init({ multiView: true });
+document.body.appendChild(app.canvas);
+
+const minimap = app.addView({
+  canvas: document.querySelector("#minimap") as HTMLCanvasElement,
+  clearColor: 0x222222,
+});
+minimap.stage.addChild(mapSprite);
+
+app.views; // [app.mainView, minimap]; app.mainView.stage === app.stage
+minimap.enabled = false; // skip it in app.render()
+app.removeView(minimap); // same as minimap.destroy()
+```
+
+- Each `RenderView` has its own `stage`, `clearColor`, `resizeTo`, and its own [events](events.md#multiple-canvases), [accessibility](accessibility.md#multiple-canvases-multiview), and [`DOMContainer` overlay](scene-dom-container.md#multiple-canvases-multiview). A canvas created by `addView()` (no `canvas` option) isn't in the DOM; append `view.canvas` yourself.
+- Per-view `antialias` and `transparent` only apply on WebGPU. WebGL multiView renders every canvas through one shared context, so views use the renderer's settings.
+- An added view clears to its `clearColor` (default: the renderer's background) every frame. The app's `clearBeforeRender: false` only applies to the main view; pass `clear: false` to `addView` to skip a view's clear.
+- Don't rely on `clear: false` to keep an added view's previous frame; it varies by backend, antialias and GPU.
+- On WebGL, views render into one shared canvas as large as the largest view on each axis. Every render copies all of it, and clears all of it unless `clear` is `false`, so a small view beside a much larger one costs about as much as the large one. Removing or shrinking the largest view shrinks the shared canvas. WebGPU draws to each canvas directly.
+- `app.mainView` can't be removed. Removing another view releases its canvas. A canvas you passed in stays in the DOM and can be added again, and one `addView()` created is removed.
 
 ## Custom Application plugins
 

@@ -73,6 +73,7 @@ export interface ICanvasStyle
 {
     width?: string;
     height?: string;
+    display?: string;
     cursor?: string;
     touchAction?: string;
     msTouchAction?: string;

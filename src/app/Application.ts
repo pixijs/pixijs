@@ -3,6 +3,8 @@ import { autoDetectRenderer } from '../rendering/renderers/autoDetectRenderer';
 import { Container } from '../scene/container/Container';
 import { ApplicationInitHook } from '../utils/global/globalHooks';
 import { deprecation, v8_0_0 } from '../utils/logging/deprecation';
+import { warn } from '../utils/logging/warn';
+import { RenderView } from './RenderView';
 import '../app/init';
 
 import type { Rectangle } from '../maths/shapes/Rectangle';
@@ -10,6 +12,7 @@ import type { AutoDetectOptions } from '../rendering/renderers/autoDetectRendere
 import type { RendererDestroyOptions } from '../rendering/renderers/shared/system/AbstractRenderer';
 import type { Renderer } from '../rendering/renderers/types';
 import type { DestroyOptions } from '../scene/container/destroyTypes';
+import type { RenderViewOptions } from './RenderView';
 
 /**
  * Interface for creating Application plugins. Any plugin that's usable for Application must implement these methods.
@@ -173,11 +176,30 @@ export class Application<R extends Renderer = Renderer>
      */
     public static _plugins: ApplicationPlugin[] = [];
 
+    /** Backing stage used before {@link Application#init}, after which the main view owns it. */
+    private _stage: Container = new Container();
+
+    /** The render views driven each frame. `views[0]` is always the {@link Application#mainView}. */
+    private _views: RenderView<R>[] = [];
+
+    /**
+     * The {@link RenderView} wrapping the renderer's own canvas and {@link Application#stage}
+     *
+     * Always `views[0]`. Null before {@link Application#init} resolves.
+     * @readonly
+     */
+    get mainView(): RenderView<R> | null
+    {
+        return this._views[0] ?? null;
+    }
+
     /**
      * The root display container for your application.
      * All visual elements should be added to this container or its children.
+     *
+     * This is the same container as `app.mainView.stage`.
      * @example
-     * ```js
+     * ```ts
      * // Create a sprite and add it to the stage
      * const sprite = Sprite.from('image.png');
      * app.stage.addChild(sprite);
@@ -187,7 +209,32 @@ export class Application<R extends Renderer = Renderer>
      * app.stage.addChild(container);
      * ```
      */
-    public stage: Container = new Container();
+    get stage(): Container
+    {
+        return this.mainView ? this.mainView.stage : this._stage;
+    }
+
+    set stage(value: Container)
+    {
+        if (this.mainView)
+        {
+            this.mainView.stage = value;
+        }
+        else
+        {
+            this._stage = value;
+        }
+    }
+
+    /**
+     * Every view {@link Application#render} draws: the {@link Application#mainView} first, then the
+     * views added with {@link Application#addView}
+     * @readonly
+     */
+    get views(): ReadonlyArray<RenderView<R>>
+    {
+        return this._views;
+    }
 
     /**
      * The renderer instance that handles all drawing operations.
@@ -253,6 +300,10 @@ export class Application<R extends Renderer = Renderer>
         this.stage ||= new Container();
         this.renderer = await autoDetectRenderer(options as ApplicationOptions) as R;
 
+        const main = new RenderView(this.renderer, { canvas: this.renderer.canvas, stage: this.stage }, true);
+
+        this._views = [main];
+
         // install plugins here
         Application._plugins.forEach((plugin) =>
         {
@@ -261,7 +312,7 @@ export class Application<R extends Renderer = Renderer>
     }
 
     /**
-     * Renders the current stage to the screen.
+     * Renders every enabled view: the main view's stage, then each view added with {@link Application#addView}.
      *
      * When using the default setup with {@link TickerPlugin} (enabled by default), you typically don't need to call
      * this method directly as rendering is handled automatically.
@@ -288,7 +339,106 @@ export class Application<R extends Renderer = Renderer>
      */
     public render(): void
     {
-        this.renderer.render({ container: this.stage });
+        const views = this._views;
+
+        for (let i = 0; i < views.length; i++)
+        {
+            if (views[i].enabled) views[i].render();
+        }
+    }
+
+    /**
+     * Adds a canvas for this application's renderer to draw to, with its own stage
+     *
+     * {@link Application#render} draws every enabled view each frame. Each canvas gets its own events,
+     * accessibility and `DOMContainer` overlay. Passing a canvas that already backs a view returns that view.
+     *
+     * > [!IMPORTANT] Initialize the application with `multiView: true` whenever you use `addView`.
+     * > It can't be enabled later, and WebGL throws here without it. WebGPU ignores the option, but
+     * > passing it keeps the views working when a `preference: 'webgpu'` app falls back to WebGL.
+     * @param options - configuration for the new view
+     * @returns the created {@link RenderView}
+     * @example
+     * ```ts
+     * const app = new Application();
+     * await app.init({ multiView: true });
+     *
+     * const view = app.addView({ canvas: secondCanvas, clearColor: 0x222222 });
+     * view.stage.addChild(sprite);
+     * ```
+     */
+    public addView(options: RenderViewOptions<R> = {}): RenderView<R>
+    {
+        // events, DOM and accessibility state are keyed by canvas, so two views can't share one
+        if (options.canvas)
+        {
+            const existing = this._views.find((existingView) => existingView.canvas === options.canvas);
+
+            if (existing)
+            {
+                // #if _DEBUG
+                warn('Application#addView: that canvas already backs another view. Each view needs its own canvas.');
+                // #endif
+
+                return existing;
+            }
+        }
+
+        const view = new RenderView(this.renderer, options, false);
+
+        view.once('destroy', this._onViewDestroy, this);
+
+        // #if _DEBUG
+        const canvas = view.canvas as { isConnected?: boolean };
+
+        if (canvas && canvas.isConnected === false)
+        {
+            warn('Application#addView: the view canvas is not attached to the DOM. Append view.canvas to the '
+                + 'document for its events and DOM/accessibility overlays to work.');
+        }
+        // #endif
+
+        this._views.push(view);
+
+        return view;
+    }
+
+    /**
+     * Removes and destroys a view added with {@link Application#addView}
+     *
+     * Same as `view.destroy()`. The stage is kept unless `stageDestroyOptions` is passed. The renderer stops
+     * holding the canvas; one you passed in stays in the DOM and can be added again. The
+     * {@link Application#mainView} can't be removed.
+     * @param view - the view to remove
+     * @param stageDestroyOptions - if provided, the view's stage is destroyed with these options
+     * @returns whether the view was removed
+     */
+    public removeView(view: RenderView<R>, stageDestroyOptions?: DestroyOptions): boolean
+    {
+        if (view === this.mainView)
+        {
+            // #if _DEBUG
+            warn('Application#removeView: the main view cannot be removed.');
+            // #endif
+
+            return false;
+        }
+
+        if (!this._views.includes(view)) return false;
+
+        view.destroy(stageDestroyOptions);
+
+        return true;
+    }
+
+    /**
+     * Drops a destroyed view from {@link Application#views}, whether it went through
+     * {@link Application#removeView} or was destroyed directly.
+     * @param view - the view being destroyed
+     */
+    private _onViewDestroy(view: RenderView<R>): void
+    {
+        this._views.splice(this._views.indexOf(view), 1);
     }
 
     /**
@@ -358,7 +508,8 @@ export class Application<R extends Renderer = Renderer>
     }
 
     /**
-     * Get the html div element that holds all DOM Container elements.
+     * Get the html div element that holds the main canvas's DOMContainer elements.
+     * Canvases added with {@link Application#addView} get their own overlay, which isn't exposed.
      * @readonly
      * @type {HTMLDivElement}
      */
@@ -421,8 +572,20 @@ export class Application<R extends Renderer = Renderer>
             plugin.destroy.call(this);
         });
 
-        this.stage.destroy(options);
-        this.stage = null;
+        // the main view's stage is destroyed below and its canvas by the renderer
+        for (let i = this._views.length - 1; i >= 1; i--)
+        {
+            this._views[i].destroy(options);
+        }
+
+        // the stage getter reads _views[0], so capture it before the list is cleared
+        const stage = this.stage;
+
+        this._views[0]?.destroy();
+        this._views = [];
+
+        stage.destroy(options);
+        this._stage = null;
 
         this.renderer.destroy(rendererDestroyOptions);
         this.renderer = null;

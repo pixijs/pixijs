@@ -160,3 +160,16 @@ await app.init({
 
 app.renderer.events.features.globalMove = false; // or after init
 ```
+
+## Multiple canvases
+
+With [multiView](application.md#multiple-canvases-multiview) (`app.addView()`), every canvas gets its own pointer, wheel, and `contextmenu` events, hit-tested against the scene last rendered to it, with `event.global` in that canvas's space. Override features per canvas, or pass `events: false` to opt it out:
+
+```ts
+const minimap = app.addView({
+  canvas: minimapCanvas,
+  eventFeatures: { move: false },
+});
+```
+
+A renderer-wide `features` change reaches every canvas that didn't set that key itself. On a canvas added with `addView`, `globalpointermove` fires only while the pointer is over that canvas or during a drag that began on it. `app.renderer.events.pointer`, `mapPositionToPoint()`, and `setCursor()` always use the main canvas.

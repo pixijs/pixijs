@@ -127,8 +127,14 @@ export class RenderGroupSystem implements System
                 // as if the texture changes, we need to invalidate the parent render group!
                 const bounds = renderGroup.root.getLocalBounds();
                 const renderer = this._renderer;
-                const resolution = renderGroup.textureOptions.resolution || renderer.view.resolution;
-                const antialias = renderGroup.textureOptions.antialias ?? renderer.view.antialias;
+
+                // cacheAsTexture inherits the resolution and antialias of the canvas being rendered to;
+                // texture targets have no active view and use the renderer's settings
+                const view = renderer.view.activeView;
+                const resolution = renderGroup.textureOptions.resolution
+                    || (view ? view.resolution : renderer.view.resolution);
+                const antialias = renderGroup.textureOptions.antialias
+                    ?? (view ? view.source.antialias : renderer.view.antialias);
                 const scaleMode = renderGroup.textureOptions.scaleMode ?? 'linear';
                 const lastTexture = renderGroup.texture;
 

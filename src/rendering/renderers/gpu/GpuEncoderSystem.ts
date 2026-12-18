@@ -39,7 +39,8 @@ export class GpuEncoderSystem implements System
         priority: 1
     } as const;
 
-    public commandEncoder: GPUCommandEncoder;
+    /** The current render's command encoder; null outside a render, so work issued then makes its own */
+    public commandEncoder: GPUCommandEncoder = null;
     /**
      * The active command target that draws and state are recorded into. This is the live render
      * pass during normal rendering, or a {@link GPURenderBundleEncoder} while a render bundle is

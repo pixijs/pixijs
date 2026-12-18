@@ -8,6 +8,7 @@ export * from './getRenderer';
 export * from './getTexture';
 export * from './localTest';
 export * from './loseContext';
+export * from './multiView';
 export * from './toArrayBuffer';
 export * from './waitForPendingHTMLText';
 export * from './withEnumerableArrayPrototypeProperty';

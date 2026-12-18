@@ -1,5 +1,5 @@
 import { DOMContainer } from '../DOMContainer';
-import { getApp, getWebGLRenderer } from '@test-utils';
+import { cleanupAfterEach, getApp, getWebGLRenderer, trackForCleanup } from '@test-utils';
 import { Point } from '~/maths/point/Point';
 import { Container } from '~/scene/container/Container';
 
@@ -172,6 +172,25 @@ describe('DOMContainer', () =>
 
     describe('render', () =>
     {
+        cleanupAfterEach();
+
+        it('should remove the element once the container is hidden', async () =>
+        {
+            const app = trackForCleanup(await getApp());
+            const element = document.createElement('div');
+
+            domContainer.element = element;
+            app.stage.addChild(domContainer);
+            app.render();
+
+            expect(element.parentNode).toBe(app.domContainerRoot);
+
+            domContainer.visible = false;
+            app.render();
+
+            expect(element.parentNode).toBeNull();
+        });
+
         it('should render the element with the correct transform', async () =>
         {
             const app = await getApp();
@@ -215,7 +234,7 @@ describe('DOMContainer', () =>
             app.renderer.render(app.stage);
             document.body.removeChild(canvas);
 
-            expect(app.renderer.renderPipes.dom['_domElement'].style.transform).toBe(
+            expect(app.renderer.renderPipes.dom.domElement.style.transform).toBe(
                 `translate(0px, 0px) scale(2, 2)`,
             );
         });
@@ -248,7 +267,7 @@ describe('DOMContainer', () =>
             app.renderer.render(app.stage);
             document.body.removeChild(fixedDiv);
 
-            expect(app.renderer.renderPipes.dom['_domElement'].style.transform).toBe(
+            expect(app.renderer.renderPipes.dom.domElement.style.transform).toBe(
                 `translate(${bounds.left}px, ${bounds.top}px) scale(2, 2)`,
             );
         });
