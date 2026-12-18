@@ -1,4 +1,5 @@
 import { TextureSource } from '../../../shared/texture/sources/TextureSource';
+import { Texture } from '../../../shared/texture/Texture';
 import { getWebGLRenderer } from '@test-utils';
 
 import type { WebGLRenderer } from '../../WebGLRenderer';
@@ -45,5 +46,40 @@ describe('GlTextureSystem', () =>
         source.style.update();
 
         expect(gl.getError()).toBe(gl.NO_ERROR);
+    });
+
+    // texture units in [0, count) that have no 2D texture bound
+    function emptyUnits(gl: WebGL2RenderingContext | WebGLRenderingContext, count: number): number[]
+    {
+        const empty: number[] = [];
+
+        for (let i = 0; i < count; i++)
+        {
+            gl.activeTexture(gl.TEXTURE0 + i);
+
+            if (!gl.getParameter(gl.TEXTURE_BINDING_2D)) empty.push(i);
+        }
+
+        return empty;
+    }
+
+    it('should bind a texture to every batchable texture unit on context creation', async () =>
+    {
+        renderer = await getWebGLRenderer();
+
+        // the batch shaders sample every one of these units; more than 16 on many GPUs (SwiftShader reports 32)
+        expect(emptyUnits(renderer.gl, renderer.limits.maxBatchableTextures)).toEqual([]);
+    });
+
+    it('should leave the empty texture on a unit after unbinding a texture from it', async () =>
+    {
+        renderer = await getWebGLRenderer();
+
+        const texture = new Texture({ source: new TextureSource({ width: 1, height: 1 }) });
+
+        renderer.texture.bind(texture, 3);
+        renderer.texture.unbind(texture);
+
+        expect(emptyUnits(renderer.gl, renderer.limits.maxBatchableTextures)).toEqual([]);
     });
 });

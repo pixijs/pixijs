@@ -126,7 +126,9 @@ export class GlTextureSystem implements System, CanvasGenerator
         this._boundSamplers = Object.create(null);
         this._premultiplyAlpha = false;
 
-        for (let i = 0; i < 16; i++)
+        // the batch shaders declare a sampler for every batchable unit, which is more than 16 on many
+        // GPUs; a unit with nothing bound makes every draw log "there is no texture bound to the unit"
+        for (let i = 0; i < this._renderer.limits.maxBatchableTextures; i++)
         {
             this.bind(Texture.EMPTY, i);
         }
@@ -280,6 +282,15 @@ export class GlTextureSystem implements System, CanvasGenerator
 
                 gl.bindTexture(glTexture.target, null);
                 this._setBoundTexture(i, null);
+
+                // keep the empty texture on the unit: a later batch that fills fewer units still
+                // samples this one. Skipped once the empty texture itself is gone (renderer teardown)
+                const empty = Texture.EMPTY.source;
+
+                if (source !== empty && empty._gpuData[this._renderer.uid])
+                {
+                    this.bind(Texture.EMPTY, i);
+                }
             }
         }
     }
