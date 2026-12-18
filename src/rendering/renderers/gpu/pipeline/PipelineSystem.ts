@@ -78,26 +78,24 @@ export function bakeOverridesIntoSource(source: string, overrides: Record<string
     return source;
 }
 
-// geometryLayouts = 256; // 8 bits // 256 states // value 0-255;
-// shaderKeys = 256; // 8 bits // 256 states // value 0-255;
-// state = 64; // 6 bits // 64 states // value 0-63;
-// blendMode = 32; // 5 bits // 32 states // value 0-31;
-// topology = 8; // 3 bits // 8 states // value 0-7;
-function getGraphicsStateKey(
-    geometryLayout: number,
-    shaderKey: number,
-    state: number,
-    blendMode: number,
-    topology: number,
-    overrideId: number
-): number
+// A pipeline's draw-specific key comes in two halves, and the cache is looked up with each. Both
+// halves stay small integers, where the whole key, past 2^30, is a heap number: a Map lookup with it
+// allocated one on every draw.
+//
+// geometryLayout = n;   // bits 16+    // interned vertex layouts
+// shaderKey = 65,536;   // bits 0-15   // value 0-65,535
+function getGeometryShaderKey(geometryLayout: number, shaderKey: number): number
 {
-    return (geometryLayout * 35184372088832) // 2^45 - 8 bits space for geometry (256)
-    + (shaderKey * 536870912) // 2^29 - 16 bits space for shader (65,536)
-    + (overrideId * 16384) // 2^14 - 15 bits space for overrides (32,768)
-    + (state << 8)
-    + (blendMode << 3)
-    + topology;
+    return (geometryLayout * 65536) + shaderKey;
+}
+
+// overrideId = 32,768;  // bits 14-28  // value 0-32,767
+// state = 64;           // bits 8-13   // value 0-63
+// blendMode = 32;       // bits 3-7    // value 0-31
+// topology = 8;         // bits 0-2    // value 0-7
+function getDrawStateKey(state: number, blendMode: number, topology: number, overrideId: number): number
+{
+    return (overrideId * 16384) + (state << 8) + (blendMode << 3) + topology;
 }
 
 // Module-local interner for the formats of a render target's color attachments, joined with '|'
@@ -179,10 +177,9 @@ function getBundleStateKey(
          | multiSampleCount;
 }
 
-// a Map, not a plain object: the combined graphics key exceeds 2^31, and big numeric
-// keys on objects get stringified per lookup (dictionary mode) — Map hashes numbers
-// natively, which benchmarks ~3x faster on this per-draw path
-type PipeHash = Map<number, GPURenderPipeline>;
+// pipelines by getGeometryShaderKey, then by getDrawStateKey. Maps, not plain objects: numeric keys
+// on objects get stringified per lookup once they go to dictionary mode, where a Map hashes a number
+type PipeHash = Map<number, Map<number, GPURenderPipeline>>;
 
 /**
  * A system that creates and manages the GPU pipelines.
@@ -196,7 +193,7 @@ type PipeHash = Map<number, GPURenderPipeline>;
  * State Management: The system differentiates between "global" state properties (like color masks
  * and stencil masks, which do not change frequently) and properties that may vary between draw calls
  * (such as geometry, shaders, and blend modes). Unique keys are generated for both these categories
- * using getStateKey for global state and getGraphicsStateKey for draw-specific settings. These keys are
+ * using getStateKey for global state and getGeometryShaderKey and getDrawStateKey for draw-specific settings. These keys are
  * then then used to caching the pipe. The next time we need a pipe we can check
  * the cache by first looking at the state cache and then the pipe cache.
  * @category rendering
@@ -399,14 +396,9 @@ export class PipelineSystem implements System
             this._generateBufferKey(geometry);
         }
 
-        return getGraphicsStateKey(
-            geometry._layoutKey,
-            program._layoutKey,
-            state.data,
-            state._blendModeId,
-            topologyStringToId[topology],
-            overrides.id,
-        );
+        // the two halves the cache is looked up with, as one number: the low half takes 29 bits
+        return (getGeometryShaderKey(geometry._layoutKey, program._layoutKey) * 536870912)
+            + getDrawStateKey(state.data, state._blendModeId, topologyStringToId[topology], overrides.id);
     }
 
     public getPipeline(
@@ -428,22 +420,23 @@ export class PipelineSystem implements System
         topology ||= geometry.topology;
         overrides ||= emptyOverrides;
 
-        // now we have set the Ids - the key is different...
-        const key = getGraphicsStateKey(
-            geometry._layoutKey,
-            program._layoutKey,
-            state.data,
-            state._blendModeId,
-            topologyStringToId[topology],
-            overrides.id,
-        );
+        const geometryShaderKey = getGeometryShaderKey(geometry._layoutKey, program._layoutKey);
+        const drawStateKey = getDrawStateKey(state.data, state._blendModeId, topologyStringToId[topology], overrides.id);
 
-        let pipeline = this._pipeCache.get(key);
+        let pipelines = this._pipeCache.get(geometryShaderKey);
+
+        if (!pipelines)
+        {
+            pipelines = new Map();
+            this._pipeCache.set(geometryShaderKey, pipelines);
+        }
+
+        let pipeline = pipelines.get(drawStateKey);
 
         if (!pipeline)
         {
             pipeline = this._createPipeline(geometry, program, state, topology, overrides);
-            this._pipeCache.set(key, pipeline);
+            pipelines.set(drawStateKey, pipeline);
         }
 
         return pipeline;

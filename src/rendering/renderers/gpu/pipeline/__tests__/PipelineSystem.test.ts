@@ -1,13 +1,18 @@
 import { Geometry } from '../../../shared/geometry/Geometry';
 import { RenderTarget } from '../../../shared/renderTarget/RenderTarget';
 import { Shader } from '../../../shared/shader/Shader';
+import { ShaderOverrides } from '../../../shared/shader/ShaderOverrides';
+import { State } from '../../../shared/state/State';
 import { TextureSource } from '../../../shared/texture/sources/TextureSource';
 import { Texture } from '../../../shared/texture/Texture';
 import { GpuProgram } from '../../shader/GpuProgram';
+import { PipelineSystem } from '../PipelineSystem';
 import { describeLocalOnly, getWebGPURenderer } from '@test-utils';
 import { Mesh } from '~/scene/mesh/shared/Mesh';
 import { Sprite } from '~/scene/sprite/Sprite';
 
+import type { Topology } from '../../../shared/geometry/const';
+import type { BLEND_MODES } from '../../../shared/state/const';
 import type { TEXTURE_FORMATS } from '../../../shared/texture/const';
 import type { WebGPURenderer } from '../../WebGPURenderer';
 
@@ -603,5 +608,62 @@ describeLocalOnly('PipelineSystem winding cache', () =>
         }
 
         expect(caches.size).toBe(formats.length * 2);
+    });
+});
+
+describe('PipelineSystem pipeline cache', () =>
+{
+    function setup()
+    {
+        const pipeline = new PipelineSystem({} as WebGPURenderer);
+
+        pipeline['_createPipeline'] = jest.fn(() => ({}) as GPURenderPipeline);
+
+        const geometry = (layoutKey: number) => ({ _layoutKey: layoutKey, topology: 'triangle-list' }) as Geometry;
+        const program = (layoutKey: number) => ({ _layoutKey: layoutKey }) as GpuProgram;
+        const state = (blendMode: BLEND_MODES) =>
+        {
+            const value = State.for2d();
+
+            value.blendMode = blendMode;
+
+            return value;
+        };
+
+        return { pipeline, geometry, program, state };
+    }
+
+    it('should give the same draw the same pipeline, and a draw that differs in any part of its key its own', () =>
+    {
+        const { pipeline, geometry, program, state } = setup();
+        const overrides = new ShaderOverrides({ uPipelineCacheTest: 1 });
+        const get = (
+            g = 2, p = 3, blend: BLEND_MODES = 'normal', topology: Topology = 'triangle-list', o?: ShaderOverrides
+        ) => pipeline.getPipeline(geometry(g), program(p), state(blend), topology, o);
+
+        const base = get();
+
+        expect(get()).toBe(base);
+
+        const others = [
+            get(4),
+            get(2, 5),
+            get(2, 3, 'add'),
+            get(2, 3, 'normal', 'line-list'),
+            get(2, 3, 'normal', 'triangle-list', overrides),
+        ];
+
+        expect(new Set([base, ...others]).size).toBe(6);
+        expect(pipeline['_createPipeline']).toHaveBeenCalledTimes(6);
+    });
+
+    it('should keep the pipeline key it has always returned', () =>
+    {
+        const { pipeline, geometry, program, state } = setup();
+        const add = state('add');
+
+        // geometry layout at 2^45, shader at 2^29, overrides at 2^14, then state, blend mode and topology
+        expect(pipeline.getPipelineKey(geometry(2), program(3), add, 'line-list', { id: 5 } as ShaderOverrides))
+            .toBe((2 * (2 ** 45)) + (3 * (2 ** 29)) + (5 * (2 ** 14)) + (add.data << 8) + (add._blendModeId << 3) + 1);
     });
 });
