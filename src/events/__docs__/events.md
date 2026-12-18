@@ -211,6 +211,8 @@ sprite.onclick = (event) => {
 };
 ```
 
+A property handler runs once per event, at the target or while the event bubbles through its object, before that object's other listeners in the same phase. It never runs in the capture phase. To handle an event on a parent before its children, add a capture listener, such as `parent.on('pointerdowncapture', fn)`.
+
 ## Checking interactivity
 
 Use `isInteractive()` to check whether a container can receive events. Returns `true` when `eventMode` is `'static'` or `'dynamic'`.
