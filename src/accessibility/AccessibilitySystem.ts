@@ -2,11 +2,18 @@
 import { CanvasObserver } from '../dom/CanvasObserver';
 import { FederatedEvent } from '../events/FederatedEvent';
 import { ExtensionType } from '../extensions/Extensions';
+import { Circle } from '../maths/shapes/Circle';
+import { Ellipse } from '../maths/shapes/Ellipse';
+import { Polygon } from '../maths/shapes/Polygon';
+import { Rectangle } from '../maths/shapes/Rectangle';
+import { RoundedRectangle } from '../maths/shapes/RoundedRectangle';
+import { Triangle } from '../maths/shapes/Triangle';
+import { Bounds } from '../scene/container/bounds/Bounds';
 import { isMobile } from '../utils/browser/isMobile';
 import { removeItems } from '../utils/data/removeItems';
 import { type AccessibleHTMLElement } from './accessibilityTarget';
 
-import type { Rectangle } from '../maths/shapes/Rectangle';
+import type { ShapePrimitive } from '../maths/shapes/ShapePrimitive';
 import type { System } from '../rendering/renderers/shared/system/System';
 import type { Renderer } from '../rendering/renderers/types';
 import type { Container } from '../scene/container/Container';
@@ -24,6 +31,28 @@ const DIV_HOOK_SIZE = 1;
 const DIV_HOOK_POS_X = -1000;
 const DIV_HOOK_POS_Y = -1000;
 const DIV_HOOK_ZINDEX = 2;
+
+const tempBounds = new Bounds();
+const tempRect = new Rectangle();
+
+function isBuiltInShape(area: unknown): area is ShapePrimitive
+{
+    return area instanceof Rectangle
+        || area instanceof RoundedRectangle
+        || area instanceof Circle
+        || area instanceof Ellipse
+        || area instanceof Polygon
+        || area instanceof Triangle;
+}
+
+function isCompleteRectangle(rect?: Rectangle): rect is Rectangle
+{
+    return !!rect
+        && Number.isFinite(rect.x)
+        && Number.isFinite(rect.y)
+        && Number.isFinite(rect.width)
+        && Number.isFinite(rect.height);
+}
 
 /**
  * Initialisation options for the accessibility system when used with an Application.
@@ -571,11 +600,29 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
             if (child.hitArea)
             {
                 const wt = child.worldTransform;
+                const shape = child.hitArea;
+                // only Pixi's own shapes are known to return local bounds from getBounds
+                const localArea = isBuiltInShape(shape) ? shape.getBounds(tempRect) : hitArea;
 
-                div.style.left = `${(wt.tx + (hitArea.x * wt.a))}px`;
-                div.style.top = `${(wt.ty + (hitArea.y * wt.d))}px`;
-                div.style.width = `${hitArea.width * wt.a}px`;
-                div.style.height = `${hitArea.height * wt.d}px`;
+                if (isCompleteRectangle(localArea))
+                {
+                    // the hit area is in local space, so take the bounds of all four transformed corners
+                    tempBounds.clear();
+                    tempBounds.addRect(localArea, wt);
+
+                    div.style.left = `${tempBounds.minX}px`;
+                    div.style.top = `${tempBounds.minY}px`;
+                    div.style.width = `${tempBounds.maxX - tempBounds.minX}px`;
+                    div.style.height = `${tempBounds.maxY - tempBounds.minY}px`;
+                }
+                else
+                {
+                    // a custom hit area may only implement contains
+                    div.style.left = `${(wt.tx + (hitArea.x * wt.a))}px`;
+                    div.style.top = `${(wt.ty + (hitArea.y * wt.d))}px`;
+                    div.style.width = `${hitArea.width * wt.a}px`;
+                    div.style.height = `${hitArea.height * wt.d}px`;
+                }
             }
             else
             {

@@ -2,6 +2,7 @@ import { AccessibilitySystem } from '../AccessibilitySystem';
 import '../init';
 import { getWebGLRenderer } from '@test-utils';
 import { Application } from '~/app';
+import { Circle, Rectangle } from '~/maths';
 import { Container } from '~/scene';
 
 describe('AccessibilitySystem', () =>
@@ -421,5 +422,92 @@ describe('AccessibilitySystem', () =>
         expect(app.renderer.accessibility.isActive).toBe(true);
 
         app.destroy();
+    });
+
+    it('should position the div over a mirrored or rotated container with a hitArea', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const system = new AccessibilitySystem(renderer);
+
+        system.init({
+            accessibilityOptions: {
+                enabledByDefault: true
+            }
+        });
+
+        system['_isRunningTests'] = true;
+
+        const stage = new Container();
+        const container = new Container();
+
+        container.accessible = true;
+        container.hitArea = new Rectangle(10, 0, 40, 20);
+        container.position.set(60, 10);
+        container.scale.x = -1;
+        stage.addChild(container);
+
+        renderer.render(stage);
+        system.postrender();
+
+        const { style } = container._accessibleDiv;
+
+        expect([style.left, style.top, style.width, style.height]).toEqual(['10px', '10px', '40px', '20px']);
+
+        container.scale.x = 1;
+        container.angle = 90;
+
+        renderer.render(stage);
+        system.postrender();
+
+        expect(parseFloat(style.left)).toBeCloseTo(40);
+        expect(parseFloat(style.top)).toBeCloseTo(20);
+        expect(parseFloat(style.width)).toBeCloseTo(20);
+        expect(parseFloat(style.height)).toBeCloseTo(40);
+
+        container.hitArea = new Circle(10, 0, 5);
+
+        renderer.render(stage);
+        system.postrender();
+
+        expect(parseFloat(style.left)).toBeCloseTo(55);
+        expect(parseFloat(style.top)).toBeCloseTo(15);
+        expect(parseFloat(style.width)).toBeCloseTo(10);
+        expect(parseFloat(style.height)).toBeCloseTo(10);
+
+        const custom = new Container();
+        const customArea = {
+            type: 'rectangle',
+            x: 10,
+            y: 0,
+            width: 40,
+            contains: () => true,
+            getBounds: () => new Rectangle(500, 500, 5, 5),
+        };
+        const tagged = new Container();
+        const taggedArea = { type: 'rectangle', x: 10, y: 0, width: 40, height: 20, contains: () => true };
+
+        custom.accessible = true;
+        custom.hitArea = customArea;
+        custom.position.set(60, 10);
+        tagged.accessible = true;
+        tagged.hitArea = taggedArea;
+        tagged.position.set(60, 150);
+        stage.addChild(custom, tagged);
+
+        renderer.render(stage);
+        system.postrender();
+
+        const customStyle = custom._accessibleDiv.style;
+
+        expect([customStyle.left, customStyle.top, customStyle.width, customStyle.height])
+            .toEqual(['70px', '10px', '40px', '100px']);
+
+        const taggedStyle = tagged._accessibleDiv.style;
+
+        expect([taggedStyle.left, taggedStyle.top, taggedStyle.width, taggedStyle.height])
+            .toEqual(['70px', '150px', '40px', '20px']);
+
+        system.destroy();
+        renderer.destroy();
     });
 });
