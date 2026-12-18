@@ -56,6 +56,7 @@ The `target` of an event is the deepest interactive object under the pointer; a 
 PixiJS walks the tree for the top-most interactive object under the pointer:
 
 - `eventMode = 'none'` skips that element and its entire subtree; `interactiveChildren = false` skips only its children (the container itself can still be tested). Both also cut hit-test cost on large subtrees.
+- Under a `'static'` or `'dynamic'` ancestor, including a static `app.stage`, passive objects are hit tested too. An overlay drawn on top, such as a custom cursor sprite or a label added as a sibling over a button, blocks the objects behind it; the nearest interactive ancestor becomes the event target. Give decorative overlays `eventMode = 'none'`, which also disables their children.
 - Without a `hitArea`, the test is the object's own geometry (`containsPoint`): a Graphics' drawn shapes, a Sprite's texture rectangle. Bounds are not used.
 - A plain `Container` has no geometry: an interactive Container is hit only where one of its children is (gaps between children miss). Give it a `hitArea` to make its empty space clickable.
 - A `hitArea` replaces the geometry test and also clips the subtree: children outside the parent's `hitArea` are never hit. Masks clip hit testing too.
