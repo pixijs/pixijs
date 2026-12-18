@@ -1,5 +1,7 @@
 import { GpuUniformBatchPipe } from '../gpu/GpuUniformBatchPipe';
+import { Buffer } from '../shared/buffer/Buffer';
 import { SchedulerSystem } from '../shared/SchedulerSystem';
+import { UniformGroup } from '../shared/shader/UniformGroup';
 import { SystemRunner } from '../shared/system/SystemRunner';
 import { RenderableGCSystem } from '../shared/texture/RenderableGCSystem';
 import { getWebGPURenderer, itLocalOnly } from '@test-utils';
@@ -7,8 +9,69 @@ import { Container, Graphics } from '~/scene';
 
 import type { WebGPURenderer } from '../gpu/WebGPURenderer';
 
+function createMockPipe()
+{
+    const scheduler = new SchedulerSystem();
+    const pipe = new GpuUniformBatchPipe({
+        scheduler,
+        renderableGC: new RenderableGCSystem({} as WebGPURenderer),
+        runners: {
+            destroy: new SystemRunner('destroy'),
+        },
+        ubo: {
+            ensureUniformGroup: (group: UniformGroup) =>
+            {
+                group.buffer ??= new Buffer({ data: new Float32Array(4), usage: 1 });
+            },
+            syncUniformGroup: jest.fn(),
+        },
+        buffer: {
+            updateBuffer: jest.fn(),
+            getGPUBuffer: jest.fn(),
+        },
+        gpu: {
+            device: {
+                queue: {
+                    writeBuffer: jest.fn(),
+                },
+            },
+        },
+    } as unknown as WebGPURenderer);
+
+    return { pipe, scheduler };
+}
+
 describe('UniformBatch', () =>
 {
+    it('should reuse cached uniform bind groups within a frame and invalidate across renderEnd', () =>
+    {
+        const { pipe, scheduler } = createMockPipe();
+        const { pipe: otherPipe, scheduler: otherScheduler } = createMockPipe();
+        const group = new UniformGroup({ uValue: { value: 1, type: 'f32' } });
+
+        const first = pipe.getUniformBindGroup(group, false);
+        const cached = pipe.getUniformBindGroup(group, false);
+        const duplicated = pipe.getUniformBindGroup(group, true);
+
+        expect(cached).toBe(first);
+        expect(duplicated).not.toBe(first);
+
+        const fromOtherPipe = otherPipe.getUniformBindGroup(group, false);
+
+        expect(fromOtherPipe).not.toBe(first);
+        expect(fromOtherPipe).not.toBe(duplicated);
+
+        pipe.renderEnd();
+        const nextFrame = pipe.getUniformBindGroup(group, false);
+
+        expect(nextFrame).toBe(first);
+
+        pipe.destroy();
+        otherPipe.destroy();
+        scheduler.destroy();
+        otherScheduler.destroy();
+    });
+
     it('should get a bind group correctly', () =>
     {
         const scheduler = new SchedulerSystem();

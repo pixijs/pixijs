@@ -1,10 +1,90 @@
 import { RenderTarget } from '../../shared/renderTarget/RenderTarget';
 import { TextureSource } from '../../shared/texture/sources/TextureSource';
+import { GpuEncoderSystem } from '../GpuEncoderSystem';
 import { RenderBundle } from '../RenderBundle';
 import { describeLocalOnly, getWebGPURenderer, loseAndRestoreDevice } from '@test-utils';
 
 import type { TEXTURE_FORMATS } from '../../shared/texture/const';
+import type { GPU } from '../GpuDeviceSystem';
 import type { WebGPURenderer } from '../WebGPURenderer';
+
+describe('GpuEncoderSystem per-frame allocations', () =>
+{
+    function createMockEncoder()
+    {
+        const submittedArrays: GPUCommandBuffer[][] = [];
+        const submittedFirst: GPUCommandBuffer[] = [];
+        let bufferId = 0;
+
+        const submit = jest.fn((buffers: GPUCommandBuffer[]) =>
+        {
+            submittedArrays.push(buffers);
+            submittedFirst.push(buffers[0]);
+        });
+        const createCommandEncoder = jest.fn(() => ({
+            finish: jest.fn(() => ({ id: ++bufferId }) as unknown as GPUCommandBuffer),
+        }));
+
+        const gpu = {
+            device: {
+                createCommandEncoder,
+                queue: { submit },
+            },
+        } as unknown as GPU;
+
+        const encoder = new GpuEncoderSystem({ gpu } as unknown as WebGPURenderer);
+
+        encoder['contextChange'](gpu);
+
+        return { encoder, submit, submittedArrays, submittedFirst };
+    }
+
+    it('reuses the submit array across frames and avoids allocating commandFinished when unread', () =>
+    {
+        const { encoder, submit, submittedArrays, submittedFirst } = createMockEncoder();
+
+        encoder.renderStart();
+        expect(encoder['_commandFinished']).toBeNull();
+        encoder.postrender();
+
+        encoder.renderStart();
+        expect(encoder['_commandFinished']).toBeNull();
+        encoder.postrender();
+
+        expect(submit).toHaveBeenCalledTimes(2);
+        expect(submittedArrays[0]).toBe(submittedArrays[1]);
+        expect(submittedFirst[0]).not.toBe(submittedFirst[1]);
+    });
+
+    it('lazily creates and resolves commandFinished when awaited during a frame', async () =>
+    {
+        const { encoder } = createMockEncoder();
+
+        // Outside an active render, commandFinished returns a shared pre-resolved promise
+        const idleFirst = encoder.commandFinished;
+        const idleSecond = encoder.commandFinished;
+
+        expect(idleFirst).toBe(idleSecond);
+        await expect(idleFirst).resolves.toBeUndefined();
+
+        encoder.renderStart();
+
+        let settled = false;
+        const inFlight = encoder.commandFinished;
+
+        expect(encoder.commandFinished).toBe(inFlight);
+        void inFlight.then(() => { settled = true; });
+
+        await Promise.resolve();
+        expect(settled).toBe(false);
+
+        encoder.postrender();
+        await inFlight;
+        expect(settled).toBe(true);
+
+        expect(encoder.commandFinished).toBe(idleFirst);
+    });
+});
 
 let renderer: WebGPURenderer;
 

@@ -10,6 +10,8 @@ import type { WebGPURenderer } from './WebGPURenderer';
 
 const minUniformOffsetAlignment = 128;// 256 / 2;
 
+let batchTick = 0;
+
 /** @internal */
 export class GpuUniformBatchPipe
 {
@@ -23,7 +25,7 @@ export class GpuUniformBatchPipe
 
     private _renderer: WebGPURenderer;
 
-    private _bindGroupHash: Record<number, BindGroup> = Object.create(null);
+    private _batchTick = ++batchTick;
     private readonly _batchBuffer: UboBatch;
 
     // number of buffers..
@@ -57,16 +59,16 @@ export class GpuUniformBatchPipe
 
     private _resetBindGroups()
     {
-        this._bindGroupHash = Object.create(null);
+        this._batchTick = ++batchTick;
         this._batchBuffer.clear();
     }
 
     // just works for single bind groups for now
     public getUniformBindGroup(group: UniformGroup<any>, duplicate: boolean): BindGroup
     {
-        if (!duplicate && this._bindGroupHash[group.uid])
+        if (!duplicate && group._batchTick === this._batchTick)
         {
-            return this._bindGroupHash[group.uid];
+            return group._batchBindGroup;
         }
 
         this._renderer.ubo.ensureUniformGroup(group);
@@ -77,9 +79,12 @@ export class GpuUniformBatchPipe
 
         this._renderer.ubo.syncUniformGroup(group, this._batchBuffer.data, offset / 4);
 
-        this._bindGroupHash[group.uid] = this._getBindGroup(offset / minUniformOffsetAlignment);
+        const bindGroup = this._getBindGroup(offset / minUniformOffsetAlignment);
 
-        return this._bindGroupHash[group.uid];
+        group._batchTick = this._batchTick;
+        group._batchBindGroup = bindGroup;
+
+        return bindGroup;
     }
 
     public getUboResource(group: UniformGroup<any>): BufferResource
@@ -179,7 +184,6 @@ export class GpuUniformBatchPipe
         }
 
         this._bindGroups = null;
-        this._bindGroupHash = null;
 
         for (let i = 0; i < this._buffers.length; i++)
         {
