@@ -1695,10 +1695,23 @@ export class Container<C extends ContainerChild = ContainerChild> extends EventE
         const rotation = this._rotation;
         const skew = this._skew;
 
-        this._cx = Math.cos(rotation + skew._y);
-        this._sx = Math.sin(rotation + skew._y);
-        this._cy = -Math.sin(rotation - skew._x); // cos, added PI/2
-        this._sy = Math.cos(rotation - skew._x); // sin, added PI/2
+        if (skew._x === 0 && skew._y === 0)
+        {
+            const cos = Math.cos(rotation);
+            const sin = Math.sin(rotation);
+
+            this._cx = cos;
+            this._sx = sin;
+            this._cy = -sin;
+            this._sy = cos;
+        }
+        else
+        {
+            this._cx = Math.cos(rotation + skew._y);
+            this._sx = Math.sin(rotation + skew._y);
+            this._cy = -Math.sin(rotation - skew._x); // cos, added PI/2
+            this._sy = Math.cos(rotation - skew._x); // sin, added PI/2
+        }
     }
 
     /**

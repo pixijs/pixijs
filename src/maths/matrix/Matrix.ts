@@ -586,10 +586,23 @@ export class Matrix
     public setTransform(x: number, y: number, pivotX: number, pivotY: number, scaleX: number,
         scaleY: number, rotation: number, skewX: number, skewY: number): this
     {
-        this.a = Math.cos(rotation + skewY) * scaleX;
-        this.b = Math.sin(rotation + skewY) * scaleX;
-        this.c = -Math.sin(rotation - skewX) * scaleY;
-        this.d = Math.cos(rotation - skewX) * scaleY;
+        if (skewX === 0 && skewY === 0)
+        {
+            const cos = Math.cos(rotation);
+            const sin = Math.sin(rotation);
+
+            this.a = cos * scaleX;
+            this.b = sin * scaleX;
+            this.c = -sin * scaleY;
+            this.d = cos * scaleY;
+        }
+        else
+        {
+            this.a = Math.cos(rotation + skewY) * scaleX;
+            this.b = Math.sin(rotation + skewY) * scaleX;
+            this.c = -Math.sin(rotation - skewX) * scaleY;
+            this.d = Math.cos(rotation - skewX) * scaleY;
+        }
 
         this.tx = x - ((pivotX * this.a) + (pivotY * this.c));
         this.ty = y - ((pivotX * this.b) + (pivotY * this.d));

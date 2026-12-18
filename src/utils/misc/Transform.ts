@@ -215,10 +215,26 @@ export class Transform
     /** Called when the skew or the rotation changes. */
     protected updateSkew(): void
     {
-        this._cx = Math.cos(this._rotation + this.skew.y);
-        this._sx = Math.sin(this._rotation + this.skew.y);
-        this._cy = -Math.sin(this._rotation - this.skew.x); // cos, added PI/2
-        this._sy = Math.cos(this._rotation - this.skew.x); // sin, added PI/2
+        const rotation = this._rotation;
+        const skew = this.skew;
+
+        if (skew._x === 0 && skew._y === 0)
+        {
+            const cos = Math.cos(rotation);
+            const sin = Math.sin(rotation);
+
+            this._cx = cos;
+            this._sx = sin;
+            this._cy = -sin;
+            this._sy = cos;
+        }
+        else
+        {
+            this._cx = Math.cos(rotation + skew._y);
+            this._sx = Math.sin(rotation + skew._y);
+            this._cy = -Math.sin(rotation - skew._x); // cos, added PI/2
+            this._sy = Math.cos(rotation - skew._x); // sin, added PI/2
+        }
 
         this.dirty = true;
     }
