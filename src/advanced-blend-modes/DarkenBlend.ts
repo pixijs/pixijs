@@ -26,29 +26,38 @@ export class DarkenBlend extends BlendModeFilter
 
     constructor()
     {
+        // For premultiplied inputs, min(Cb, Cs) * ab * as is min(cb * as, cs * ab).
+        // Add the portions where only one layer covers the pixel without dividing by alpha.
         super({
             gl: {
                 functions: `
-                vec3 blendDarken(vec3 base, vec3 blend, float opacity)
+                vec3 blendDarken(vec4 back, vec4 front)
                 {
-                    return (min(base, blend) * opacity + base * (1.0 - opacity));
+                    return back.rgb * (1.0 - front.a)
+                         + front.rgb * (1.0 - back.a)
+                         + min(back.rgb * front.a, front.rgb * back.a);
                 }
                 `,
                 main: `
-                finalColor = vec4(blendDarken(back.rgb, front.rgb,front.a), blendedAlpha) * uBlend;
+                finalColor = vec4(blendDarken(back, front), blendedAlpha) * uBlend;
                 `
             },
             gpu: {
                 functions: `
-                fn blendDarken(base:vec3<f32>,  blend:vec3<f32>,  opacity:f32) -> vec3<f32>
+                fn blendDarken(back: vec4<f32>, front: vec4<f32>) -> vec3<f32>
                 {
-                    return (min(blend,base) * opacity + base * (1.0 - opacity));
+                    return back.rgb * (1.0 - front.a)
+                         + front.rgb * (1.0 - back.a)
+                         + min(back.rgb * front.a, front.rgb * back.a);
                 }
                 `,
                 main: `
-                out = vec4<f32>(blendDarken(back.rgb, front.rgb, front.a), blendedAlpha) * blendUniforms.uBlend;
+                out = vec4<f32>(blendDarken(back, front), blendedAlpha) * blendUniforms.uBlend;
                 `
             }
         });
+
+        // The shader already composites the backdrop, so replace rather than blend its output.
+        this.blendMode = 'none';
     }
 }
