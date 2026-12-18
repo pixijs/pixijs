@@ -73,6 +73,12 @@ export class RopeGeometry extends MeshGeometry
     public _width: number;
 
     /**
+     * Width divided by height of the texture supplied by MeshRope.
+     * @internal
+     */
+    public _textureAspectRatio?: number;
+
+    /**
      * @param options - Options to be applied to rope geometry
      */
     constructor(options: RopeGeometryOptions)
@@ -136,7 +142,7 @@ export class RopeGeometry extends MeshGeometry
 
         let amount = 0;
         let prev = points[0];
-        const textureWidth = this._width * this.textureScale;
+        const textureWidth = this._width * this.textureScale * (this._textureAspectRatio ?? 1);
         const total = points.length; // - 1;
 
         for (let i = 0; i < total; i++)
@@ -152,7 +158,7 @@ export class RopeGeometry extends MeshGeometry
                 const distance = Math.sqrt((dx * dx) + (dy * dy));
 
                 prev = points[i];
-                amount += distance / textureWidth;
+                amount += textureWidth !== 0 ? distance / textureWidth : 0;
             }
             else
             {
