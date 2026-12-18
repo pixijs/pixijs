@@ -1,6 +1,7 @@
 import { Geometry } from '../../../shared/geometry/Geometry';
 import { RenderTarget } from '../../../shared/renderTarget/RenderTarget';
 import { Shader } from '../../../shared/shader/Shader';
+import { State } from '../../../shared/state/State';
 import { TextureSource } from '../../../shared/texture/sources/TextureSource';
 import { Texture } from '../../../shared/texture/Texture';
 import { GpuProgram } from '../../shader/GpuProgram';
@@ -56,6 +57,55 @@ describeLocalOnly('PipelineSystem vertex buffers', () =>
 
         expect(renderer.pipeline.getBufferNamesToBind(first.geometry, first.program)).toEqual(['aFirst']);
         expect(renderer.pipeline.getBufferNamesToBind(second.geometry, second.program)).toEqual(['aSecond']);
+    });
+});
+
+describeLocalOnly('PipelineSystem pipeline cache keys', () =>
+{
+    it('caches pipelines under small integer keys and returns the same pipeline for the same draw', async () =>
+    {
+        renderer = (await getWebGPURenderer()) as WebGPURenderer;
+
+        const source = `
+            @vertex fn mainVert(@location(0) aPosition: vec2<f32>) -> @builtin(position) vec4<f32>
+            {
+                return vec4<f32>(aPosition, 0.0, 1.0);
+            }
+            @fragment fn mainFrag() -> @location(0) vec4<f32>
+            {
+                return vec4<f32>(1.0);
+            }
+        `;
+        const geometry = new Geometry({
+            attributes: { aPosition: { buffer: new Float32Array(2), format: 'float32x2' } },
+        });
+        const program = new GpuProgram({
+            vertex: { source, entryPoint: 'mainVert' },
+            fragment: { source, entryPoint: 'mainFrag' },
+        });
+        const state = State.for2d();
+
+        const triangles = renderer.pipeline.getPipeline(geometry, program, state, 'triangle-list');
+        const lines = renderer.pipeline.getPipeline(geometry, program, state, 'line-list');
+
+        expect(renderer.pipeline.getPipeline(geometry, program, state, 'triangle-list')).toBe(triangles);
+        expect(lines).not.toBe(triangles);
+
+        const pipeCache = (renderer.pipeline as unknown as {
+            _pipeCache: Map<number, Map<number, unknown>>;
+        })._pipeCache;
+        // V8 keeps integers up to 2^30 - 1 unboxed; a larger key allocates on every lookup
+        const isSmallInteger = (key: number) => Number.isInteger(key) && key >= 0 && key < 2 ** 30;
+
+        for (const [layoutKey, pipes] of pipeCache)
+        {
+            expect(isSmallInteger(layoutKey)).toBe(true);
+
+            for (const drawKey of pipes.keys())
+            {
+                expect(isSmallInteger(drawKey)).toBe(true);
+            }
+        }
     });
 });
 
