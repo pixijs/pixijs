@@ -124,4 +124,105 @@ describe('parseSVGDefinitions', () =>
         expect(l.end).toEqual({ x: 0, y: 1 });
         expect(l.colorStops.map((stop) => stop.offset)).toEqual([0, 0.5, 1]);
     });
+
+    it('should default missing stop-color to black and apply stop-opacity', () =>
+    {
+        const { paint0_linear_5_1275: l, r } = parseDefs(`
+            <linearGradient
+                id="paint0_linear_5_1275"
+                x1="545.322"
+                y1="315.222"
+                x2="550.594"
+                y2="224.761"
+                gradientUnits="userSpaceOnUse"
+            >
+                <stop/>
+                <stop offset="1" stop-opacity="0"/>
+            </linearGradient>
+            <radialGradient id="r">
+                <stop stop-color=""/>
+                <stop offset="1" stop-color="#ff0000" stop-opacity="0.5"/>
+            </radialGradient>
+        `);
+
+        expect(l.textureSpace).toBe('global');
+        expect(l.colorStops).toEqual([
+            { offset: 0, color: '#000000ff' },
+            { offset: 1, color: '#00000000' }
+        ]);
+        expect(r.colorStops).toEqual([
+            { offset: 0, color: '#000000ff' },
+            { offset: 1, color: '#ff000080' }
+        ]);
+    });
+
+    it('should preserve stop-color alpha and combine it with stop-opacity', () =>
+    {
+        const { l } = parseDefs(`
+            <linearGradient id="l">
+                <stop offset="0" stop-color="rgba(255, 0, 0, 0.5)"/>
+                <stop offset="0.25" stop-color="rgba(255, 0, 0, 0.5)" stop-opacity="0.5"/>
+                <stop offset="0.5" stop-color="#00ff00" stop-opacity="50%"/>
+                <stop offset="0.75" stop-color="transparent"/>
+                <stop offset="0.9" stop-color="#0000ff" stop-opacity="%"/>
+                <stop offset="1" stop-color="#0000ff" stop-opacity="invalid"/>
+            </linearGradient>
+        `);
+
+        expect(l.colorStops).toEqual([
+            { offset: 0, color: '#ff000080' },
+            { offset: 0.25, color: '#ff000040' },
+            { offset: 0.5, color: '#00ff0080' },
+            { offset: 0.75, color: '#00000000' },
+            { offset: 0.9, color: '#0000ffff' },
+            { offset: 1, color: '#0000ffff' }
+        ]);
+    });
+
+    it('should clamp out-of-range stop-opacity and stop offset values', () =>
+    {
+        const { l } = parseDefs(`
+            <linearGradient id="l">
+                <stop offset="-0.5" stop-color="#ff0000" stop-opacity="-0.2"/>
+                <stop offset="150%" stop-color="#0000ff" stop-opacity="2"/>
+            </linearGradient>
+        `);
+
+        expect(l.colorStops).toEqual([
+            { offset: 0, color: '#ff000000' },
+            { offset: 1, color: '#0000ffff' }
+        ]);
+    });
+
+    it('should parse stop-color and stop-opacity from inline style attributes', () =>
+    {
+        const { l } = parseDefs(`
+            <linearGradient id="l">
+                <stop offset="0" stop-color="#00ff00" style="stop-color: #ff0000; stop-opacity: 0.5;"/>
+                <stop offset="1" style="stop-opacity: 0"/>
+            </linearGradient>
+        `);
+
+        expect(l.colorStops).toEqual([
+            { offset: 0, color: '#ff000080' },
+            { offset: 1, color: '#00000000' }
+        ]);
+    });
+
+    it('should ignore non-stop child elements inside gradients', () =>
+    {
+        const { l } = parseDefs(`
+            <linearGradient id="l">
+                <title>Test Gradient</title>
+                <stop offset="0" stop-color="#ffffff"/>
+                <desc>Description</desc>
+                <stop offset="1" stop-color="#000000"/>
+            </linearGradient>
+        `);
+
+        expect(l.colorStops).toEqual([
+            { offset: 0, color: '#ffffffff' },
+            { offset: 1, color: '#000000ff' }
+        ]);
+    });
 });
