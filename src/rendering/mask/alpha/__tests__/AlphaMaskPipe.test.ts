@@ -37,6 +37,63 @@ const getReturnedMaskEffects = (spy: jest.SpyInstance): FilterEffect[] =>
 
 describe('AlphaMaskPipe', () =>
 {
+    it('should clip normal masks to the viewport without exposing content when the mask is empty', async () =>
+    {
+        const renderer = await getWebGLRenderer({ width: 400, height: 400, antialias: true, backgroundAlpha: 0 });
+        const gl = renderer.gl as WebGL2RenderingContext;
+        const allocate = jest.spyOn(gl, 'renderbufferStorageMultisample');
+        const stage = new Container();
+        const page = new Container();
+        const content = new Sprite(Texture.WHITE);
+        const mask = new Sprite(Texture.WHITE);
+        const pixel = new Uint8Array(4);
+        const read = (x: number) =>
+        {
+            renderer.render(stage);
+            gl.readPixels(x, 199, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+
+            return pixel[3];
+        };
+
+        content.setSize(100, 100);
+        mask.setSize(100, 100);
+        content.mask = mask;
+        page.addChild(content, mask);
+        stage.addChild(page);
+
+        try
+        {
+            page.scale.set(40);
+            page.position.set(-1800);
+            expect(read(200)).toBe(255);
+            expect(allocate.mock.calls.map(([, , , width, height]) => [width, height])).toContainEqual([400, 400]);
+            expect(allocate.mock.calls.every(([, , , width, height]) => width <= 400 && height <= 400)).toBe(true);
+
+            page.scale.set(1);
+            page.position.set(0);
+            content.position.set(150, 150);
+            mask.position.set(250, 150);
+            expect(read(225)).toBe(0);
+
+            content.position.x = 350;
+            mask.position.x = 410;
+            expect(read(375)).toBe(0);
+
+            content.setMask({ mask, inverse: true });
+            expect(read(375)).toBe(255);
+            content.position.x = 150;
+            mask.position.x = 200;
+            expect(read(175)).toBe(255);
+            expect(read(225)).toBe(0);
+        }
+        finally
+        {
+            allocate.mockRestore();
+            stage.destroy({ children: true });
+            renderer.destroy();
+        }
+    });
+
     describe('sibling sprite masks', () =>
     {
         let renderer: Renderer;
