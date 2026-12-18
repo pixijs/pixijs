@@ -345,8 +345,8 @@ export class FilterSystem implements System
         // set on our globalUniform Bind Group
         this._applyFiltersToTexture(filterData, true);
 
-        // the caller's texture was an input, and the pool won't swap it out of the unwatched filter group,
-        // so swap it out here: the group would keep it alive, and it could be destroyed while bound
+        // swap out the caller's input texture now, or the filter group keeps it alive until the next
+        // filter pass or pool evict
         this._unbindPassTextures();
 
         const outputTexture = filterData.outputRenderSurface as Texture;
