@@ -78,7 +78,7 @@ Each line is the fix; its link owns the rule and the code. These run without err
 
 **Input**
 - Give every listening object `eventMode = 'static'` (the default `'passive'` never fires its own listeners) and `cursor = 'pointer'` (v7 `buttonMode`). [events](references/events.md#eventmode)
-- Clicks on empty canvas: `app.stage.eventMode = 'static'` and `app.stage.hitArea = app.screen`. A plain `Container` is hit only on its children; give it a `hitArea` to cover the gaps. [events](references/events.md#hit-testing)
+- Clicks on empty canvas: `app.stage.eventMode = 'static'` and `app.stage.hitArea = app.screen`. A plain `Container` is hit only on its children; give it a `hitArea` to cover the gaps. Once the stage is static, passive overlays such as a custom cursor sprite block clicks on objects behind them; give the overlays `eventMode = 'none'`. [events](references/events.md#hit-testing)
 - `visible = false` and `renderable = false` remove an object from hit testing; an invisible target uses `alpha = 0` or a `hitArea`. [scene-container](references/scene-container.md#hiding)
 - Buttons listen to `pointertap` (`click` is mouse only, `tap` touch only); a double click is `e.detail === 2`. [events](references/events.md#event-types)
 - Drag with `globalpointermove` (plain `pointermove` fires only over the object), end on `pointerup` and `pointerupoutside`, convert with `parent.toLocal(e.global)`, and keep points with `p.copyFrom(e.global)` (event objects are reused). [events](references/events.md#drag)
