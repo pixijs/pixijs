@@ -9,6 +9,7 @@ import {
     waitForPendingHTMLText,
 } from '@test-utils';
 import { TextureSource } from '~/rendering/renderers/shared/texture/sources/TextureSource';
+import { TexturePool } from '~/rendering/renderers/shared/texture/TexturePool';
 
 import type { BatchableHTMLText } from '../BatchableHTMLText';
 import type { Renderer } from '~/rendering/renderers/types';
@@ -85,6 +86,77 @@ describe('HTMLText', () =>
 
         expect(() => { renderer.resolution = 3; }).not.toThrow();
 
+        renderer.destroy();
+    });
+
+    it('should return both textures when destroyed during a text update', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const text = new HTMLText({ text: 'before' });
+
+        renderer.render(text);
+        const gpuData = text._gpuData[renderer.uid] as BatchableHTMLText;
+        const previous = await gpuData.texturePromise;
+
+        text.text = 'after';
+        renderer.render(text);
+        const pending = gpuData.texturePromise;
+        const returned = jest.spyOn(TexturePool, 'returnTexture');
+
+        try
+        {
+            text.destroy();
+            renderer.destroy();
+
+            const replacement = await pending;
+
+            await nextTick();
+            expect(replacement).not.toBe(previous);
+            expect(returned).toHaveBeenCalledWith(previous);
+            expect(returned).toHaveBeenCalledWith(replacement);
+        }
+        finally
+        {
+            returned.mockRestore();
+        }
+    });
+
+    it('should release a managed texture even if its last reference is dropped while loading', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const text = new HTMLText({ text: 'pending' });
+        const pending = renderer.htmlText.getManagedTexture(text);
+
+        renderer.htmlText.decreaseReferenceCount(text.styleKey);
+
+        const texture = await pending;
+
+        expect(renderer.htmlText.getReferenceCount(text.styleKey)).toBeNull();
+        expect(texture.source.resource).toBeNull();
+
+        text.destroy();
+        renderer.destroy();
+    });
+
+    it('should keep a separately managed texture with the same key alive on unload', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const text = new HTMLText({ text: 'shared key' });
+
+        renderer.render(text);
+        const rendered = await (text._gpuData[renderer.uid] as BatchableHTMLText).texturePromise;
+        const key = text.styleKey;
+        const managed = await renderer.htmlText.getManagedTexture(text);
+
+        text.unload();
+        await nextTick();
+
+        expect(renderer.htmlText.getReferenceCount(key)).toBe(1);
+        expect(rendered.source.resource).toBeNull();
+        expect(managed.source.resource).not.toBeNull();
+
+        renderer.htmlText.decreaseReferenceCount(key);
+        text.destroy();
         renderer.destroy();
     });
 

@@ -120,21 +120,23 @@ export class HTMLTextSystem implements System<HTMLTextSystemOptions>
             return this._activeTextures[textKey].promise;
         }
 
-        const promise = this._buildTexturePromise(text)
-            .then((texture) =>
-            {
-                this._activeTextures[textKey].texture = texture;
-
-                return texture;
-            });
-
-        this._activeTextures[textKey] = {
-            texture: null,
-            promise,
+        const activeTexture = {
+            texture: null as Texture,
+            promise: this._buildTexturePromise(text),
             usageCount: 1,
         };
 
-        return promise;
+        // The key can be released and reused by another request before this one resolves.
+        activeTexture.promise = activeTexture.promise.then((texture) =>
+        {
+            activeTexture.texture = texture;
+
+            return texture;
+        });
+
+        this._activeTextures[textKey] = activeTexture;
+
+        return activeTexture.promise;
     }
 
     /**
@@ -173,18 +175,7 @@ export class HTMLTextSystem implements System<HTMLTextSystemOptions>
             }
             else
             {
-                // we did not resolve...
-                activeTexture.promise.then((texture) =>
-                {
-                    activeTexture.texture = texture;
-
-                    this._cleanUp(activeTexture.texture);
-                }).catch(() =>
-                {
-                    // #if _DEBUG
-                    warn('HTMLTextSystem: Failed to clean texture');
-                    // #endif
-                });
+                this.returnTexturePromise(activeTexture.promise);
             }
 
             this._activeTextures[textKey] = null;
