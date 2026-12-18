@@ -25,9 +25,24 @@ export interface CanvasAndContext
     context: ICanvasRenderingContext2D;
 }
 
-function bucketKey(width: number, height: number): number
+/**
+ * Options for {@link CanvasPoolClass#getOptimalCanvasAndContext|getOptimalCanvasAndContext}.
+ * @category rendering
+ * @internal
+ */
+export interface CanvasPoolRequestOptions
 {
-    return (width << 17) + (height << 2);
+    /**
+     * Create the 2D context with `willReadFrequently`, which keeps the canvas in software rasterization.
+     * Canvases with and without it are pooled separately, as a context's settings are fixed once created.
+     * @default false
+     */
+    willReadFrequently?: boolean;
+}
+
+function bucketKey(width: number, height: number, willReadFrequently: boolean): number
+{
+    return (width << 17) + (height << 2) + (willReadFrequently ? 1 : 0);
 }
 
 /**
@@ -39,8 +54,10 @@ export class CanvasPoolClass
 {
     public canvasOptions: ICanvasRenderingContext2DSettings;
 
-    /** idle canvases, keyed by size */
+    /** idle canvases, keyed by size and context settings */
     private readonly _buckets = new Map<number, CanvasAndContext[]>();
+    /** the canvases whose context was created with willReadFrequently, to return them to the right bucket */
+    private readonly _willReadFrequentlyCanvases = new WeakSet<ICanvas>();
     /** the screens this pool is sizing its canvases for */
     private readonly _screens = new ScreenSizeRegistry();
 
@@ -80,17 +97,23 @@ export class CanvasPoolClass
      * Creates texture with params that were specified in pool constructor.
      * @param pixelWidth - Width of texture in pixels.
      * @param pixelHeight - Height of texture in pixels.
+     * @param willReadFrequently - Whether to create the context with willReadFrequently.
      */
-    private _createCanvasAndContext(pixelWidth: number, pixelHeight: number): CanvasAndContext
+    private _createCanvasAndContext(pixelWidth: number, pixelHeight: number, willReadFrequently: boolean): CanvasAndContext
     {
         const canvas = DOMAdapter.get().createCanvas();
 
         canvas.width = pixelWidth;
         canvas.height = pixelHeight;
 
-        const context = canvas.getContext('2d');
+        if (!willReadFrequently)
+        {
+            return { canvas, context: canvas.getContext('2d') };
+        }
 
-        return { canvas, context };
+        this._willReadFrequentlyCanvases.add(canvas);
+
+        return { canvas, context: canvas.getContext('2d', { willReadFrequently: true }) };
     }
 
     /**
@@ -98,10 +121,17 @@ export class CanvasPoolClass
      * @param minWidth - The minimum width of the canvas.
      * @param minHeight - The minimum height of the canvas.
      * @param resolution - The resolution of the canvas.
+     * @param options - Settings for the canvas context.
      * @returns The new canvas and its context.
      */
-    public getOptimalCanvasAndContext(minWidth: number, minHeight: number, resolution = 1): CanvasAndContext
+    public getOptimalCanvasAndContext(
+        minWidth: number,
+        minHeight: number,
+        resolution = 1,
+        options?: CanvasPoolRequestOptions
+    ): CanvasAndContext
     {
+        const willReadFrequently = options?.willReadFrequently ?? false;
         const { width: canvasWidth, height: canvasHeight } = this.getOptimalSize(minWidth, minHeight, resolution);
 
         // #if _DEBUG
@@ -112,7 +142,7 @@ export class CanvasPoolClass
         }
         // #endif
 
-        const key = bucketKey(canvasWidth, canvasHeight);
+        const key = bucketKey(canvasWidth, canvasHeight, willReadFrequently);
         let bucket = this._buckets.get(key);
 
         if (!bucket)
@@ -125,7 +155,7 @@ export class CanvasPoolClass
 
         if (!canvasAndContext)
         {
-            canvasAndContext = this._createCanvasAndContext(canvasWidth, canvasHeight);
+            canvasAndContext = this._createCanvasAndContext(canvasWidth, canvasHeight, willReadFrequently);
         }
 
         return canvasAndContext;
@@ -168,7 +198,7 @@ export class CanvasPoolClass
         const canvas = canvasAndContext.canvas;
         const { width, height } = canvas;
 
-        const canvases = this._buckets.get(bucketKey(width, height));
+        const canvases = this._buckets.get(bucketKey(width, height, this._willReadFrequentlyCanvases.has(canvas)));
 
         // the bucket this canvas belongs to was pruned (its size no longer matches a screen),
         // so there is nothing to return it to - drop it rather than resurrect a dead bucket
