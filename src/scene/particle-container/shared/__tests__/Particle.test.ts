@@ -50,6 +50,23 @@ describe('Particle', () =>
             expect(particle.color).toBe(0);
         });
 
+        it('should fall back to defaults for options passed as undefined', () =>
+        {
+            const particle = new Particle({
+                texture: Texture.WHITE,
+                x: undefined,
+                rotation: undefined,
+                tint: undefined,
+                alpha: undefined,
+            });
+
+            expect(particle.x).toBe(0);
+            expect(particle.rotation).toBe(0);
+            expect(particle.tint).toBe(0xffffff);
+            expect(particle.alpha).toBe(1);
+            expect(particle.color).toBe(-1);
+        });
+
         it('should clamp alpha in constructor options', () =>
         {
             const high = new Particle({ texture: Texture.WHITE, alpha: 2 });

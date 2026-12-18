@@ -145,7 +145,7 @@ export type ParticleOptions = Omit<Partial<IParticle>, 'color'> & {
  *   scaleX: 0.5,
  *   scaleY: 0.5,
  *   rotation: Math.PI / 2,
- *   color: 0xff0000,
+ *   tint: 0xff0000,
  * });
  * ```
  * @category scene
