@@ -749,7 +749,10 @@ export class Resolver
 
                     preferredOrder?.priority.forEach((priorityKey) =>
                     {
-                        preferredOrder.params[priorityKey].forEach((value: unknown) =>
+                        const preferredValues = preferredOrder.params[priorityKey];
+                        let hasMatch = false;
+
+                        preferredValues.forEach((value: unknown) =>
                         {
                             const filteredAssets = assets.filter((asset) =>
                             {
@@ -764,8 +767,14 @@ export class Resolver
                             if (filteredAssets.length)
                             {
                                 assets = filteredAssets;
+                                hasMatch = true;
                             }
                         });
+
+                        if (!hasMatch && priorityKey === 'resolution' && preferredValues.length)
+                        {
+                            assets = this._filterNearestResolution(assets, preferredValues[0]);
+                        }
                     });
 
                     this._resolverHash[key] = assets[0];
@@ -823,6 +832,22 @@ export class Resolver
         }
 
         return this._preferredOrder[0];
+    }
+
+    /**
+     * Keeps the assets with the smallest resolution that covers the preferred one, or the largest there is.
+     * @param assets - The assets to choose from
+     * @param preferred - The preferred resolution
+     * @returns The assets that share the nearest resolution
+     */
+    private _filterNearestResolution(assets: ResolvedAsset[], preferred: number): ResolvedAsset[]
+    {
+        // no resolution means 1, as it does for a url without the retina prefix
+        const resolutions = assets.map((asset) => Number(asset['resolution' as keyof ResolvedAsset]) || 1);
+        const covering = resolutions.filter((resolution) => resolution >= preferred);
+        const nearest = covering.length ? Math.min(...covering) : Math.max(...resolutions);
+
+        return assets.filter((_asset, i) => resolutions[i] === nearest);
     }
 
     /**

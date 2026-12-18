@@ -547,6 +547,85 @@ describe('Resolver', () =>
         expect(resolver.resolveUrl('test')).toBe('my-image@2x.webp');
     });
 
+    it('should resolve the nearest resolution when there is no exact match', () =>
+    {
+        const resolver = new Resolver();
+        const expected: [number, string][] = [
+            [0.25, 'my-image@0.5x.png'],
+            [0.5, 'my-image@0.5x.png'],
+            [0.75, 'my-image.png'],
+            [1, 'my-image.png'],
+            [1.5, 'my-image@2x.png'],
+            [2, 'my-image@2x.png'],
+            [3, 'my-image@2x.png'],
+        ];
+
+        expected.forEach(([resolution, src]) =>
+        {
+            resolver.reset();
+            resolver.prefer({ params: { resolution: [resolution], format: ['png'] } });
+            resolver['_parsers'].push(resolveTextureUrl);
+
+            resolver.add({ alias: 'ascending', src: ['my-image@0.5x.png', 'my-image.png', 'my-image@2x.png'] });
+            resolver.add({ alias: 'descending', src: ['my-image@2x.png', 'my-image.png', 'my-image@0.5x.png'] });
+
+            expect(resolver.resolveUrl('ascending')).toBe(src);
+            expect(resolver.resolveUrl('descending')).toBe(src);
+        });
+    });
+
+    it('should use an exact match of any preferred resolution before the nearest one', () =>
+    {
+        const resolver = new Resolver();
+
+        resolver.prefer({ params: { resolution: [3, 1], format: ['png'] } });
+        resolver['_parsers'].push(resolveTextureUrl);
+
+        resolver.add({ alias: 'exact', src: ['my-image@0.5x.png', 'my-image@4x.png', 'my-image.png'] });
+        resolver.add({ alias: 'nearest', src: ['my-image@0.5x.png', 'my-image@4x.png', 'my-image@2x.png'] });
+
+        expect(resolver.resolveUrl('exact')).toBe('my-image.png');
+        expect(resolver.resolveUrl('nearest')).toBe('my-image@4x.png');
+    });
+
+    it('should respect the priority when resolving the nearest resolution', () =>
+    {
+        const resolver = new Resolver();
+        const params = { format: ['webp', 'png'], resolution: [3] };
+        const src = ['my-image@0.5x.webp', 'my-image.webp', 'my-image@0.5x.png', 'my-image@2x.png'];
+
+        resolver['_parsers'].push(resolveTextureUrl);
+
+        resolver.prefer({ priority: ['format', 'resolution'], params });
+        resolver.add({ alias: 'test', src });
+
+        expect(resolver.resolveUrl('test')).toBe('my-image.webp');
+
+        resolver.reset();
+
+        resolver.prefer({ priority: ['resolution', 'format'], params });
+        resolver.add({ alias: 'test', src });
+
+        expect(resolver.resolveUrl('test')).toBe('my-image@2x.png');
+    });
+
+    it('should treat a missing resolution as 1 when resolving the nearest resolution', () =>
+    {
+        const resolver = new Resolver();
+
+        resolver['_parsers'].push(resolveJsonUrl);
+        resolver.prefer({ params: { resolution: [1], format: ['png'] } });
+
+        // only the urls with a retina prefix get a resolution from the parser
+        resolver.add({ alias: 'low-first', src: ['my-spritesheet@0.5x.json', 'my-spritesheet.json'] });
+        resolver.add({ alias: 'low-last', src: ['my-spritesheet.json', 'my-spritesheet@2x.json'] });
+        resolver.add({ alias: 'no-resolution', src: ['my-sound.mp3', 'my-sound.ogg'] });
+
+        expect(resolver.resolveUrl('low-first')).toBe('my-spritesheet.json');
+        expect(resolver.resolveUrl('low-last')).toBe('my-spritesheet.json');
+        expect(resolver.resolveUrl('no-resolution')).toBe('my-sound.mp3');
+    });
+
     it('should resolve multiple assets', () =>
     {
         const resolver = new Resolver();

@@ -171,7 +171,10 @@ export interface AssetInitOptions
      * ```
      */
     texturePreference?: {
-        /** Preferred texture resolution(s). Can be a single number or array of resolutions in order of preference. */
+        /**
+         * Preferred texture resolution(s). Can be a single number or array of resolutions in order of preference.
+         * If an asset has none of them, the smallest resolution above the first one is used, or the largest there is.
+         */
         resolution?: number | number[];
 
         /** Preferred texture formats in order of preference. Default: ['avif', 'webp', 'png', 'jpg', 'jpeg'] */
