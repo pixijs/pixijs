@@ -17,9 +17,10 @@ export class CanvasParticleContainerAdaptor implements ParticleContainerAdaptor
         const children = container.particleChildren;
         const texture = container.texture;
 
+        // Keep the blend-mode cache consistent with the context after restore().
+        renderer.canvasContext.setBlendMode(container.groupBlendMode);
         context.save();
         renderer.canvasContext.setContextTransform(container.worldTransform, container.roundPixels);
-        renderer.canvasContext.setBlendMode(container.groupBlendMode);
 
         const groupColorAlpha = container.groupColorAlpha;
         const filterAlpha = (renderer.filter as { alphaMultiplier?: number } | null)?.alphaMultiplier ?? 1;
