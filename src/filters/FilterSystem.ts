@@ -65,6 +65,7 @@ export interface FilterInstruction extends Instruction
     container?: Container,
     renderables?: Renderable[],
     filterEffect: FilterEffect,
+    discardOnEmpty?: boolean,
 }
 
 /**
@@ -79,6 +80,8 @@ class FilterData
      * @type {boolean}
      */
     public skip = false;
+    public empty = false;
+    public discard = false;
 
     /**
      * The texture to which the filter is applied.
@@ -211,6 +214,8 @@ export class FilterSystem implements System
         const filterData = this._pushFilterData();
 
         filterData.skip = false;
+        filterData.empty = false;
+        filterData.discard = false;
 
         filterData.filters = filters as Filter[];
         filterData.container = instruction.container;
@@ -237,7 +242,15 @@ export class FilterSystem implements System
 
         if (filterData.skip)
         {
-            return;
+            if (!filterData.empty || !instruction.discardOnEmpty) return;
+
+            // Keep nested instructions balanced without drawing the masked content to the output.
+            filterData.skip = false;
+            filterData.discard = true;
+            filterData.blendRequired = false;
+            filterData.resolution = 1;
+            filterData.antialias = false;
+            bounds.set(0, 0, 1, 1);
         }
 
         const previousFilterData = this._getPreviousFilterData();
@@ -374,6 +387,14 @@ export class FilterSystem implements System
         renderer.globalUniforms.pop();
 
         renderer.renderTarget.finishRenderPass();
+
+        if (filterData.discard)
+        {
+            renderer.renderTarget.bind({ target: filterData.outputRenderSurface, clear: false });
+            TexturePool.returnTexture(filterData.inputTexture);
+
+            return;
+        }
 
         this._activeFilterData = filterData;
 
@@ -1012,6 +1033,7 @@ export class FilterSystem implements System
         if (!bounds.isPositive)
         {
             filterData.skip = true;
+            filterData.empty = true;
 
             return;
         }

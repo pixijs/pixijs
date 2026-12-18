@@ -59,7 +59,10 @@ class AlphaMaskEffect extends FilterEffect implements PoolItem
 
     set inverse(value: boolean)
     {
-        (this.filters[0] as MaskFilter).inverse = value;
+        const filter = this.filters[0] as MaskFilter;
+
+        filter.inverse = value;
+        filter.clipToViewport = !value;
     }
 
     get channel(): MaskChannel
@@ -273,6 +276,7 @@ export class AlphaMaskPipe implements InstructionPipe<AlphaMaskInstruction>
                 action: 'pushFilter',
                 container: maskData.maskedContainer,
                 filterEffect: maskData.filterEffect,
+                discardOnEmpty: !maskData.filterEffect.inverse,
                 canBundle: false,
             });
         }
