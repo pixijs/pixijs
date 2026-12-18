@@ -10,6 +10,45 @@ import type { ShapePrimitive } from './ShapePrimitive';
 let tempRect: Rectangle;
 let tempRect2: Rectangle;
 
+// Check whether the boundary passes from one side of the segment AB to the other.
+function crossesBoundary(points: number[], ax: number, ay: number, bx: number, by: number): boolean
+{
+    const dx = bx - ax;
+    const dy = by - ay;
+    let side = 0;
+
+    // Start with the last vertex off the line, even when the closing vertex lies on AB.
+    for (let i = points.length - 2; i >= 0 && side === 0; i -= 2)
+    {
+        side = (dx * (points[i + 1] - ay)) - (dy * (points[i] - ax));
+    }
+
+    for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2)
+    {
+        const x = points[i];
+        const y = points[i + 1];
+        const nextSide = (dx * (y - ay)) - (dy * (x - ax));
+
+        // Keep the previous side through a vertex so a tangent touch is allowed.
+        if (nextSide === 0) continue;
+
+        if ((side < 0) !== (nextSide < 0))
+        {
+            // The intersection must also lie strictly between A and B.
+            const ex = points[j] - x;
+            const ey = points[j + 1] - y;
+            const aSide = (ex * (ay - y)) - (ey * (ax - x));
+            const bSide = (ex * (by - y)) - (ey * (bx - x));
+
+            if ((aSide < 0 && bSide > 0) || (aSide > 0 && bSide < 0)) return true;
+        }
+
+        side = nextSide;
+    }
+
+    return false;
+}
+
 /**
  * A class to define a shape via user defined coordinates.
  * Used for creating complex shapes and hit areas with custom points.
@@ -192,7 +231,7 @@ export class Polygon implements ShapePrimitive
      * ```
      * @remarks
      * - Uses bounds check for quick rejection
-     * - Tests all points for containment
+     * - Checks that all vertices are inside and no edge crosses the boundary
      * @param polygon - The polygon to test for containment
      * @returns True if this polygon completely contains the other polygon
      * @see {@link Polygon.contains} For single point testing
@@ -209,22 +248,21 @@ export class Polygon implements ShapePrimitive
             return false; // If bounds aren't contained, the polygon cannot be a hole
         }
 
-        // Full point containment check
         const points = polygon.points;
 
-        for (let i = 0; i < points.length; i += 2)
+        for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2)
         {
             const x = points[i];
             const y = points[i + 1];
 
-            // Combine bounds and polygon checks for efficiency
-            if (!this.contains(x, y))
+            // An edge can leave a concave polygon even when both endpoints are inside.
+            if (!this.contains(x, y) || crossesBoundary(this.points, points[j], points[j + 1], x, y))
             {
                 return false;
             }
         }
 
-        return true; // All points are contained within bounds and polygon
+        return true;
     }
 
     /**

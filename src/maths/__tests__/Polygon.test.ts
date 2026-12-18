@@ -290,5 +290,32 @@ describe('Polygon', () =>
             // Points are within bounds but not within polygon
             expect(polygon1.containsPolygon(polygon2)).toBe(false);
         });
+
+        it('should reject a closing edge that crosses a narrow notch between contained vertices', () =>
+        {
+            const outer = new Polygon([0, 0, 20, 0, 20, 20, 6, 20, 6, 8, 4, 8, 4, 20, 0, 20]);
+            const triangle = new Polygon([2, 16, 5, 2, 18, 16]);
+
+            // Even the midpoint of the closing edge is inside, but the edge leaves the polygon at the notch.
+            expect(outer.contains(10, 16)).toBe(true);
+            expect(outer.contains(5, 16)).toBe(false);
+            expect(outer.containsPolygon(triangle)).toBe(false);
+        });
+
+        it('should reject an edge that crosses the boundary exactly at vertices', () =>
+        {
+            const outer = new Polygon([6, 8, 4, 8, 4, 16, 4, 20, 0, 20, 0, 0, 20, 0, 20, 20, 6, 20, 6, 16]);
+            const triangle = new Polygon([18, 16, 5, 2, 2, 16]);
+
+            expect(outer.containsPolygon(triangle)).toBe(false);
+        });
+
+        it('should accept an edge that only touches a concave vertex', () =>
+        {
+            const outer = new Polygon([0, 0, 20, 0, 20, 20, 10, 10, 0, 20]);
+            const triangle = new Polygon([2, 10, 10, 2, 18, 10]);
+
+            expect(outer.containsPolygon(triangle)).toBe(true);
+        });
     });
 });
