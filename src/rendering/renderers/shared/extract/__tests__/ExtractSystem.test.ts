@@ -53,6 +53,19 @@ function describeExtract(name: string, getRenderer: () => Promise<Renderer>, des
 describeExtract('WebGL', () => getWebGLRenderer());
 describeExtract('WebGPU', () => getWebGPURenderer(), describeLocalOnly);
 
+describe('ExtractSystem color space (WebGL)', () =>
+{
+    it('extracts canvases in the renderer color space', async () =>
+    {
+        const renderer = await getWebGLRenderer({ colorSpace: 'display-p3' });
+        const canvas = renderer.extract.canvas(new Graphics().rect(0, 0, 4, 4).fill(0xff0000)) as HTMLCanvasElement;
+
+        expect(canvas.getContext('2d').getContextAttributes().colorSpace).toBe('display-p3');
+
+        renderer.destroy();
+    });
+});
+
 describeLocalOnly('ExtractSystem render texture formats (WebGPU)', () =>
 {
     let renderer: WebGPURenderer;

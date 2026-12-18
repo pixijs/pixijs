@@ -14,6 +14,7 @@ Every option `app.init(options)` accepts, with its default and the v8 behaviour 
 | `depth` | `boolean` | — | Depth buffer for the main view. Always on for WebGL. |
 | `transient` | `boolean` | `false` | WebGPU only, with `antialias`. Discards the canvas's multisample depth/stencil buffer at the end of each pass, and its colour buffer on GPUs that aren't tile-based (tile-based GPUs already discard colour). Only for apps that never reopen the canvas pass while still needing depth or stencil: no filters or masks popping back onto it, no render with `clear: false`. |
 | `format` | `TEXTURE_FORMATS` | — | WebGPU only. Canvas format: `bgra8unorm`, `rgba8unorm` or `rgba16float`. Defaults to the browser's preferred format, as the other 8-bit format can cost an extra full-screen copy every frame. Use `rgba16float` for an HDR canvas. |
+| `colorSpace` | `PredefinedColorSpace` | `'srgb'` | WebGL and WebGPU only. Color space for the canvas and uploaded images. `display-p3` shows wide gamut images in full, but translucent areas of sRGB textures blend slightly less vibrantly. Ignored by WebGL with `multiView`. |
 
 ## Background
 

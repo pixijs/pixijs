@@ -265,7 +265,7 @@ export class GpuTextureSystem implements System, CanvasGenerator
 
         if (this._uploads[source.uploadMethodId])
         {
-            this._uploads[source.uploadMethodId].upload(source, gpuTexture, this._gpu);
+            this._uploads[source.uploadMethodId].upload(source, gpuTexture, this._gpu, 0, this._renderer.view.colorSpace);
         }
 
         if (source.autoGenerateMipmaps && source.mipLevelCount > 1)
@@ -477,6 +477,7 @@ export class GpuTextureSystem implements System, CanvasGenerator
             usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
             format,
             alphaMode: 'premultiplied',
+            colorSpace: renderer.view.colorSpace,
         });
 
         commandEncoder.copyTextureToTexture({

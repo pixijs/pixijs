@@ -10,7 +10,13 @@ export const gpuUploadImageResource = {
 
     type: 'image',
 
-    upload(source: TextureSource, gpuTexture: GPUTexture, gpu: GPU, originZOverride = 0)
+    upload(
+        source: TextureSource,
+        gpuTexture: GPUTexture,
+        gpu: GPU,
+        originZOverride = 0,
+        colorSpace?: PredefinedColorSpace
+    )
     {
         const resource = source.resource as ImageBitmap | HTMLCanvasElement | OffscreenCanvas | HTMLImageElement;
 
@@ -40,7 +46,7 @@ export const gpuUploadImageResource = {
 
         gpu.device.queue.copyExternalImageToTexture(
             { source: resource },
-            { texture: gpuTexture, origin: { x: 0, y: 0, z: originZOverride }, premultipliedAlpha },
+            { texture: gpuTexture, origin: { x: 0, y: 0, z: originZOverride }, premultipliedAlpha, colorSpace },
             {
                 width,
                 height,

@@ -1,5 +1,8 @@
 import { getWebGLRenderer, getWebGPURenderer, itLocalOnly } from '@test-utils';
-import { CanvasPool, TexturePool, TextureSource } from '~/rendering';
+import { CanvasPool, Texture, TexturePool, TextureSource } from '~/rendering';
+import { Sprite } from '~/scene';
+
+import type { Renderer, RendererOptions } from '~/rendering';
 
 describe('ViewSystem', () =>
 {
@@ -137,5 +140,53 @@ describe('ViewSystem', () =>
         expect(renderer.view.texture.source.format).toBe('rgba16float');
 
         renderer.destroy();
+    });
+
+    async function renderP3Color(
+        create: (options: Partial<RendererOptions>) => Promise<Renderer>,
+        colorSpace: PredefinedColorSpace
+    ): Promise<number[]>
+    {
+        const source = document.createElement('canvas');
+        const sourceContext = source.getContext('2d', { colorSpace: 'display-p3' });
+
+        source.width = source.height = 1;
+        sourceContext.fillStyle = 'color(display-p3 0.2 0.9 0.3)';
+        sourceContext.fillRect(0, 0, 1, 1);
+
+        const renderer = await create({ width: 1, height: 1, colorSpace });
+        const sprite = new Sprite(Texture.from(source));
+
+        renderer.render(sprite);
+
+        const output = document.createElement('canvas').getContext('2d', { colorSpace: 'display-p3' });
+
+        output.drawImage(renderer.canvas, 0, 0, 1, 1);
+        sprite.destroy({ texture: true, textureSource: true });
+        renderer.destroy();
+
+        return Array.from(output.getImageData(0, 0, 1, 1, { colorSpace: 'display-p3' }).data.slice(0, 3));
+    }
+
+    it('should apply colorSpace to the WebGL context', async () =>
+    {
+        const srgb = await getWebGLRenderer();
+        const p3 = await getWebGLRenderer({ colorSpace: 'display-p3' });
+
+        expect(srgb.view.colorSpace).toBe('srgb');
+        expect([srgb.gl.drawingBufferColorSpace, srgb.gl.unpackColorSpace]).toEqual(['srgb', 'srgb']);
+        expect([p3.gl.drawingBufferColorSpace, p3.gl.unpackColorSpace]).toEqual(['display-p3', 'display-p3']);
+
+        srgb.destroy();
+        p3.destroy();
+    });
+
+    itLocalOnly.each([
+        ['WebGL', getWebGLRenderer],
+        ['WebGPU', getWebGPURenderer],
+    ] as const)('should keep the full gamut of display-p3 textures with %s', async (_name, create) =>
+    {
+        expect(await renderP3Color(create, 'display-p3')).toEqual([51, 229, 77]);
+        expect(await renderP3Color(create, 'srgb')).not.toEqual([51, 229, 77]);
     });
 });

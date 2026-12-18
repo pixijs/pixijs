@@ -70,6 +70,12 @@ export interface ViewSystemOptions
      * @default navigator.gpu.getPreferredCanvasFormat()
      */
     format?: TEXTURE_FORMATS;
+    /**
+     * WebGL and WebGPU only. WebGL ignores it with `multiView`. The color space of the canvas, which images are
+     * converted to on upload. Use `'display-p3'` to show wide color gamut.
+     * @default 'srgb'
+     */
+    colorSpace?: PredefinedColorSpace;
 }
 
 /**
@@ -124,6 +130,11 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
          * @default false
          */
         antialias: false,
+        /**
+         * {@link WebGLOptions.colorSpace}
+         * @default 'srgb'
+         */
+        colorSpace: 'srgb',
     };
 
     /** The canvas element that everything is drawn to. */
@@ -148,6 +159,9 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
 
     /** Whether to enable anti-aliasing. This may affect performance. */
     public antialias: boolean;
+
+    /** The color space of the canvas and uploaded images. */
+    public colorSpace: PredefinedColorSpace;
 
     /**
      * Measurements of the screen. (0, 0, screenWidth, screenHeight).
@@ -203,6 +217,7 @@ export class ViewSystem implements System<ViewSystemOptions, TypeOrBool<ViewSyst
         this.screen = new Rectangle(0, 0, options.width, options.height);
         this.canvas = options.canvas || DOMAdapter.get().createCanvas();
         this.antialias = !!options.antialias;
+        this.colorSpace = options.colorSpace;
 
         // `depth` asks for a depth buffer here, but on a TextureSource it's a 3D texture's depth,
         // so it goes to the render target and not to the canvas source
