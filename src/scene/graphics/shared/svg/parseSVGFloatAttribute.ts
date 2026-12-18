@@ -10,11 +10,19 @@
  * // For SVG: <rect x="10.5" width="20"/>
  * parseSVGFloatAttribute(rectElement, 'x', 0) // Returns 10.5
  * parseSVGFloatAttribute(rectElement, 'y', 0) // Returns 0 since y is not specified
+ *
+ * // A length in px is the same as a plain number: <rect width="20px"/>
+ * parseSVGFloatAttribute(rectElement, 'width', 0) // Returns 20
  * @internal
  */
 export function parseSVGFloatAttribute(svg: SVGElement, id: string, defaultValue: number): number
 {
-    const value = svg.getAttribute(id) as string;
+    const value = svg.getAttribute(id);
 
-    return value ? Number(value) : defaultValue;
+    if (!value) return defaultValue;
+
+    // px is the user unit, so "20px" is the same length as "20"
+    const parsed = Number(value.trim().replace(/px$/i, ''));
+
+    return Number.isNaN(parsed) ? defaultValue : parsed;
 }
