@@ -77,6 +77,12 @@ colorMatrix.saturate(1.2, true); // true = multiply with current matrix
 sprite.filters = colorMatrix;
 ```
 
+Filters default to `resolution: 1`. If an object looks soft after applying a color
+matrix on a high-DPI renderer, use `new ColorMatrixFilter({ resolution: 'inherit' })`
+to match the current render target without changing the default for other filters.
+Higher resolutions can use more memory and GPU time. If you use a filter chain,
+the lowest resolution among its enabled filters sets the chain's resolution.
+
 Available presets: `brightness`, `contrast`, `saturate`, `desaturate`, `greyscale`, `blackAndWhite`, `hue`, `negative`, `sepia`, `technicolor`, `polaroid`, `toBGR`, `kodachrome`, `browni`, `vintage`, `colorTone`, `night`, `predator`, `lsd`, `reset`.
 
 ### DisplacementFilter
