@@ -34,59 +34,21 @@ function isNewlineCharacter(char: string): boolean
     return char === '\r' || char === '\n' || char === '\r\n';
 }
 
-const whitespaceRegex = /^\s*$/;
-
 /**
- * Groups text segments into lines based on measured text metrics
- * @param segments - Array of text segments to group
+ * Splits each measured line into its characters. These are the lines a `Text` draws.
+ * They can't be found again by walking the original text: word wrap trims the spaces
+ * at the end of every line, drops an empty last line, and with `whiteSpace` set to
+ * `normal` or `pre-line` collapses spaces (and with `normal`, newlines too).
  * @param measuredText - The pre-measured text metrics
  * @param measuredText.lines
  * @returns Array of grouped segments containing line information
  */
-function groupTextSegments(
-    segments: string[],
-    measuredText: { lines: string[] },
-): GroupedSegment[]
+function groupTextSegments(measuredText: { lines: string[] }): GroupedSegment[]
 {
-    const groupedSegments: GroupedSegment[] = [];
-    let currentLine = measuredText.lines[0];
-    let matchedLine = '';
-    let chars: string[] = [];
-    let lineCount = 0;
-
-    segments.forEach((segment) =>
-    {
-        const isWhitespace = whitespaceRegex.test(segment);
-        const isNewline = isNewlineCharacter(segment);
-        const isSpaceAtStart = matchedLine.length === 0 && isWhitespace;
-
-        // Skip leading whitespace only when the measured line itself doesn't start
-        // with it (e.g. wordWrap stripped spaces at a wrap boundary). When the line
-        // legitimately begins with whitespace, keep it so matchedLine can reach the
-        // measured line length.
-        if (isWhitespace && !isNewline && isSpaceAtStart && (!currentLine || !currentLine.startsWith(segment)))
-        {
-            return;
-        }
-
-        if (!isNewline) matchedLine += segment;
-
-        chars.push(segment);
-
-        if (matchedLine.length >= currentLine.length)
-        {
-            groupedSegments.push({
-                line: matchedLine,
-                chars,
-            });
-            chars = [];
-            matchedLine = '';
-            lineCount++;
-            currentLine = measuredText.lines[lineCount];
-        }
-    });
-
-    return groupedSegments;
+    return measuredText.lines.map((line) => ({
+        line,
+        chars: CanvasTextMetrics.graphemeSegmenter(line),
+    }));
 }
 
 /**
@@ -115,10 +77,8 @@ export function canvasTextSplit(
         return canvasTaggedTextSplitFromRuns(measuredText, textStyle, existingChars, text);
     }
 
-    // split the text into segments
-    const segments = CanvasTextMetrics.graphemeSegmenter(text);
-    // now group the segments into lines based on measured lines
-    const groupedSegments: GroupedSegment[] = groupTextSegments(segments, measuredText);
+    // split the measured lines into their characters
+    const groupedSegments: GroupedSegment[] = groupTextSegments(measuredText);
 
     const alignment = textStyle.align;
     const maxLineWidth = measuredText.lineWidths.reduce((max, line) => Math.max(max, line), 0);
@@ -205,11 +165,6 @@ export function canvasTextSplit(
 
         group.chars.forEach((segment) =>
         {
-            if (isNewlineCharacter(segment))
-            {
-                return;
-            }
-
             remainingLineText = remainingLineText.slice(segment.length);
             const currentRemainingWidth = remainingLineText.length > 0
                 ? context.measureText(remainingLineText).width : 0;
