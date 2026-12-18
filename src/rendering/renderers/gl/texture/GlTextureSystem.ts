@@ -1,6 +1,7 @@
 import { DOMAdapter } from '../../../../environment/adapter';
 import { extensions, ExtensionType } from '../../../../extensions/Extensions';
 import { GCManagedHash } from '../../../../utils/data/GCManagedHash';
+import { warn } from '../../../../utils/logging/warn';
 import { Texture } from '../../shared/texture/Texture';
 import { isIntegerFormat } from '../../shared/texture/utils/isIntegerFormat';
 import { GlTexture } from './GlTexture';
@@ -309,6 +310,18 @@ export class GlTextureSystem implements System, CanvasGenerator
             // eslint-disable-next-line max-len
             throw new Error(`Unsupported view dimension: ${source.viewDimension} with this webgl version: ${this._renderer.context.webGLVersion}`);
         }
+
+        // #if _DEBUG
+        const maxTextureSize = this._renderer.limits.maxTextureSize;
+
+        if (source.viewDimension === '2d' && maxTextureSize
+            && (source.pixelWidth > maxTextureSize || source.pixelHeight > maxTextureSize))
+        {
+            warn(`Texture of ${source.pixelWidth}x${source.pixelHeight} exceeds this device's `
+                + `maxTextureSize of ${maxTextureSize}. WebGL will reject the upload and it will render black. `
+                + 'Use a smaller texture or split it into tiles.');
+        }
+        // #endif
 
         if (source.autoGenerateMipmaps && (this._renderer.context.supports.nonPowOf2mipmaps || source.isPowerOfTwo))
         {

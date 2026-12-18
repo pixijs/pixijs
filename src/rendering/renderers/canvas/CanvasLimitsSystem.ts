@@ -19,6 +19,8 @@ export class CanvasLimitsSystem implements System
 
     public maxTextures = 16;
     public maxBatchableTextures = 16;
+    /** The canvas renderer has no GPU texture size limit */
+    public maxTextureSize = Infinity;
     public maxUniformBindings = 0;
     /** Always 0, since the canvas renderer has no uniform buffers */
     public minUniformBufferOffsetAlignment = 0;
