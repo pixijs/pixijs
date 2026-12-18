@@ -1,6 +1,7 @@
 import { Geometry } from '../../../shared/geometry/Geometry';
 import { RenderTarget } from '../../../shared/renderTarget/RenderTarget';
 import { Shader } from '../../../shared/shader/Shader';
+import { RenderTexture } from '../../../shared/texture/RenderTexture';
 import { TextureSource } from '../../../shared/texture/sources/TextureSource';
 import { Texture } from '../../../shared/texture/Texture';
 import { CLEAR } from '../../const';
@@ -99,6 +100,39 @@ function readUintAttachment(r: WebGLRenderer, target: RenderTarget, index: numbe
 
     return texel[0];
 }
+
+describe('WebGL RGBA render textures', () =>
+{
+    it.each([
+        { version: 2 as const, format: 'rgba8unorm' as const, antialias: true },
+        { version: 2 as const, format: 'bgra8unorm' as const, antialias: true },
+        { version: 2 as const, format: 'rgba8unorm' as const, antialias: false },
+        { version: 1 as const, format: 'rgba8unorm' as const, antialias: false },
+    ])('renders $format on WebGL $version with antialias $antialias', async ({ version, format, antialias }) =>
+    {
+        renderer = await getWebGLRenderer({ preferWebGLVersion: version });
+
+        const target = RenderTexture.create({ width: 8, height: 8, format, antialias });
+        const graphics = new Graphics().rect(0, 0, 8, 8).fill(0xff0000);
+        const gl = renderer.gl;
+
+        try
+        {
+            expect(gl.getParameter(gl.VERSION)).toMatch(new RegExp(`^WebGL ${version}\\.`));
+            renderer.render({ container: graphics, target });
+
+            const { pixels } = renderer.extract.pixels(target);
+
+            expect(gl.getError()).toBe(gl.NO_ERROR);
+            expect(Array.from(pixels.slice(0, 4))).toEqual([255, 0, 0, 255]);
+        }
+        finally
+        {
+            graphics.destroy();
+            target.destroy(true);
+        }
+    });
+});
 
 describe('GlRenderTargetAdaptor with several color attachments', () =>
 {
