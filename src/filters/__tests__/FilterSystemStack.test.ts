@@ -4,7 +4,7 @@ import { AlphaFilter } from '../defaults/alpha/AlphaFilter';
 import { getWebGLRenderer } from '@test-utils';
 import { Rectangle } from '~/maths';
 import { RenderTexture, Texture, TexturePool } from '~/rendering';
-import { Container, Graphics, Text } from '~/scene';
+import { Container, Graphics, Sprite, Text } from '~/scene';
 
 import type { Filter } from '../Filter';
 import type { WebGLRenderer } from '~/rendering';
@@ -73,6 +73,37 @@ const squareScreenOptions = { width: 256, height: 256, resolution: 1 };
 describe('FilterSystem stack', () =>
 {
     beforeEach(() => TexturePool.clear());
+
+    it('should round a sprite to the same pixels with and without an identity filter', async () =>
+    {
+        const renderer = await getWebGLRenderer(squareScreenOptions);
+        const output = RenderTexture.create({ width: 24, height: 24 });
+        const stage = new Container();
+        const filter = new AlphaFilter({ alpha: 1 });
+        const sprite = new Sprite({ texture: Texture.WHITE, roundPixels: true });
+
+        // The filter uses a 13x11 viewport inside a 16x16 pooled texture.
+        sprite.position.set(4.45, 4.65);
+        sprite.setSize(12, 10);
+        stage.addChild(sprite);
+
+        try
+        {
+            renderer.render({ container: stage, target: output, clear: true });
+            const unfiltered = renderer.extract.pixels(output).pixels;
+
+            sprite.filters = [filter];
+            renderer.render({ container: stage, target: output, clear: true });
+            expect(renderer.extract.pixels(output).pixels).toEqual(unfiltered);
+        }
+        finally
+        {
+            stage.destroy({ children: true });
+            filter.destroy();
+            output.destroy(true);
+            renderer.destroy();
+        }
+    });
 
     it('should render nested filters after the renderer is resized', async () =>
     {
