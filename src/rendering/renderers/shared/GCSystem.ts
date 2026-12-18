@@ -134,7 +134,11 @@ export class GCSystem implements System<GCSystemOptions>
     /** How frequently GC runs in ms */
     private _frequency: number;
 
-    /** Current timestamp used for age calculations */
+    /**
+     * Current timestamp used for age calculations, in whole milliseconds.
+     * It is stamped on resources every time they are bound, so it is kept an integer
+     * to avoid allocating a heap number for each stamp.
+     */
     public now: number;
 
     private _ready = false;
@@ -161,7 +165,7 @@ export class GCSystem implements System<GCSystemOptions>
         this._frequency = options.gcFrequency;
 
         this.enabled = options.gcActive;
-        this.now = performance.now();
+        this.now = Math.floor(performance.now());
     }
 
     /**
@@ -229,7 +233,7 @@ export class GCSystem implements System<GCSystemOptions>
      */
     protected prerender({ container }: RenderOptions): void
     {
-        this.now = performance.now();
+        this.now = Math.floor(performance.now());
         container.renderGroup.gcTick = this._renderer.tick++;
 
         this._updateInstructionGCTick(container.renderGroup, container.renderGroup.gcTick);
