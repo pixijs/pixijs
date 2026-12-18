@@ -464,6 +464,56 @@ describe('Ticker', () =>
 
     describe('minFPS / maxFPS', () =>
     {
+        it.each([
+            [2999, 0],
+            [1000, 0.1],
+            [1000, 0.001],
+        ])('should update every other frame at 60 Hz (start %i ms, rounding %s ms)', (startTime, precision) =>
+        {
+            const ticker = new Ticker();
+
+            ticker.maxFPS = 30;
+
+            const listener = jest.fn();
+            const frameDuration = 1000 / 60;
+
+            ticker.add(listener);
+            ticker.update(startTime);
+
+            for (let frame = 1; frame <= 720; frame++)
+            {
+                const time = startTime + (frame * frameDuration);
+
+                ticker.update(precision ? Math.round(time / precision) * precision : time);
+
+                expect(listener).toHaveBeenCalledTimes(1 + Math.floor(frame / 2));
+            }
+
+            ticker.destroy();
+        });
+
+        it('should retain the fractional time after a late frame without emitting early', () =>
+        {
+            const ticker = new Ticker();
+
+            ticker.maxFPS = 40;
+
+            const listener = jest.fn();
+
+            ticker.add(listener);
+            ticker.update(24);
+            ticker.update(60.75);
+            expect(listener).toHaveBeenCalledTimes(2);
+
+            ticker.update(73.99);
+            expect(listener).toHaveBeenCalledTimes(2);
+
+            ticker.update(74);
+            expect(listener).toHaveBeenCalledTimes(3);
+
+            ticker.destroy();
+        });
+
         it('should set minFPS independently when maxFPS is unlimited (0)', () =>
         {
             const ticker = new Ticker();
