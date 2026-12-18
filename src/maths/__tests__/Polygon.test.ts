@@ -1,8 +1,38 @@
 import { Point } from '../point/Point';
 import { Polygon } from '../shapes/Polygon';
+import { Rectangle } from '../shapes/Rectangle';
 
 describe('Polygon', () =>
 {
+    describe('getBounds', () =>
+    {
+        it('should return an empty finite rectangle for an empty polygon', () =>
+        {
+            const bounds = new Polygon([]).getBounds();
+
+            expect(bounds).toEqual(new Rectangle(0, 0, 0, 0));
+        });
+
+        it('should reset a reused output rectangle after the polygon is cleared', () =>
+        {
+            const polygon = new Polygon([10, 20, 30, 20, 30, 40]);
+            const bounds = new Rectangle();
+
+            expect(polygon.getBounds(bounds)).toBe(bounds);
+            expect(bounds).toEqual(new Rectangle(10, 20, 20, 20));
+
+            polygon.points.length = 0;
+
+            expect(polygon.getBounds(bounds)).toBe(bounds);
+            expect(bounds).toEqual(new Rectangle(0, 0, 0, 0));
+        });
+
+        it('should preserve the bounds of a single point', () =>
+        {
+            expect(new Polygon([10, 20]).getBounds()).toEqual(new Rectangle(10, 20, 0, 0));
+        });
+    });
+
     describe('constructor', () =>
     {
         it('should accept a spread of values', () =>
