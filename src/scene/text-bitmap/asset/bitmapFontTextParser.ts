@@ -80,20 +80,13 @@ export const bitmapFontTextParser = {
 
             for (const attribute of attributeList)
             {
-                // Split key-value pairs
-                const split = attribute.split('=');
-                const key = split[0];
+                // Split key-value pairs at the first '=', the value can contain one
+                const separatorIndex = attribute.indexOf('=');
+                const key = attribute.slice(0, separatorIndex);
 
-                // Remove eventual quotes from value
-                const strValue = split[1].replace(/"/gm, '');
-
-                // Try to convert value into float
-                const floatValue = parseFloat(strValue);
-
-                // Use string value case float value is NaN
-                const value = isNaN(floatValue) ? strValue : floatValue;
-
-                itemData[key] = value;
+                // Remove eventual quotes from value and keep it as a string,
+                // numeric fields are converted when the font data is built below
+                itemData[key] = attribute.slice(separatorIndex + 1).replace(/"/gm, '');
             }
 
             // Push current item to the resulting data
