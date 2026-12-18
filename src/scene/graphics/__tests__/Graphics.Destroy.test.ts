@@ -132,6 +132,37 @@ describe('Graphics Destroy', () =>
         }
     });
 
+    it('should free both the owned and the reassigned context when destroyed with context: true', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const graphics = new Graphics().rect(0, 0, 10, 10).fill(0xFF0000);
+        const ownedContext = graphics.context;
+        const replacementContext = new GraphicsContext().rect(0, 0, 10, 10).fill(0x00FF00);
+
+        try
+        {
+            renderer.render({ container: graphics });
+            graphics.context = replacementContext;
+            renderer.render({ container: graphics });
+
+            expect(ownedContext._gpuData[renderer.uid]).toBeDefined();
+            expect(replacementContext._gpuData[renderer.uid]).toBeDefined();
+
+            graphics.destroy({ context: true });
+
+            expect(replacementContext.destroyed).toBe(true);
+            expect(replacementContext._gpuData[renderer.uid]).toBeUndefined();
+            expect(ownedContext.destroyed).toBe(true);
+            expect(ownedContext._gpuData[renderer.uid]).toBeUndefined();
+        }
+        finally
+        {
+            ownedContext.destroy();
+            replacementContext.destroy();
+            renderer.destroy();
+        }
+    });
+
     it.each([false, true])('should destroy child fill and stroke textures (textureSource: %s)', (textureSource) =>
     {
         const fillSource = new TextureSource({ width: 2, height: 2 });

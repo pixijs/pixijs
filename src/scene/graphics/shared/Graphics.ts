@@ -276,7 +276,8 @@ export class Graphics extends ViewContainer<GraphicsGpuData> implements Instruct
         {
             this._context.destroy(options);
         }
-        else if (destroyContext !== false)
+
+        if (destroyContext !== false)
         {
             this._ownedContext?.destroy(options);
         }
