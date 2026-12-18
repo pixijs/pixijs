@@ -170,18 +170,18 @@ import type { Container, Renderer } from "pixi.js";
 
 declare const pixiRenderer: Renderer;
 declare const stage: Container;
-declare const threeRenderer: { resetState(): void; render(scene: unknown, camera: unknown): void };
-declare const scene: unknown;
-declare const camera: unknown;
+declare const otherRenderer: { resetState(): void; render(): void };
 
-threeRenderer.resetState();
-threeRenderer.render(scene, camera);
+otherRenderer.resetState();
+otherRenderer.render();
 
 pixiRenderer.resetState();
 pixiRenderer.render({ container: stage });
 ```
 
 Call each library's `resetState()` before it renders. Both leave GPU state (bound textures, blend modes, active shaders) that conflicts with the other; without it, objects disappear or blend incorrectly.
+
+3D doesn't need this. `@pixi/3d` draws through the PixiJS renderer, so there is no second library to reset; its guide is the `pixijs-3d` skill.
 
 ### Context and device loss
 
@@ -192,10 +192,10 @@ declare const renderer: Renderer;
 declare let bundle: RenderBundle;
 declare function record(): RenderBundle;
 
-// both renderers recover on their own; only WebGPU render bundles need re-recording
+// both renderers recover on their own; WebGPU render bundles need re-recording
 if (renderer instanceof WebGPURenderer && !renderer.encoder.isBundleValid(bundle)) {
   bundle = record();
 }
 ```
 
-The WebGL renderer restores itself after `webglcontextrestored`. The WebGPU renderer requests a new device when the browser reports `GPUDevice.lost` and rebuilds its GPU resources on the next render. A device you pass through the WebGPU `gpu` option is neither restored nor destroyed by PixiJS. A render bundle recorded on a lost device fails `isBundleValid` and must be re-recorded.
+The WebGL renderer restores itself after `webglcontextrestored`. The WebGPU renderer requests a new device when the browser reports `GPUDevice.lost` and rebuilds its GPU resources on the next render. A device you pass through the WebGPU `gpu` option is neither restored nor destroyed by PixiJS. A render bundle recorded on a lost device fails `isBundleValid` and must be re-recorded. Bytes written with `renderer.buffer.write()` or `renderer.buffer.copy()` live only on the GPU, so after a context or device loss the buffer comes back with its `data`, or zeros if it has none. Write them again on the renderer's `contextChange`.

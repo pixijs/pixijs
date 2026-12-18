@@ -7,7 +7,7 @@ Look here when no router row in `SKILL.md` matches: every topic file and sub-pag
 ### [application](application.md)
 Keywords: `new Application(options)` (v7 constructor), `app.view` → `app.canvas`, `app.domContainerRoot`, `releaseGlobalResources`, `removeView`, destroy before init, `Assets.unload` on teardown, `ResizePlugin`, `ResizeObserver`, `app.resize()`, `cancelResize`, renderer `'resize'` event, `renderer.view.autoDensity`, `renderer.resolution`, `devicePixelRatio`, `TickerPlugin`, `ApplicationPlugin`, `ExtensionType.Application`, extension priority, `PixiMixins.ApplicationOptions`.
 
-- [application/application-options.md](application/application-options.md): every `app.init` option and its default. Keywords: `ApplicationOptions`, `background`/`backgroundColor`, `backgroundAlpha` (fixed after init), `clearBeforeRender`, `antialias`, `depth`, `transient`, `roundPixels`, `hello`, `failIfMajorPerformanceCaveat`, `bezierSmoothness`, `culler.updateTransform`, `eventMode`, `eventFeatures`, `accessibilityOptions`, `context`, `powerPreference`, `premultipliedAlpha`, `preserveDrawingBuffer` / `toDataURL`, `preferWebGLVersion`, `multiView`, `useBackBuffer`, `forceFallbackAdapter`, `gpu`, `gcActive`, `gcMaxUnusedTime`, `gcFrequency`, deprecated `textureGC*`/`renderableGC*`, per-renderer `webgl`/`webgpu`/`canvasOptions` overrides.
+- [application/application-options.md](application/application-options.md): every `app.init` option and its default. Keywords: `ApplicationOptions`, `background`/`backgroundColor`, `backgroundAlpha` (fixed after init), `clearBeforeRender`, `antialias`, `depth`, `transient`, `roundPixels`, `hello`, `failIfMajorPerformanceCaveat`, `bezierSmoothness`, `culler.updateTransform`, `eventMode`, `eventFeatures`, `accessibilityOptions`, `context`, `powerPreference`, `premultipliedAlpha`, `preserveDrawingBuffer` / `toDataURL`, `preferWebGLVersion`, `multiView`, `useBackBuffer`, `forceFallbackAdapter`, `tileBasedGpu`, `gpu`, `gcActive`, `gcMaxUnusedTime`, `gcFrequency`, deprecated `textureGC*`/`renderableGC*`, per-renderer `webgl`/`webgpu`/`canvasOptions` overrides.
 
 ### [core-concepts](core-concepts.md)
 How frames get to the screen; the per-frame loop is in [ticker](ticker.md). Keywords: `WebGLRenderer`, `WebGPURenderer`, `CanvasRenderer`.
@@ -96,7 +96,7 @@ Keywords: `Assets.load` array not iterable (TS2488), `Assets.get` with array key
 - [fonts.md](assets/fonts.md): `loadWebFont`, `family` and `data` descriptors, bitmap fonts (`.fnt`, `.xml`).
 - [video.md](assets/video.md): `VideoSource` options, `resource` play/unmute, autoplay and sound, `updateFPS`, `crossorigin`.
 - [svg.md](assets/svg.md): SVG as texture or `GraphicsContext`, `parseAsGraphicsContext` / `setPreferences`, `<style>` ignored.
-- [compressed-textures.md](assets/compressed-textures.md): KTX2, Basis, DDS, KTX imports, `getSupportedCompressedTextureFormats`.
+- [compressed-textures.md](assets/compressed-textures.md): KTX2, Basis, DDS, KTX and raw ASTC imports, `getSupportedCompressedTextureFormats`, ASTC `srgb`.
 - [resolution.md](assets/resolution.md): `@2x`, `RETINA_PREFIX`, `texturePreference`, `{webp,png}` format patterns.
 
 ### [events](events.md)
@@ -130,3 +130,8 @@ Keywords: `uWorldTransformMatrix`, `uTransformMatrix`, `uColor`, `uWorldColorAlp
 
 ### [performance](performance.md)
 Keywords: jank, level teardown, `releaseGlobalResources`, `gcMaxUnusedTime`/`gcFrequency`/`gcActive`, deprecated `textureGC`, `texture.source.unload()`, `pixi.js/prepare`, `prepare.upload`, staggered destroy, `updateCacheTexture`, max texture size, `maxBatchableTextures`, `@0.5x`, `Culler`, `cullArea`, `cullableChildren`, culled one frame late, `filterArea`, `repeatEdgePixels`, mask cost, `interactiveChildren`, transient MSAA `RenderTexture`, `tileBased`, `Buffer.update` range, render bundles, `generateTexture` of a `Graphics`.
+
+## 3D
+
+### `pixijs-3d` skill
+PixiJS 3D (`@pixi/3d`); the 3D row in `SKILL.md` says where the skill lives. Keywords: 3D scene, `View3D`, `Mesh3D`, `Model3D`, glTF/GLB, perspective camera, depth buffer, lights, shadows, PBR materials, skinned animation, orbit controls, first person, third person, model viewer, `pixi3d`.
