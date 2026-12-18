@@ -491,6 +491,35 @@ describe('Ticker', () =>
             ticker.destroy();
         });
 
+        it('should raise maxFPS without re-entering the minFPS setter on rounding error', () =>
+        {
+            const ticker = new Ticker();
+
+            ticker.maxFPS = 10;
+            // Converting 21 FPS to milliseconds and back yields 21.000000000000004.
+            ticker.minFPS = 21;
+
+            expect(ticker.minFPS).toBeCloseTo(21);
+            expect(ticker.maxFPS).toBe(21);
+
+            ticker.destroy();
+        });
+
+        it('should compare the actual interval rather than the rounded maxFPS getter', () =>
+        {
+            const ticker = new Ticker();
+
+            ticker.maxFPS = 29.97;
+            ticker.minFPS = 30;
+            expect(ticker['_minElapsedMS']).toBeCloseTo(1000 / 30, 8);
+
+            ticker.maxFPS = 29.4;
+            ticker.minFPS = 29.3;
+            expect(ticker['_minElapsedMS']).toBeCloseTo(1000 / 29.4, 8);
+
+            ticker.destroy();
+        });
+
         it('should not change maxFPS when minFPS is below it', () =>
         {
             const ticker = new Ticker();

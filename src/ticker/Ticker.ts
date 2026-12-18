@@ -774,10 +774,10 @@ export class Ticker
 
         this._maxElapsedMS = 1 / minFPMS;
 
-        // If maxFPS is set (non-zero) and now lower than minFPS, push it up
-        if (this._minElapsedMS && fps > this.maxFPS)
+        // Compare intervals directly to avoid rounding the FPS values or re-entering the setters.
+        if (this._minElapsedMS > this._maxElapsedMS)
         {
-            this.maxFPS = fps;
+            this._minElapsedMS = this._maxElapsedMS;
         }
     }
 
