@@ -165,7 +165,7 @@ export class Triangle implements ShapePrimitive
 
         const d = ((this.x3 - this.x2) * (y - this.y2)) - ((this.y3 - this.y2) * (x - this.x2));
 
-        return d === 0 || (d < 0) === (s + t <= 0);
+        return d === 0 || (d < 0 ? s + t <= 0 : s + t >= 0);
     }
 
     /**
