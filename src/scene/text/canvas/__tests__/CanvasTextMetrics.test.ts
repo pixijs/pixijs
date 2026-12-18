@@ -749,6 +749,48 @@ describe('CanvasTextMetrics', () =>
                 expect(CanvasTextMetrics._canvas).toBeInstanceOf(OffscreenCanvas);
             });
 
+            it('should measure small system-ui text with the rendering canvas type when widths differ', () =>
+            {
+                const offscreenMeasure = jest.spyOn(OffscreenCanvasRenderingContext2D.prototype, 'measureText')
+                    .mockImplementation(function measureText(this: OffscreenCanvasRenderingContext2D)
+                    {
+                        return { width: this.font === '14px system-ui' ? 115.89 : 129.47 } as TextMetrics;
+                    });
+                const browserMeasure = jest.spyOn(CanvasRenderingContext2D.prototype, 'measureText')
+                    .mockReturnValue({ width: 129.47 } as TextMetrics);
+
+                try
+                {
+                    const style = new TextStyle({ fontFamily: 'system-ui', fontSize: 14 });
+                    const metrics = CanvasTextMetrics.measureText('Notebook Navigator', style);
+
+                    expect(metrics.width).toBe(129.47);
+                }
+                finally
+                {
+                    browserMeasure.mockRestore();
+                    offscreenMeasure.mockRestore();
+                }
+            });
+
+            it('should compare measuring canvases only once when their widths match', () =>
+            {
+                const browserMeasure = jest.spyOn(CanvasRenderingContext2D.prototype, 'measureText');
+
+                try
+                {
+                    const canvas = CanvasTextMetrics._canvas;
+
+                    expect(canvas).toBeInstanceOf(OffscreenCanvas);
+                    expect(CanvasTextMetrics._canvas).toBe(canvas);
+                    expect(browserMeasure).toHaveBeenCalledTimes(1);
+                }
+                finally
+                {
+                    browserMeasure.mockRestore();
+                }
+            });
+
             it.each([
                 ['throws', () => { throw new Error('unsupported'); }],
                 ['returns no width', () => ({})],
