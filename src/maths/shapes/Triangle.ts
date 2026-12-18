@@ -4,6 +4,20 @@ import { Rectangle } from './Rectangle';
 import type { SHAPE_PRIMITIVE } from '../misc/const';
 import type { ShapePrimitive } from './ShapePrimitive';
 
+// Whether a point is within the stroke of one edge, using the outer width on the left of the
+// edge (x1, y1) -> (x2, y2) and the inner width on the right, as Polygon.strokeContains does.
+function edgeStrokeContains(
+    pointX: number, pointY: number,
+    x1: number, y1: number, x2: number, y2: number,
+    outerWidthSquared: number, innerWidthSquared: number,
+): boolean
+{
+    const distanceSquared = squaredDistanceToLineSegment(pointX, pointY, x1, y1, x2, y2);
+    const sign = Math.sign(((x2 - x1) * (pointY - y1)) - ((y2 - y1) * (pointX - x1)));
+
+    return distanceSquared <= (sign < 0 ? outerWidthSquared : innerWidthSquared);
+}
+
 /**
  * A class to define a shape of a triangle via user defined coordinates.
  *
@@ -184,26 +198,27 @@ export class Triangle implements ShapePrimitive
      * @param pointX - The X coordinate of the point to test
      * @param pointY - The Y coordinate of the point to test
      * @param strokeWidth - The width of the line to check
-     * @param _alignment - The alignment of the stroke (1 = inner, 0.5 = centered, 0 = outer)
+     * @param alignment - The alignment of the stroke (1 = inner, 0.5 = centered, 0 = outer)
      * @returns Whether the x/y coordinates are within this triangle's stroke
      * @see {@link Triangle.contains} For checking fill containment
      * @see {@link Triangle.getBounds} For getting stroke bounds
      */
-    public strokeContains(pointX: number, pointY: number, strokeWidth: number, _alignment: number = 0.5): boolean
+    public strokeContains(pointX: number, pointY: number, strokeWidth: number, alignment: number = 0.5): boolean
     {
-        const halfStrokeWidth = strokeWidth / 2;
-        const halfStrokeWidthSquared = halfStrokeWidth * halfStrokeWidth;
-
         const { x, x2, x3, y, y2, y3 } = this;
 
-        if (squaredDistanceToLineSegment(pointX, pointY, x, y, x2, y2) <= halfStrokeWidthSquared
-            || squaredDistanceToLineSegment(pointX, pointY, x2, y2, x3, y3) <= halfStrokeWidthSquared
-            || squaredDistanceToLineSegment(pointX, pointY, x3, y3, x, y) <= halfStrokeWidthSquared)
-        {
-            return true;
-        }
+        // which side of an edge is outside depends on the winding, as in getOrientationOfPoints
+        const area = ((x - x3) * (y + y3)) + ((x2 - x) * (y2 + y)) + ((x3 - x2) * (y3 + y2));
+        const orientation = area < 0 ? -1 : 1;
 
-        return false;
+        const outerWidth = strokeWidth * (((alignment - 0.5) * orientation) + 0.5);
+        const innerWidth = strokeWidth - outerWidth;
+        const outerWidthSquared = outerWidth * outerWidth;
+        const innerWidthSquared = innerWidth * innerWidth;
+
+        return edgeStrokeContains(pointX, pointY, x, y, x2, y2, outerWidthSquared, innerWidthSquared)
+            || edgeStrokeContains(pointX, pointY, x2, y2, x3, y3, outerWidthSquared, innerWidthSquared)
+            || edgeStrokeContains(pointX, pointY, x3, y3, x, y, outerWidthSquared, innerWidthSquared);
     }
 
     /**
