@@ -297,7 +297,7 @@ export class EventBoundary
         {
             e.currentTarget = composedPath[i];
 
-            // the `on${type}` handler is called once, at the target or while bubbling
+            // skip the `on${type}` handler here; it runs once, at the target or while bubbling
             this.notifyTarget(e, type, false);
 
             if (e.propagationStopped || e.propagationImmediatelyStopped) return;
@@ -646,11 +646,12 @@ export class EventBoundary
     /**
      * Notify all the listeners to the event's `currentTarget`.
      *
-     * If the `currentTarget` contains the property `on<type>`, then it is called here,
+     * If `callHandler` is true and the `currentTarget` has an `on<type>` property, it is called first,
      * simulating the behavior from version 6.x and prior.
      * @param e - The event passed to the target.
      * @param type - The type of event to notify. Defaults to `e.type`.
-     * @param callHandler - Whether to call the `on<type>` handler, which the capture walk skips.
+     * @param callHandler - Whether to call the `on<type>` handler.
+     *  {@link EventBoundary#propagate propagate} passes `false` in the capturing phase.
      */
     protected notifyTarget(e: FederatedEvent, type?: string, callHandler = true): void
     {

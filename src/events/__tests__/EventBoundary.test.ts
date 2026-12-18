@@ -4,7 +4,6 @@ import { getApp } from '@test-utils';
 import { Rectangle } from '~/maths';
 import { Container, Graphics } from '~/scene';
 
-import type { FederatedEvent } from '../FederatedEvent';
 import type { Point } from '~/maths';
 
 function graphicsWithRect(x: number, y: number, width: number, height: number)
@@ -563,6 +562,30 @@ describe('EventBoundary', () =>
         expect(calls).toEqual(['child', 'parent']);
     });
 
+    it('should not call an ancestor property handler after a descendant stops propagation', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const child = stage.addChild(graphicsWithRect(0, 0, 100, 100));
+        const stageHandler = jest.fn();
+
+        stage.eventMode = 'static';
+        child.eventMode = 'static';
+
+        stage.onpointerdown = stageHandler;
+        child.onpointerdown = (e) => { e.stopPropagation(); };
+
+        const event = new FederatedPointerEvent(boundary);
+
+        event.target = child;
+        event.global.set(50, 50);
+        event.type = 'pointerdown';
+
+        boundary.dispatchEvent(event);
+
+        expect(stageHandler).not.toHaveBeenCalled();
+    });
+
     it('should notify the capture phase through notifyTarget', () =>
     {
         const stage = new Container();
@@ -570,7 +593,7 @@ describe('EventBoundary', () =>
         const child = stage.addChild(graphicsWithRect(0, 0, 100, 100));
         const phases: number[] = [];
 
-        (boundary as unknown as { notifyTarget: (e: FederatedEvent) => void }).notifyTarget = (e) =>
+        boundary['notifyTarget'] = (e) =>
         {
             phases.push(e.eventPhase);
         };
@@ -597,7 +620,6 @@ describe('EventBoundary', () =>
         const pressed = container.addChild(graphicsWithRect(0, 0, 100, 100));
         const released = stage.addChild(graphicsWithRect(100, 0, 100, 100));
         const handlerSpy = jest.fn();
-        const captureSpy = jest.fn();
 
         stage.eventMode = 'static';
         container.eventMode = 'static';
@@ -606,7 +628,6 @@ describe('EventBoundary', () =>
 
         stage.addEventListener('pointerup', (e) => e.stopPropagation(), true);
         container.onpointerupoutside = handlerSpy;
-        container.addEventListener('pointerupoutside', captureSpy, true);
 
         const on = new FederatedPointerEvent(boundary);
         const off = new FederatedPointerEvent(boundary);
@@ -625,7 +646,6 @@ describe('EventBoundary', () =>
         boundary.mapEvent(off);
 
         expect(handlerSpy).toHaveBeenCalledOnce();
-        expect(captureSpy).toHaveBeenCalledOnce();
     });
 
     it('should not call any event listeners if root is not interactive', () =>

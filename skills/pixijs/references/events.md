@@ -10,7 +10,7 @@ button.cursor = "pointer"; // v7's buttonMode = true
 button.on("pointertap", (e) => console.log(e.global.x, e.global.y));
 ```
 
-Listen with `.on()` / `.once()` / `.off()`, `addEventListener(type, fn, { once, capture })`, or property handlers (`onclick = ...`).
+Listen with `.on()` / `.once()` / `.off()`, `addEventListener(type, fn, { once, capture })`, or property handlers (`onclick = ...`). A property handler runs once per event, at the target or while bubbling, before that object's other listeners in the same phase; it has no capture form.
 
 ## eventMode
 
