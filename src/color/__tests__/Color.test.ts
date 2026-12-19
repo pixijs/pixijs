@@ -373,6 +373,26 @@ describe('Color', () =>
         expect(color.red).toBe(1);
     });
 
+    it('should normalize matching channels when switching from bytes to floats', () =>
+    {
+        const color = new Color(new Uint8Array([1, 0, 0, 1]));
+
+        color.setValue(new Float32Array([1, 0, 0, 1]));
+
+        expect(color.toHexa()).toBe('#ff0000ff');
+        expect(color.value).toBeInstanceOf(Float32Array);
+    });
+
+    it('should normalize matching channels when switching from a plain array to bytes', () =>
+    {
+        const color = new Color([1, 0, 0, 1]);
+
+        color.setValue(new Uint8ClampedArray([1, 0, 0, 1]));
+
+        expect(color.toHexa()).toBe('#01000001');
+        expect(color.value).toBeInstanceOf(Uint8ClampedArray);
+    });
+
     it('should set preserve value when original typed array mutes', () =>
     {
         const originalValue = new Float32Array([0, 0, 0, 1]);
