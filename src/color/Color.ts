@@ -448,11 +448,12 @@ export class Color
         }
         // Handle Arrays and TypedArrays
         else if (
-            (Array.isArray(value1) && Array.isArray(value2))
-            || (ArrayBuffer.isView(value1) && ArrayBuffer.isView(value2))
+            (Array.isArray(value1) || ArrayBuffer.isView(value1))
+            && (Array.isArray(value2) || ArrayBuffer.isView(value2))
         )
         {
-            if (value1.length !== value2.length)
+            // The same channel values have different meanings in byte and normalized arrays.
+            if (value1.constructor !== value2.constructor || value1.length !== value2.length)
             {
                 return false;
             }
