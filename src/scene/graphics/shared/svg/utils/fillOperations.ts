@@ -9,7 +9,7 @@ import type {
  * @returns True if nested pattern, false if multiple holes pattern
  * @internal
  */
-export function checkForNestedPattern(subpathsWithArea: Array<{path: string, area: number}>): boolean
+export function checkForNestedPattern(subpathsWithArea: Array<{area: number}>): boolean
 {
     if (subpathsWithArea.length <= 2)
     {

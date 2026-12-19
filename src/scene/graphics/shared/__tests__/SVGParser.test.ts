@@ -83,6 +83,23 @@ describe('SVGParser Fill Rule', () =>
         expect(context.instructions[0].action).toBe('fill');
     });
 
+    it('should cut evenodd holes that start with a relative move in the right place', () =>
+    {
+        const svgRelativeHole = `
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+                <path d="M100 100h40v40h-40z m10 10h20v20h-20z" fill-rule="evenodd" fill="black" />
+            </svg>
+        `;
+
+        const context = new GraphicsContext();
+
+        SVGParser(svgRelativeHole, context);
+
+        expect(context.instructions.length).toBe(1);
+        expect(context.containsPoint({ x: 105, y: 105 })).toBe(true); // between the outline and the hole
+        expect(context.containsPoint({ x: 120, y: 120 })).toBe(false); // inside the hole
+    });
+
     it('should handle single subpath with evenodd using original behavior', () =>
     {
         // Test 5: Single subpath with evenodd should use original behavior
