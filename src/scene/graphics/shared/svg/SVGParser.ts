@@ -4,7 +4,7 @@ import { parseSVGDefinitions } from './parseSVGDefinitions';
 import { parseSVGFloatAttribute } from './parseSVGFloatAttribute';
 import { parseSVGStyle } from './parseSVGStyle';
 import { checkForNestedPattern } from './utils/fillOperations';
-import { appendSVGPath, calculatePathArea, extractSubpaths } from './utils/pathOperations';
+import { calculatePathArea, extractSubpaths } from './utils/pathOperations';
 
 import type { FillGradient } from '../fill/FillGradient';
 import type { FillStyle, StrokeStyle } from '../FillTypes';
@@ -171,10 +171,7 @@ function renderChildren(svg: SVGElement, session: Session, fillStyle: FillStyle,
                         const isMainShape = i === 0;
 
                         session.context.beginPath();
-                        const newPath = new GraphicsPath(undefined, true); // Always use evenodd for hole processing
-
-                        appendSVGPath(subpath.path, newPath);
-                        session.context.path(newPath);
+                        session.context.path(subpath.path);
 
                         if (isMainShape)
                         {
@@ -196,10 +193,7 @@ function renderChildren(svg: SVGElement, session: Session, fillStyle: FillStyle,
                         const isHole = i % 2 === 1; // Odd indices are holes
 
                         session.context.beginPath();
-                        const newPath = new GraphicsPath(undefined, true); // Always use evenodd for hole processing
-
-                        appendSVGPath(subpath.path, newPath);
-                        session.context.path(newPath);
+                        session.context.path(subpath.path);
 
                         if (isHole)
                         {
