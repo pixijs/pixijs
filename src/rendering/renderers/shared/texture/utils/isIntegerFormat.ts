@@ -6,7 +6,7 @@ import type { TEXTURE_FORMATS } from '../const';
  * @returns True for integer formats.
  * @internal
  */
-export function isIntegerFormat(format: TEXTURE_FORMATS): boolean
+export function isIntegerFormat(format: TEXTURE_FORMATS | GPUTextureFormat): boolean
 {
     return format.endsWith('int');
 }

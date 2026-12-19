@@ -4,6 +4,7 @@ import { type GPUData } from '../../../../scene/view/ViewContainer';
 import { GCManagedHash } from '../../../../utils/data/GCManagedHash';
 import { UniformGroup } from '../../shared/shader/UniformGroup';
 import { CanvasPool } from '../../shared/texture/CanvasPool';
+import { canvasAllowedFormats } from '../renderTarget/GpuRenderTargetAdaptor';
 import { BindGroup } from '../shader/BindGroup';
 import { GpuMsaaTexture } from './GpuMsaaTexture';
 import { gpuUploadBufferImageResource } from './uploaders/gpuUploadBufferImageResource';
@@ -80,25 +81,6 @@ function getViewDescriptorKey(viewDescriptor: GPUTextureViewDescriptor): string
     return `${viewDescriptor.format || ''}.${viewDescriptor.dimension || ''}.${viewDescriptor.aspect || ''}.`
         + `${viewDescriptor.baseMipLevel || 0}.${viewDescriptor.mipLevelCount || ''}.`
         + `${viewDescriptor.baseArrayLayer || 0}.${viewDescriptor.arrayLayerCount || ''}`;
-}
-
-function getCopyCompatibleCanvasFormat(format: GPUTextureFormat): GPUTextureFormat | null
-{
-    // WebGPU canvases only accept these color formats. Copies from sRGB textures
-    // to their unorm counterparts preserve the stored channel values.
-    switch (format)
-    {
-        case 'bgra8unorm':
-        case 'rgba8unorm':
-        case 'rgba16float':
-            return format;
-        case 'bgra8unorm-srgb':
-            return 'bgra8unorm';
-        case 'rgba8unorm-srgb':
-            return 'rgba8unorm';
-        default:
-            return null;
-    }
 }
 
 /**
@@ -472,9 +454,11 @@ export class GpuTextureSystem implements System, CanvasGenerator
     {
         const renderer = this._renderer;
         const gpuTexture = renderer.texture.getGpuSource(texture.source);
-        const canvasFormat = getCopyCompatibleCanvasFormat(gpuTexture.format);
 
-        if (!canvasFormat)
+        // WebGPU copies require matching formats apart from the sRGB suffix, which a canvas cannot take.
+        const format = gpuTexture.format.replace('-srgb', '') as GPUTextureFormat;
+
+        if (!canvasAllowedFormats[format])
         {
             throw new Error(`[GpuTextureSystem] Cannot copy texture format '${gpuTexture.format}' to a WebGPU canvas.`);
         }
@@ -498,7 +482,7 @@ export class GpuTextureSystem implements System, CanvasGenerator
             device: renderer.gpu.device,
 
             usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
-            format: canvasFormat,
+            format,
             alphaMode: 'premultiplied',
         });
 

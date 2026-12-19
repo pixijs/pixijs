@@ -22,7 +22,9 @@ import type { GenerateTextureOptions } from './GenerateTextureSystem';
  */
 function assertReadable(texture: Texture): void
 {
-    const format = texture.source.format;
+    // ExternalSource can wrap a GPU texture whose format differs from the source default.
+    const { resource, format: sourceFormat } = texture.source;
+    const format = globalThis.GPUTexture && resource instanceof GPUTexture ? resource.format : sourceFormat;
 
     if (!format.endsWith('float') && !isIntegerFormat(format) && !format.startsWith('depth') && format !== 'stencil8')
     {
