@@ -313,6 +313,9 @@ export class AssetsClass
 
     private _initialized = false;
 
+    /** number of foreground loads currently in flight, the background loader stays paused while this is above 0 */
+    private _activeLoads = 0;
+
     constructor()
     {
         this.resolver = new Resolver();
@@ -1036,12 +1039,24 @@ export class AssetsClass
         const resolveArray = [...new Set(Object.values(resolveResults))] as ResolvedAsset[];
 
         // pause background loader...
+        this._activeLoads++;
         this._backgroundLoader.active = false;
 
-        const loadedAssets = await this.loader.load<T>(resolveArray, progressOrLoadOptions);
+        let loadedAssets: Record<string, T>;
 
-        // resume background loader...
-        this._backgroundLoader.active = true;
+        try
+        {
+            loadedAssets = await this.loader.load<T>(resolveArray, progressOrLoadOptions);
+        }
+        finally
+        {
+            // resume background loader once no foreground load is left, even if this one failed...
+            if (--this._activeLoads <= 0)
+            {
+                this._activeLoads = 0;
+                this._backgroundLoader.active = true;
+            }
+        }
 
         // remap to the keys used..
 
