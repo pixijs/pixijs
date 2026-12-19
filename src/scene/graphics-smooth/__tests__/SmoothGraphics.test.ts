@@ -72,6 +72,24 @@ describe('SmoothGraphics', () =>
         deepClone.destroy();
     });
 
+    it('should keep the custom shader of the context in a deep clone', () =>
+    {
+        const dashes = new DashLineShader({ dash: 10, gap: 10 });
+        const graphics = new SmoothGraphics();
+
+        graphics.context.customShader = dashes;
+
+        const deepClone = graphics.clone(true);
+
+        expect(deepClone.context.customShader).toBe(dashes);
+
+        graphics.destroy();
+        expect(deepClone.context.customShader).toBe(dashes);
+
+        deepClone.destroy();
+        dashes.destroy();
+    });
+
     const rendererTests = (getRenderer: () => Promise<Renderer>) =>
     {
         let renderer: Renderer;

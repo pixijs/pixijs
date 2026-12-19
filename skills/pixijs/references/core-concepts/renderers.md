@@ -170,18 +170,18 @@ import type { Container, Renderer } from "pixi.js";
 
 declare const pixiRenderer: Renderer;
 declare const stage: Container;
-declare const threeRenderer: { resetState(): void; render(scene: unknown, camera: unknown): void };
-declare const scene: unknown;
-declare const camera: unknown;
+declare const otherRenderer: { resetState(): void; render(): void };
 
-threeRenderer.resetState();
-threeRenderer.render(scene, camera);
+otherRenderer.resetState();
+otherRenderer.render();
 
 pixiRenderer.resetState();
 pixiRenderer.render({ container: stage });
 ```
 
 Call each library's `resetState()` before it renders. Both leave GPU state (bound textures, blend modes, active shaders) that conflicts with the other; without it, objects disappear or blend incorrectly.
+
+3D doesn't need this. `@pixi/3d` draws through the PixiJS renderer, so there is no second library to reset; its guide is the `pixijs-3d` skill.
 
 ### Context and device loss
 
