@@ -453,6 +453,20 @@ export class GpuTextureSystem implements System, CanvasGenerator
     public generateCanvas(texture: Texture): ICanvas
     {
         const renderer = this._renderer;
+        const gpuTexture = renderer.texture.getGpuSource(texture.source);
+
+        // WebGPU copies require matching formats apart from the sRGB suffix, which a canvas cannot take.
+        const format = gpuTexture.format.replace('-srgb', '') as GPUTextureFormat;
+
+        if (!canvasAllowedFormats[format])
+        {
+            throw new Error(`[GpuTextureSystem] Cannot copy texture format '${gpuTexture.format}' to a WebGPU canvas.`);
+        }
+
+        if (!(gpuTexture.usage & GPUTextureUsage.COPY_SRC) || gpuTexture.sampleCount !== 1)
+        {
+            throw new Error('[GpuTextureSystem] Cannot copy a multisampled or non-copyable texture to a WebGPU canvas.');
+        }
 
         const commandEncoder = renderer.gpu.device.createCommandEncoder();
 
@@ -464,13 +478,6 @@ export class GpuTextureSystem implements System, CanvasGenerator
 
         const context = canvas.getContext('webgpu') as unknown as GPUCanvasContext;
 
-        // the copy below needs the canvas in the source's format (an -srgb suffix aside), which needn't be
-        // the preferred one: Android prefers rgba8unorm while render textures default to bgra8unorm
-        const sourceFormat = texture.source.format.replace('-srgb', '');
-        const format = canvasAllowedFormats[sourceFormat]
-            ? sourceFormat as GPUTextureFormat
-            : DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat();
-
         context.configure({
             device: renderer.gpu.device,
 
@@ -480,7 +487,7 @@ export class GpuTextureSystem implements System, CanvasGenerator
         });
 
         commandEncoder.copyTextureToTexture({
-            texture: renderer.texture.getGpuSource(texture.source),
+            texture: gpuTexture,
             origin: {
                 x: 0,
                 y: 0,

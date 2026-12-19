@@ -1,4 +1,5 @@
 import { RenderTexture } from '../../texture/RenderTexture';
+import { ExternalSource } from '../../texture/sources/ExternalSource';
 import { TextureSource } from '../../texture/sources/TextureSource';
 import { Texture } from '../../texture/Texture';
 import { describeLocalOnly, getWebGLRenderer, getWebGPURenderer } from '@test-utils';
@@ -67,8 +68,10 @@ describeLocalOnly('ExtractSystem render texture formats (WebGPU)', () =>
         renderer.destroy();
     });
 
-    // the browser prefers one of these, so the other covers a non-preferred format on any machine
-    it.each(['rgba8unorm', 'bgra8unorm'] as const)('reads a %s render texture', async (format) =>
+    // One of the two 8-bit channel orders always differs from the preferred canvas format.
+    const formats = ['rgba8unorm', 'bgra8unorm', 'rgba8unorm-srgb', 'bgra8unorm-srgb'] as const;
+
+    it.each(formats)('reads a %s render texture', async (format) =>
     {
         const target = RenderTexture.create({ width: 4, height: 4, format });
 
@@ -84,5 +87,54 @@ describeLocalOnly('ExtractSystem render texture formats (WebGPU)', () =>
         expect(Array.from(pixels.slice(0, 4))).toEqual([255, 0, 0, 255]);
 
         target.destroy(true);
+    });
+
+    it('extracts an external texture to a canvas using the GPU format', async () =>
+    {
+        const { device } = renderer.gpu;
+        const resource = device.createTexture({
+            size: [1, 1],
+            format: 'rgba8unorm',
+            usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
+        });
+        const target = new Texture({ source: new ExternalSource({ renderer, resource }) });
+
+        device.queue.writeTexture({ texture: resource }, new Uint8Array([255, 0, 0, 255]), {}, [1, 1]);
+        device.pushErrorScope('validation');
+
+        const canvas = renderer.extract.canvas(target) as HTMLCanvasElement;
+        const context = document.createElement('canvas').getContext('2d');
+
+        context.drawImage(canvas, 0, 0);
+        expect(await device.popErrorScope()).toBeNull();
+        expect(Array.from(context.getImageData(0, 0, 1, 1).data)).toEqual([255, 0, 0, 255]);
+
+        target.destroy(true);
+        resource.destroy();
+    });
+
+    it('rejects a format that cannot be copied to a WebGPU canvas', () =>
+    {
+        const target = texture('r8unorm');
+
+        expect(() => renderer.extract.canvas(target)).toThrow(/Cannot copy texture format 'r8unorm'/);
+        expect(target.destroyed).toBe(false);
+        target.destroy(true);
+    });
+
+    it.each([
+        { format: 'rgba16float', sampleCount: 1, copy: true, error: /can't read rgba16float/ },
+        { format: 'bgra8unorm', sampleCount: 1, copy: false, error: /non-copyable/ },
+        { format: 'bgra8unorm', sampleCount: 4, copy: true, error: /multisampled/ },
+    ] as const)('rejects invalid external texture %p', ({ format, sampleCount, copy, error }) =>
+    {
+        const usage = GPUTextureUsage.RENDER_ATTACHMENT | (copy ? GPUTextureUsage.COPY_SRC : 0);
+        const resource = renderer.gpu.device.createTexture({ size: [1, 1], format, usage, sampleCount });
+        const target = new Texture({ source: new ExternalSource({ renderer, resource }) });
+
+        expect(() => renderer.extract.pixels(target)).toThrow(error);
+        expect(target.destroyed).toBe(false);
+        target.destroy(true);
+        resource.destroy();
     });
 });
