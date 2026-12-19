@@ -16,7 +16,33 @@ export function generateArraySyncSTD40(uboElement: UboElement, offsetToAdd: numb
     const elementSize = (uboElement.data.value as Array<number>).length / uboElement.data.size;// size / rowSize;
 
     const remainder = (4 - (elementSize % 4)) % 4;
-    const data = uboElement.data.type.indexOf('i32') >= 0 ? 'dataInt32' : 'data';
+    const data = uboElement.data.type.indexOf('i32') >= 0 || uboElement.data.type.indexOf('u32') >= 0
+        ? 'dataInt32'
+        : 'data';
+
+    if (remainder === 0)
+    {
+        const total = uboElement.data.size * rowSize * elementSize;
+
+        return `
+        v = uv.${uboElement.data.name};
+        offset += ${offsetToAdd};
+
+        if (ArrayBuffer.isView(v) && v.length === ${total})
+        {
+            ${data}.set(v, offset);
+        }
+        else
+        {
+            arrayOffset = offset;
+
+            for(var i = 0; i < ${total}; i++)
+            {
+                ${data}[arrayOffset++] = v[i];
+            }
+        }
+    `;
+    }
 
     return `
         v = uv.${uboElement.data.name};
@@ -32,7 +58,7 @@ export function generateArraySyncSTD40(uboElement: UboElement, offsetToAdd: numb
             {
                 ${data}[arrayOffset++] = v[t++];
             }
-            ${remainder !== 0 ? `arrayOffset += ${remainder};` : ''}
+            arrayOffset += ${remainder};
         }
     `;
 }
