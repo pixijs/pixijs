@@ -71,4 +71,43 @@ describe.each([
 
         expect(Array.from(data.subarray(0, 12))).toEqual([1, 2, 3, SENTINEL, 4, 5, 6, SENTINEL, 7, 8, 9, SENTINEL]);
     });
+
+    it('should sync plain JS arrays and oversized TypedArrays without writing past the block', () =>
+    {
+        const uniformData: UniformData[] = [{ name: 'list', type: 'vec4<f32>', value: new Float32Array(8), size: 2 }];
+        const layout = createUboElementsWGSL(uniformData);
+        const sync = createSync(layout.uboElements);
+
+        const data = new Float32Array((layout.size / 4) + SPARE).fill(SENTINEL);
+        const plain = [1, 2, 3, 4, 5, 6, 7, 8];
+
+        sync({ list: plain }, data, new Int32Array(data.buffer), 0);
+        expect(Array.from(data.subarray(0, 8))).toEqual(plain);
+        expect(Array.from(data.subarray(layout.size / 4))).toEqual(new Array(SPARE).fill(SENTINEL));
+
+        data.fill(SENTINEL);
+        const oversized = new Float32Array([10, 20, 30, 40, 50, 60, 70, 80, 99, 99, 99, 99]);
+
+        sync({ list: oversized }, data, new Int32Array(data.buffer), 0);
+        expect(Array.from(data.subarray(0, 8))).toEqual([10, 20, 30, 40, 50, 60, 70, 80]);
+        expect(Array.from(data.subarray(layout.size / 4))).toEqual(new Array(SPARE).fill(SENTINEL));
+    });
+});
+
+describe('createUboSyncFunctionWGSL (u32 arrays)', () =>
+{
+    it('should write array<vec4<u32>> through the Int32 view', () =>
+    {
+        const value = new Uint32Array([1, 2, 3, 4, 0x80000000, 0xDEADBEEF, 0xFFFFFFFF, 7]);
+        const uniformData: UniformData[] = [{ name: 'masks', type: 'vec4<u32>', value, size: 2 }];
+        const layout = createUboElementsWGSL(uniformData);
+        const sync = createUboSyncFunctionWGSL(layout.uboElements);
+
+        const data = new Float32Array(layout.size / 4);
+        const dataInt32 = new Int32Array(data.buffer);
+        const u32View = new Uint32Array(data.buffer);
+
+        sync({ masks: value }, data, dataInt32, 0);
+        expect(Array.from(u32View)).toEqual(Array.from(value));
+    });
 });
