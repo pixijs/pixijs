@@ -172,10 +172,12 @@ export class GlTextureSystem implements System, CanvasGenerator
 
         source._gcLastUsed = this._renderer.gc.now;
 
+        // even when the texture is already bound here: callers follow a bind with GL calls that act on the active unit
+        this._activateLocation(location);
+
         if (this._boundTextures[location] !== source)
         {
             this._setBoundTexture(location, source);
-            this._activateLocation(location);
 
             source ||= Texture.EMPTY.source;
 
