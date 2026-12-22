@@ -45,6 +45,10 @@ export type StyleResult = {
     useFill: boolean;
     /** Whether stroke should be applied */
     useStroke: boolean;
+    /** Whether fill is set to `none`, which also turns off an inherited fill */
+    isFillNone: boolean;
+    /** Whether stroke is set to `none`, which also turns off an inherited stroke */
+    isStrokeNone: boolean;
 };
 
 /**
@@ -68,6 +72,8 @@ export function parseSVGStyle(svg: SVGElement, session: Session): StyleResult
         fillStyle,
         useFill: false,
         useStroke: false,
+        isFillNone: false,
+        isStrokeNone: false,
     };
 
     // First parse direct style attributes
@@ -104,6 +110,8 @@ export function parseSVGStyle(svg: SVGElement, session: Session): StyleResult
         fillStyle: result.useFill ? (fillStyle as ConvertedFillStyle) : null,
         useFill: result.useFill,
         useStroke: result.useStroke,
+        isFillNone: result.isFillNone,
+        isStrokeNone: result.isStrokeNone,
     };
 }
 
@@ -125,7 +133,10 @@ function parseAttribute(
     switch (id)
     {
         case 'stroke':
-            if (value !== 'none')
+            result.isStrokeNone = value === 'none';
+            result.useStroke = !result.isStrokeNone;
+
+            if (result.useStroke)
             {
                 if (value.startsWith('url('))
                 {
@@ -139,8 +150,6 @@ function parseAttribute(
                     // Parse as color value
                     result.strokeStyle.color = Color.shared.setValue(value).toNumber();
                 }
-
-                result.useStroke = true;
             }
 
             break;
@@ -148,7 +157,10 @@ function parseAttribute(
             result.strokeStyle.width = Number(value);
             break;
         case 'fill':
-            if (value !== 'none')
+            result.isFillNone = value === 'none';
+            result.useFill = !result.isFillNone;
+
+            if (result.useFill)
             {
                 if (value.startsWith('url('))
                 {
@@ -162,8 +174,6 @@ function parseAttribute(
                     // Parse as color value
                     result.fillStyle.color = Color.shared.setValue(value).toNumber();
                 }
-
-                result.useFill = true;
             }
             break;
         case 'fill-opacity':
