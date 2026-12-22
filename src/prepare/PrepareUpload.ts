@@ -70,6 +70,9 @@ export abstract class PrepareUpload extends PrepareQueue
      */
     protected uploadGraphicsContext(graphicsContext: GraphicsContext): void
     {
+        // the graphics can be destroyed while its context is still queued
+        if (graphicsContext.destroyed) return null;
+
         this.renderer.graphicsContext.getGpuContext(graphicsContext);
 
         const { instructions } = graphicsContext;

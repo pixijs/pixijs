@@ -1,6 +1,6 @@
 {
   "name": "pixi.js",
-  "version": "8.23.0",
+  "version": "8.24.0",
   "author": "PixiJS Team",
   "homepage": "http://pixijs.com/",
   "bugs": "https://github.com/pixijs/pixijs/issues",
@@ -202,6 +202,7 @@
     "./lib/accessibility/init.*",
     "./lib/advanced-blend-modes/init.*",
     "./lib/app/init.*",
+    "./lib/compressed-textures/astc/init.*",
     "./lib/compressed-textures/dds/init.*",
     "./lib/compressed-textures/ktx/init.*",
     "./lib/compressed-textures/ktx2/init.*",
@@ -297,6 +298,14 @@
       },
       "require": {
         "default": "./lib/app/init.js"
+      }
+    },
+    "./astc": {
+      "import": {
+        "default": "./lib/compressed-textures/astc/init.mjs"
+      },
+      "require": {
+        "default": "./lib/compressed-textures/astc/init.js"
       }
     },
     "./dds": {
