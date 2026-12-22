@@ -297,3 +297,59 @@ describe('SVGParser points', () =>
         expect(poly.data[0]).toEqual([479.84, 279.78, 480.19, 279.81, 480, 280.09, 479.84, 279.78]);
     });
 });
+
+describe('SVGParser none paint', () =>
+{
+    const icon = '<path d="M0 0h24v24H0z"';
+
+    function parse(svg: string)
+    {
+        return SVGParser(svg, new GraphicsContext()).instructions
+            .map(({ action, data }) => [action, (data as StrokeInstruction['data']).style.color]);
+    }
+
+    it('should not draw a shape with no fill and no stroke', () =>
+    {
+        expect(parse(`<svg>${icon} fill="none"/><path d="M5 5h9v9H5z"/></svg>`)).toEqual([['fill', 0]]);
+        expect(parse(`<svg fill="none">${icon}/><circle r="5"/></svg>`)).toEqual([]);
+    });
+
+    it('should override an inherited fill or stroke with none', () =>
+    {
+        expect(parse(`<svg fill="red">${icon} fill="none" stroke="blue"/></svg>`)).toEqual([['stroke', 0x0000ff]]);
+        expect(parse(`<svg><g fill="red" stroke="blue">${icon} stroke="none"/></g></svg>`)).toEqual([['fill', 0xff0000]]);
+    });
+
+    it('should override a fill attribute with none from the style', () =>
+    {
+        expect(parse(`<svg>${icon} fill="red" stroke="blue" style="fill:none"/></svg>`)).toEqual([['stroke', 0x0000ff]]);
+    });
+
+    it('should not add a line with no stroke to the next shape', () =>
+    {
+        const rect = '<rect width="9" height="9"/>';
+
+        for (const line of ['<line x2="9" stroke="none"/>', '<polyline points="0,0 9,0 9,9" stroke="none"/>'])
+        {
+            const { instructions } = SVGParser(`<svg stroke="red">${line}${rect}</svg>`, new GraphicsContext());
+
+            expect(instructions.length).toBe(1);
+
+            const { path } = instructions[0].data as StrokeInstruction['data'];
+
+            expect(path.instructions.length).toBe(1);
+            expect(path.instructions[0].action).toBe('rect');
+        }
+    });
+
+    it('should let children of a group with none set their own paint', () =>
+    {
+        const context = SVGParser(
+            `<svg fill="blue" fill-opacity="0.5"><g fill="none">${icon}/>${icon} fill="red"/></g></svg>`,
+            new GraphicsContext()
+        );
+
+        expect(context.instructions.length).toBe(1);
+        expect(context.instructions[0].data).toMatchObject({ style: { color: 0xff0000, alpha: 0.5 } });
+    });
+});

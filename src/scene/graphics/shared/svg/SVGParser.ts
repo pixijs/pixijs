@@ -12,6 +12,9 @@ import type {
     GraphicsContext,
 } from '../GraphicsContext';
 
+/** The SVG elements that are drawn, rather than only containing others. */
+const shapeElements = ['path', 'circle', 'rect', 'ellipse', 'line', 'polygon', 'polyline'];
+
 /**
  * Represents a session for SVG parsing. Contains the current state and resources needed during parsing.
  * @internal
@@ -62,14 +65,14 @@ export function SVGParser(
     // Process all child elements except defs
     const children = svg.children;
 
-    const { fillStyle, strokeStyle } = parseSVGStyle(svg, session);
+    const { fillStyle, strokeStyle, isFillNone, isStrokeNone } = parseSVGStyle(svg, session);
 
     for (let i = 0; i < children.length; i++)
     {
         const child = children[i] as SVGElement;
 
         if (child.nodeName.toLowerCase() === 'defs') continue;
-        renderChildren(child, session, fillStyle, strokeStyle);
+        renderChildren(child, session, fillStyle, strokeStyle, isFillNone, isStrokeNone);
     }
 
     return graphicsContext;
@@ -82,13 +85,23 @@ export function SVGParser(
  * @param session - The current parsing session
  * @param fillStyle - The inherited fill style
  * @param strokeStyle - The inherited stroke style
+ * @param isFillNone - Whether the inherited fill is `none`
+ * @param isStrokeNone - Whether the inherited stroke is `none`
  */
-function renderChildren(svg: SVGElement, session: Session, fillStyle: FillStyle, strokeStyle: StrokeStyle): void
+function renderChildren(
+    svg: SVGElement,
+    session: Session,
+    fillStyle: FillStyle,
+    strokeStyle: StrokeStyle,
+    isFillNone: boolean,
+    isStrokeNone: boolean
+): void
 {
     const children = svg.children;
 
     // Parse element's style and merge with inherited styles
-    const { fillStyle: f1, strokeStyle: s1 } = parseSVGStyle(svg, session);
+    const style = parseSVGStyle(svg, session);
+    const { fillStyle: f1, strokeStyle: s1 } = style;
 
     if (f1 && fillStyle)
     {
@@ -108,11 +121,28 @@ function renderChildren(svg: SVGElement, session: Session, fillStyle: FillStyle,
         strokeStyle = s1;
     }
 
-    const noStyle = !fillStyle && !strokeStyle;
+    // An element's own paint, or `none`, replaces the inherited one
+    if (style.useFill || style.isFillNone) isFillNone = style.isFillNone;
+    if (style.useStroke || style.isStrokeNone) isStrokeNone = style.isStrokeNone;
 
-    // Default to black fill if no styles specified
-    if (noStyle)
+    // Children inherit the merged styles, even if this element isn't painted with them
+    const inheritedFillStyle = fillStyle;
+    const inheritedStrokeStyle = strokeStyle;
+
+    if (isFillNone) fillStyle = null;
+    if (isStrokeNone) strokeStyle = null;
+
+    const nodeName = svg.nodeName.toLowerCase();
+
+    // Lines are only ever stroked
+    if (isStrokeNone && (nodeName === 'line' || nodeName === 'polyline')) return;
+
+    if (!fillStyle && !strokeStyle)
     {
+        // A shape with no fill and no stroke draws nothing
+        if (isFillNone && shapeElements.includes(nodeName)) return;
+
+        // Default to black fill if no styles specified
         fillStyle = { color: 0 };
     }
 
@@ -136,7 +166,7 @@ function renderChildren(svg: SVGElement, session: Session, fillStyle: FillStyle,
     let height;
 
     // Handle different SVG element types
-    switch (svg.nodeName.toLowerCase())
+    switch (nodeName)
     {
         case 'path':
         {
@@ -308,14 +338,16 @@ function renderChildren(svg: SVGElement, session: Session, fillStyle: FillStyle,
         }
     }
 
-    if (noStyle)
-    {
-        fillStyle = null;
-    }
-
     // Recursively process child elements
     for (let i = 0; i < children.length; i++)
     {
-        renderChildren(children[i] as SVGElement, session, fillStyle, strokeStyle);
+        renderChildren(
+            children[i] as SVGElement,
+            session,
+            inheritedFillStyle,
+            inheritedStrokeStyle,
+            isFillNone,
+            isStrokeNone
+        );
     }
 }
