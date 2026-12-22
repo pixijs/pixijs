@@ -95,9 +95,35 @@ PixiJS supports multiple `TextureSource` types depending on the input data:
 
 A 2D `BufferImageSource` defaults to `alphaMode: 'premultiply-alpha-on-upload'` unless its format is an integer one. WebGL then multiplies each texel's red, green and blue by its alpha as it uploads; WebGPU uploads the bytes unchanged. So texels with alpha other than 1 differ: straight color draws brighter on WebGPU, and a data texel such as `[3, 7, 11, 0]` reaches a WebGL shader as zeros. PixiJS accepts this mismatch rather than slow those uploads on WebGPU. Set `alphaMode` to describe your bytes and both renderers match: `'no-premultiply-alpha'` for data, and `'premultiplied-alpha'` for color whose red, green and blue are already multiplied by alpha. Premultiply straight color yourself before you upload it, so scaled and faded objects blend correctly.
 
-### Updating part of a buffer texture
+### Updating part of a texture
 
-A `BufferImageSource` holds texels in row-major order, so texel `i` sits at `x = i % width`, `y = floor(i / width)`. After changing the data, call `update(start, end)` with the texel range you changed to upload only that part. `end` is exclusive, like `TypedArray.subarray`. With no arguments, `update()` uploads the whole texture.
+After you change a canvas or the array of a `BufferImageSource`, call `source.update()` to upload it again. Pass the part you changed to upload only that:
+
+```ts
+context.fillRect(20, 40, 64, 32); // draw into the canvas
+canvasTexture.source.update({ x: 20, y: 40, width: 64, height: 32 });
+
+arraySource.update({ layer: 3 }); // one whole layer of a 2D array, or slice of a 3D texture
+arraySource.update({ x: 0, y: 0, width: 16, height: 16, layer: 2, depth: 4 }); // the same square in layers 2 to 5
+```
+
+| Option            | Meaning                                             | Default                 |
+| ----------------- | --------------------------------------------------- | ----------------------- |
+| `x`, `y`          | Top left corner, in pixels                          | `0`                     |
+| `width`, `height` | Size, in pixels                                     | Up to the texture edges |
+| `layer`           | First layer of a 2D array or slice of a 3D texture  | `0`                     |
+| `depth`           | How many layers or slices                           | `1`                     |
+
+These are real pixels, the ones the canvas or array holds, so `resolution` doesn't scale them. Fractions round outwards, and anything outside the texture is ignored.
+
+The upload happens during the `update` call, on every renderer that already holds the texture, so several calls before a draw all arrive. A renderer that doesn't hold the texture yet, or lost it with its context, uploads the whole resource the next time it needs it. That means the canvas or array must always hold the complete image, not only the part you changed.
+
+- Arrays, canvases and images can upload a part. Other sources upload everything.
+- WebGL1 uploads whole rows of an array, and the whole canvas or image.
+- Arrays gain the most. A browser that keeps the canvas on the GPU copies all of it for about the same cost as a part, so there a part saves little; it helps when the canvas is in CPU memory, for example with `willReadFrequently`.
+- Each call has a fixed cost on top of the bytes it moves, which reaches tens of microseconds on some mobile GPUs. One rectangle around several small changes usually beats many calls. With `autoGenerateMipmaps`, each call also rebuilds the mipmaps of every layer.
+
+A `BufferImageSource` also takes a run of texels, `update(start, end)`, for data that isn't laid out as an image. Texel `i` sits at `x = i % width`, `y = floor(i / width)`, and the run goes on through the slices or layers. `end` is exclusive, like `TypedArray.subarray`.
 
 ```ts
 const data = new Float32Array(4096 * 64 * 4); // rgba32float: 4 floats per texel
@@ -107,7 +133,7 @@ data.fill(1, 100 * 4, 116 * 4); // change texels 100 to 115
 source.update(100, 116); // upload only those 16 texels
 ```
 
-The upload happens during the `update` call on every renderer that already holds the texture. The range applies to that call only, so if you change several parts of the buffer in a frame, track the lowest and highest changed texel yourself and call `update` once with that span. Each call has a fixed cost on top of the bytes it moves, which reaches tens of microseconds on some mobile GPUs. One span usually beats many small calls. Partial uploads assume the buffer holds exactly `width * height * depthOrArrayLayers` texels. In a 3D texture (`depth`) or 2D array (`arrayLayerCount`), the range runs on through the slices or layers, so layer `z` covers texels `z * width * height` to `(z + 1) * width * height`, and `update(z * width * height, (z + 1) * width * height)` uploads only that layer. When the changed layers of a 2D array aren't adjacent, call `update` once for each, because one span also uploads every layer between them. With `autoGenerateMipmaps`, each call rebuilds the mipmaps of every layer, so keep to one span.
+Partial uploads assume the array holds exactly `pixelWidth * pixelHeight * depthOrArrayLayers` texels.
 
 ### 3D and array textures (advanced)
 

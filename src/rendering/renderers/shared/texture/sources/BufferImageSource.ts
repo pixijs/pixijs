@@ -4,7 +4,7 @@ import { TextureSource } from './TextureSource';
 
 import type { ExtensionMetadata } from '../../../../../extensions/Extensions';
 import type { TypedArray } from '../../buffer/Buffer';
-import type { TextureShapeOptions, TextureSourceOptions } from './TextureSource';
+import type { TextureShapeOptions, TextureSourceOptions, TextureUpdateOptions } from './TextureSource';
 
 /**
  * Options for creating a BufferImageSource.
@@ -205,30 +205,25 @@ export class BufferImageSource extends TextureSource<TypedArray | ArrayBuffer>
     /**
      * Uploads the buffer to the GPU. Call this after changing the data in {@link TextureSource#resource}.
      *
-     * The buffer is a flat list of texels in row-major order, so texel `i` sits at
-     * `x = i % width`, `y = floor(i / width) % height` and, for a 3D texture or 2D array,
-     * `z = floor(i / (width * height))`. Pass a texel range to upload only that part of the
-     * texture; leave it out to upload everything.
+     * Pass a rectangle to upload only that part. The buffer always holds the whole texture, and PixiJS reads the
+     * rectangle's rows out of it. In a 3D texture or 2D array, `layer` is the first slice or layer to upload and
+     * `depth` how many. WebGL1 can't skip part of a row, so there it uploads the rectangle's whole rows.
      *
      * The upload happens immediately for every renderer that already holds the texture, and the
-     * range applies to this call only. If you change several parts of the buffer, track the dirty
-     * span yourself and call `update` once with the combined range. Each call has a fixed cost on
-     * top of the bytes it moves, which reaches tens of microseconds on some mobile GPUs. One span
-     * usually beats many small calls. When the changed layers of a 2D array aren't adjacent, call
-     * `update` once for each, because one span also uploads every layer between them. With
-     * `autoGenerateMipmaps`, each call rebuilds the mipmaps of every layer, so keep to one span.
+     * part applies to this call only. If you change several parts of the buffer, call `update` once for each, or
+     * once with a rectangle around them. Each call has a fixed cost on top of the bytes it moves, which reaches tens
+     * of microseconds on some mobile GPUs, so one call usually beats many small ones. When the changed layers of a 2D
+     * array aren't adjacent, call `update` once for each. With `autoGenerateMipmaps`, each call rebuilds the mipmaps
+     * of every layer, so keep to one call.
      *
-     * Partial uploads assume the buffer holds exactly `width * height * depthOrArrayLayers` texels.
+     * Partial uploads assume the buffer holds exactly `pixelWidth * pixelHeight * depthOrArrayLayers` texels.
      * @example
      * ```ts
-     * const data = new Float32Array(4096 * 64 * 4);
-     * const source = new BufferImageSource({ resource: data, width: 4096, height: 64 });
+     * const data = new Uint8Array(1024 * 1024 * 4);
+     * const source = new BufferImageSource({ resource: data, width: 1024, height: 1024, format: 'rgba8unorm' });
      *
-     * // change texels 100 to 115 (4 floats per rgba32float texel)
-     * data.fill(1, 100 * 4, 116 * 4);
-     *
-     * // upload only those 16 texels
-     * source.update(100, 116);
+     * // change texels in data, then upload the 64x32 rectangle that holds them
+     * source.update({ x: 128, y: 256, width: 64, height: 32 });
      * ```
      * @example
      * ```ts
@@ -244,14 +239,40 @@ export class BufferImageSource extends TextureSource<TypedArray | ArrayBuffer>
      *
      * // rewrite layer 3, then upload only that layer
      * data.fill(255, layerSize * 3 * 4, layerSize * 4 * 4);
-     * layers.update(layerSize * 3, layerSize * 4);
+     * layers.update({ layer: 3 });
+     * ```
+     * @param options - the part to upload, everything when left out
+     */
+    public override update(options?: TextureUpdateOptions): void;
+    /**
+     * Uploads a run of texels. The buffer is a flat list of texels in row-major order, so texel `i` sits at
+     * `x = i % width`, `y = floor(i / width) % height` and, for a 3D texture or 2D array,
+     * `z = floor(i / (width * height))`.
+     * @example
+     * ```ts
+     * const data = new Float32Array(4096 * 64 * 4);
+     * const source = new BufferImageSource({ resource: data, width: 4096, height: 64 });
+     *
+     * // change texels 100 to 115 (4 floats per rgba32float texel)
+     * data.fill(1, 100 * 4, 116 * 4);
+     *
+     * // upload only those 16 texels
+     * source.update(100, 116);
      * ```
      * @param start - index of the first texel to upload
      * @param end - index one past the last texel to upload (exclusive, like `TypedArray.subarray`)
      */
-    public override update(start = 0, end = Infinity): void
+    public override update(start?: number, end?: number): void;
+    public override update(startOrOptions: number | TextureUpdateOptions = 0, end = Infinity): void
     {
-        this._updateStart = start;
+        if (typeof startOrOptions === 'object')
+        {
+            super.update(startOrOptions);
+
+            return;
+        }
+
+        this._updateStart = startOrOptions;
         this._updateEnd = end;
 
         super.update();

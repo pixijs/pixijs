@@ -1,4 +1,5 @@
 import { getTexelRangeBoxes } from '../../../shared/texture/utils/getTexelRangeBoxes';
+import { getUpdateBox } from '../../../shared/texture/utils/getUpdateBox';
 import { GL_TARGETS } from '../const';
 
 import type { TypedArray } from '../../../shared/buffer/Buffer';
@@ -21,7 +22,7 @@ export const glUploadBufferImageResource = {
         source: BufferImageSource,
         glTexture: GlTexture,
         gl: GlRenderingContext,
-        _webGLVersion: number,
+        webGLVersion: number,
         targetOverride?: number,
         forceAllocation = false
     )
@@ -31,9 +32,13 @@ export const glUploadBufferImageResource = {
 
         // a 3D texture's slices or a 2D array's layers
         const is3D = target === GL_TARGETS.TEXTURE_3D || target === GL_TARGETS.TEXTURE_2D_ARRAY;
-        const texelCount = source.width * source.height * source.depthOrArrayLayers;
-        const needsAllocation = forceAllocation || glTexture.width !== source.width || glTexture.height !== source.height;
-        const isPartial = source._updateStart > 0 || source._updateEnd < texelCount;
+        const width = source.pixelWidth;
+        const height = source.pixelHeight;
+        const depth = source.depthOrArrayLayers;
+        const texelCount = width * height * depth;
+        const options = source._updateOptions;
+        const needsAllocation = forceAllocation || glTexture.width !== width || glTexture.height !== height;
+        const isPartial = options || source._updateStart > 0 || source._updateEnd < texelCount;
 
         if (needsAllocation && is3D)
         {
@@ -41,9 +46,9 @@ export const glUploadBufferImageResource = {
                 target,
                 0,
                 glTexture.internalFormat,
-                source.width,
-                source.height,
-                source.depthOrArrayLayers,
+                width,
+                height,
+                depth,
                 0,
                 glTexture.format,
                 glTexture.type,
@@ -56,8 +61,8 @@ export const glUploadBufferImageResource = {
                 target,
                 0,
                 glTexture.internalFormat,
-                source.width,
-                source.height,
+                width,
+                height,
                 0,
                 glTexture.format,
                 glTexture.type,
@@ -68,23 +73,32 @@ export const glUploadBufferImageResource = {
         {
             const elementsPerTexel = resource.length / texelCount;
 
-            const count = getTexelRangeBoxes(
-                source._updateStart,
-                source._updateEnd,
-                source.width,
-                source.height,
-                source.depthOrArrayLayers,
-                tempBoxes
-            );
+            const count = options
+                ? getUpdateBox(options, width, height, depth, tempBoxes[0])
+                : getTexelRangeBoxes(source._updateStart, source._updateEnd, width, height, depth, tempBoxes);
 
-            // each box is contiguous in the buffer, so texSubImage can read it from a subarray
+            // the boxes of a range are contiguous in the buffer, the rows of an options box aren't
+            if (options && webGLVersion === 1)
+            {
+                // WebGL1 can't skip the rest of a row, so upload whole ones
+                tempBoxes[0].x = 0;
+                tempBoxes[0].width = width;
+            }
+            else if (options)
+            {
+                gl.pixelStorei(gl.UNPACK_ROW_LENGTH, width);
+                gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT, height);
+            }
+
             for (let i = 0; i < count; i++)
             {
                 const box = tempBoxes[i];
-                const offset = ((((box.z * source.height) + box.y) * source.width) + box.x) * elementsPerTexel;
+                const start = (((box.z * height) + box.y) * width) + box.x;
+                // the box's last row, in its last layer
+                const lastRow = ((((box.depthOrArrayLayers - 1) * height) + box.height) - 1) * width;
                 const data = resource.subarray(
-                    offset,
-                    offset + (box.width * box.height * box.depthOrArrayLayers * elementsPerTexel)
+                    start * elementsPerTexel,
+                    (start + lastRow + box.width) * elementsPerTexel
                 );
 
                 if (is3D)
@@ -118,6 +132,12 @@ export const glUploadBufferImageResource = {
                     );
                 }
             }
+
+            if (options && webGLVersion === 2)
+            {
+                gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+                gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT, 0);
+            }
         }
         else if (is3D)
         {
@@ -127,9 +147,9 @@ export const glUploadBufferImageResource = {
                 0,
                 0,
                 0,
-                source.width,
-                source.height,
-                source.depthOrArrayLayers,
+                width,
+                height,
+                depth,
                 glTexture.format,
                 glTexture.type,
                 resource
@@ -142,15 +162,15 @@ export const glUploadBufferImageResource = {
                 0,
                 0,
                 0,
-                source.width,
-                source.height,
+                width,
+                height,
                 glTexture.format,
                 glTexture.type,
                 resource
             );
         }
 
-        glTexture.width = source.width;
-        glTexture.height = source.height;
+        glTexture.width = width;
+        glTexture.height = height;
     }
 } as GLTextureUploader;

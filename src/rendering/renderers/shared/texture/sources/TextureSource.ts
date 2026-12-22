@@ -169,6 +169,42 @@ export type TextureShapeOptions =
     };
 
 /**
+ * The part of a texture that {@link TextureSource#update} sends to the GPU. Every field is optional.
+ *
+ * `x`, `y`, `width` and `height` are real pixels, the ones the canvas or the array holds, so `resolution` doesn't
+ * scale them. Fractions round outwards and anything outside the texture is ignored.
+ * @category rendering
+ * @advanced
+ */
+export interface TextureUpdateOptions
+{
+    /**
+     * Left edge, in pixels
+     * @default 0
+     */
+    x?: number;
+    /**
+     * Top edge, in pixels
+     * @default 0
+     */
+    y?: number;
+    /**
+     * First layer of a 2D array, or first slice of a 3D texture
+     * @default 0
+     */
+    layer?: number;
+    /** Width in pixels. Runs to the right edge of the texture when left out */
+    width?: number;
+    /** Height in pixels. Runs to the bottom edge of the texture when left out */
+    height?: number;
+    /**
+     * How many layers or slices to send, starting at `layer`
+     * @default 1
+     */
+    depth?: number;
+}
+
+/**
  * A TextureSource stores the information that represents an image.
  * All textures have require TextureSource, which contains information about the source.
  * Therefore you can have many textures all using a single TextureSource (eg a sprite sheet)
@@ -329,6 +365,12 @@ export class TextureSource<T extends Record<string, any> = any> extends EventEmi
      * Read when the GPU texture is created.
      */
     public storage = false;
+
+    /**
+     * The part of the texture the current {@link TextureSource#update} call uploads, null for all of it.
+     * @internal
+     */
+    public _updateOptions: TextureUpdateOptions | null = null;
 
     /**
      * Has the source been destroyed?
@@ -546,8 +588,29 @@ export class TextureSource<T extends Record<string, any> = any> extends EventEmi
         this.emit('styleChange', this);
     }
 
-    /** call this if you have modified the texture outside of the constructor */
-    public update()
+    /**
+     * Uploads the resource to the GPU again. Call this after you change its pixels, for example after drawing into
+     * a canvas.
+     *
+     * Pass the part you changed to send only that. Arrays ({@link BufferImageSource}), canvases and images can send a
+     * part; other sources, and canvases and images on WebGL1, send everything. With `autoGenerateMipmaps`, every call
+     * also rebuilds all the mipmaps.
+     *
+     * The upload happens during this call, on every renderer that already holds the texture, so you can call `update`
+     * several times and nothing is lost. A renderer that doesn't hold the texture yet, or lost it with its context,
+     * uploads the whole resource the next time it needs it.
+     * @example
+     * ```ts
+     * const source = new CanvasSource({ resource: canvas });
+     *
+     * context.fillRect(20, 40, 64, 32);
+     *
+     * source.update({ x: 20, y: 40, width: 64, height: 32 }); // only that rectangle
+     * source.update(); // the whole canvas
+     * ```
+     * @param options - the part to upload, everything when left out
+     */
+    public update(options?: TextureUpdateOptions): void
     {
         // update resource...
         if (this.resource)
@@ -561,7 +624,9 @@ export class TextureSource<T extends Record<string, any> = any> extends EventEmi
             if (didResize) return;
         }
 
+        this._updateOptions = options ?? null;
         this.emit('update', this);
+        this._updateOptions = null;
     }
 
     /** Destroys this texture source */

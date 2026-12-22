@@ -5,6 +5,7 @@ import { ImageSource } from '../../rendering/renderers/shared/texture/sources/Im
 import { Texture } from '../../rendering/renderers/shared/texture/Texture';
 import { TextureStyle, type TextureStyleOptions } from '../../rendering/renderers/shared/texture/TextureStyle';
 import { deprecation, v8_0_0 } from '../../utils/logging/deprecation';
+import { Bounds } from '../container/bounds/Bounds';
 import { CanvasTextMetrics } from '../text/canvas/CanvasTextMetrics';
 import { fontStringFromTextStyle } from '../text/canvas/utils/fontStringFromTextStyle';
 import { getCanvasFillStyle } from '../text/canvas/utils/getCanvasFillStyle';
@@ -170,6 +171,9 @@ export class DynamicBitmapFont extends AbstractBitmapFont<DynamicBitmapFont>
 
         let skipTexture = false;
 
+        // covers the glyphs drawn since the last upload, so only that part of the page is sent
+        const uploadBounds = new Bounds();
+
         const maxTextureWidth = canvas.width / this.resolution;
         const maxTextureHeight = canvas.height / this.resolution;
 
@@ -210,7 +214,8 @@ export class DynamicBitmapFont extends AbstractBitmapFont<DynamicBitmapFont>
 
                 if (currentY + currentMaxCharHeight > maxTextureHeight)
                 {
-                    textureSource.update();
+                    if (uploadBounds.isValid) textureSource.update(uploadBounds.scale(this.resolution));
+                    uploadBounds.clear();
 
                     const pageData = this._nextPage();
 
@@ -250,6 +255,8 @@ export class DynamicBitmapFont extends AbstractBitmapFont<DynamicBitmapFont>
                     style,
                 );
 
+                uploadBounds.addFrame(currentX, currentY, currentX + paddedWidth, currentY + paddedHeight);
+
                 const px = textureSource.width * fontScale;
                 const py = textureSource.height * fontScale;
 
@@ -269,7 +276,7 @@ export class DynamicBitmapFont extends AbstractBitmapFont<DynamicBitmapFont>
             }
         }
 
-        textureSource.update();
+        if (uploadBounds.isValid) textureSource.update(uploadBounds.scale(this.resolution));
 
         this._currentX = currentX;
         this._currentY = currentY;

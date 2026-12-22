@@ -20,6 +20,39 @@ buffer.update(newVertices.byteLength, 256 * 4); // size and offset in bytes
 
 ## Partial texture uploads
 
+`source.update()` uploads the whole resource again. Pass the part you changed to upload only that:
+
+```ts
+import { BufferImageSource, CanvasSource } from "pixi.js";
+
+declare const canvas: HTMLCanvasElement;
+
+const atlas = new CanvasSource({ resource: canvas });
+
+canvas.getContext("2d")!.fillRect(20, 40, 64, 32);
+atlas.update({ x: 20, y: 40, width: 64, height: 32 });
+
+const layers = new BufferImageSource({
+  resource: new Uint8Array(256 * 256 * 8 * 4),
+  width: 256,
+  height: 256,
+  arrayLayerCount: 8,
+  format: "rgba8unorm",
+});
+
+layers.update({ layer: 3 }); // one whole layer (or 3D slice)
+layers.update({ x: 0, y: 0, width: 16, height: 16, layer: 2, depth: 4 }); // the same square in layers 2 to 5
+```
+
+Every option is optional: `x`, `y` and `layer` default to 0, `width` and `height` run to the texture edges, and `depth` (how many layers or slices) defaults to 1. They are real pixels, so `resolution` doesn't scale them. This works on the `source`, not the `Texture`: `texture.source.update({ ... })`.
+
+- The upload happens during the call on every renderer that holds the texture, so several calls before a draw all arrive. A first upload, or one after a context loss, sends the whole resource, so keep the complete image in the canvas or array.
+- Arrays, canvases and images upload a part; other sources upload everything. WebGL1 uploads whole rows of an array, and the whole canvas or image.
+- Arrays gain the most. A canvas that the browser keeps on the GPU costs about the same whole or in part.
+- Each call has a fixed cost, so one rectangle around several small changes beats many calls. With `autoGenerateMipmaps`, each call rebuilds the mipmaps of every layer.
+
+For data that isn't laid out as an image, a `BufferImageSource` also takes a run of texels:
+
 ```ts
 import { BufferImageSource } from "pixi.js";
 
@@ -30,7 +63,7 @@ data.fill(1, 100 * 4, 116 * 4); // change texels 100 to 115
 source.update(100, 116); // upload only those 16 texels
 ```
 
-Texel `i` sits at `x = i % width`, `y = floor(i / width)`, and `end` is exclusive. The range applies to that call only, so track the lowest and highest changed texel yourself and call `update` once per frame. `update()` with no arguments uploads the whole texture. Works on WebGL and WebGPU. In a 3D texture (`depth`) or 2D array (`arrayLayerCount`), the range runs on through the slices or layers, so `update(z * width * height, (z + 1) * width * height)` uploads only layer `z`. When the changed layers of a 2D array aren't adjacent, call `update` once for each, because one range also uploads every layer between them. With `autoGenerateMipmaps`, each call rebuilds the mipmaps of every layer, so keep to one range.
+Texel `i` sits at `x = i % width`, `y = floor(i / width)`, and `end` is exclusive. The run goes on through the slices or layers.
 
 ## Vertex count, index count, winding, and culling
 
@@ -180,7 +213,7 @@ const noise = new BufferImageSource({
 
 `depth` on a `TextureSource` or `BufferImageSource` makes a `"3d"` texture, and `arrayLayerCount > 1` makes a `"2d-array"` texture. A texture can't have both, and TypeScript rejects options that set both. Pass `viewDimension` only when the size doesn't decide it, such as `"cube"` for 6 layers. `dimensions` is deprecated; leave it out. These textures need WebGL2 or WebGPU; WebGL1 has no 3D or array textures.
 
-The buffer holds the slices (or layers) one after another, each in row-major order, so texel `(x, y, z)` sits at index `x + y * width + z * width * height`. `resolution` doesn't scale `depth`. A 3D or array `BufferImageSource` defaults to `alphaMode: "no-premultiply-alpha"`, and `update(start, end)` takes a texel range in that order.
+The buffer holds the slices (or layers) one after another, each in row-major order, so texel `(x, y, z)` sits at index `x + y * width + z * width * height`. `resolution` doesn't scale `depth`. A 3D or array `BufferImageSource` defaults to `alphaMode: "no-premultiply-alpha"`, `update({ layer, depth })` uploads some of its layers or slices, and `update(start, end)` a texel range in that order.
 
 In GLSL ES 3.0, declare `uniform sampler3D` or `uniform sampler2DArray`. In WGSL, declare `texture_3d<f32>` or `texture_2d_array<f32>`. PixiJS adds the precision line for `sampler3D` and `sampler2DArray`, as for integer samplers above.
 
