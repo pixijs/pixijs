@@ -1,4 +1,5 @@
 import { getTexelRangeBoxes } from '../../../shared/texture/utils/getTexelRangeBoxes';
+import { getUpdateBox } from '../../../shared/texture/utils/getUpdateBox';
 
 import type { BufferImageSource } from '../../../shared/texture/sources/BufferImageSource';
 import type { TexelBox } from '../../../shared/texture/utils/getTexelRangeBoxes';
@@ -25,7 +26,9 @@ export const gpuUploadBufferImageResource = {
 
         const bytesPerPixel = resource.byteLength / (width * height * depth);
 
-        const count = getTexelRangeBoxes(source._updateStart, source._updateEnd, width, height, depth, tempBoxes);
+        const count = source._updateOptions
+            ? getUpdateBox(source._updateOptions, width, height, depth, tempBoxes[0])
+            : getTexelRangeBoxes(source._updateStart, source._updateEnd, width, height, depth, tempBoxes);
 
         for (let i = 0; i < count; i++)
         {

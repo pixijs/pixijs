@@ -169,6 +169,44 @@ export type TextureShapeOptions =
     };
 
 /**
+ * The part of a texture that {@link BufferImageSource#updateFrame} and {@link CanvasSource#updateFrame} send to the
+ * GPU. Every field is optional.
+ *
+ * `x`, `y`, `width` and `height` are real pixels, the ones the canvas or the array holds, so `resolution` doesn't
+ * scale them. {@link Texture#frame} is divided by `resolution`, so multiply it by `source.resolution` to use it here.
+ * Fractions round outwards and anything outside the texture is ignored.
+ * @category rendering
+ * @advanced
+ */
+export interface TextureUpdateOptions
+{
+    /**
+     * Left edge, in pixels
+     * @default 0
+     */
+    x?: number;
+    /**
+     * Top edge, in pixels
+     * @default 0
+     */
+    y?: number;
+    /**
+     * First layer of a 2D array, or first slice of a 3D texture
+     * @default 0
+     */
+    layer?: number;
+    /** Width in pixels. Runs to the right edge of the texture when left out */
+    width?: number;
+    /** Height in pixels. Runs to the bottom edge of the texture when left out */
+    height?: number;
+    /**
+     * How many layers or slices to send, starting at `layer`
+     * @default 1
+     */
+    depth?: number;
+}
+
+/**
  * A TextureSource stores the information that represents an image.
  * All textures have require TextureSource, which contains information about the source.
  * Therefore you can have many textures all using a single TextureSource (eg a sprite sheet)
@@ -329,6 +367,12 @@ export class TextureSource<T extends Record<string, any> = any> extends EventEmi
      * Read when the GPU texture is created.
      */
     public storage = false;
+
+    /**
+     * The part of the texture that the current update uploads, null for all of it.
+     * @internal
+     */
+    public _updateOptions: TextureUpdateOptions | null = null;
 
     /**
      * Has the source been destroyed?
@@ -549,6 +593,16 @@ export class TextureSource<T extends Record<string, any> = any> extends EventEmi
     /** call this if you have modified the texture outside of the constructor */
     public update()
     {
+        this._updatePart(null);
+    }
+
+    /**
+     * Uploads part of the resource, or all of it when the resource changed size.
+     * @param options - the part to upload, null for all of it
+     * @internal
+     */
+    public _updatePart(options: TextureUpdateOptions | null): void
+    {
         // update resource...
         if (this.resource)
         {
@@ -561,7 +615,9 @@ export class TextureSource<T extends Record<string, any> = any> extends EventEmi
             if (didResize) return;
         }
 
+        this._updateOptions = options;
         this.emit('update', this);
+        this._updateOptions = null;
     }
 
     /** Destroys this texture source */

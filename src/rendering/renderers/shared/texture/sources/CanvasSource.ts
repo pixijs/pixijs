@@ -4,7 +4,7 @@ import { TextureSource } from './TextureSource';
 
 import type { ICanvas } from '../../../../../environment/canvas/ICanvas';
 import type { ExtensionMetadata } from '../../../../../extensions/Extensions';
-import type { TextureSourceOptions } from './TextureSource';
+import type { TextureSourceOptions, TextureUpdateOptions } from './TextureSource';
 
 /**
  * Options for creating a CanvasSource.
@@ -105,6 +105,29 @@ export class CanvasSource extends TextureSource<ICanvas>
         }
 
         return didResize;
+    }
+
+    /**
+     * Uploads a rectangle of the canvas to the GPU. Call this after drawing into part of it, or
+     * {@link TextureSource#update} to upload all of it.
+     *
+     * The frame is in real pixels of the canvas, unlike {@link Texture#frame}, which is divided by the source's
+     * `resolution`. WebGL1 can't read part of a canvas, so there it uploads all of it.
+     *
+     * This isn't always faster. A browser that keeps the canvas on the GPU copies all of it for about the same cost
+     * as a part, and in Firefox on WebGL a part can be slower than the whole canvas.
+     * @example
+     * ```ts
+     * const source = new CanvasSource({ resource: canvas });
+     *
+     * context.fillRect(20, 40, 64, 32);
+     * source.updateFrame({ x: 20, y: 40, width: 64, height: 32 });
+     * ```
+     * @param frame - the part to upload
+     */
+    public updateFrame(frame: TextureUpdateOptions): void
+    {
+        this._updatePart(frame);
     }
 
     public static test(resource: any): resource is ICanvas
