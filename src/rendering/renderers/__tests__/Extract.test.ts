@@ -100,6 +100,71 @@ describe('GenerateTexture', () =>
             expect(pixels.width).toBe(renderTexture.width);
             expect(pixels.height).toBe(renderTexture.height);
         });
+
+        it('should apply frame, resolution, clearColor and antialias to a Texture', async () =>
+        {
+            const renderer = (await getWebGLRenderer()) as WebGLRenderer;
+            const graphics = new Graphics()
+                .rect(0, 0, 2, 2)
+                .fill(0xFF0000)
+                .rect(2, 0, 2, 2)
+                .fill(0x0000FF);
+            const texture = renderer.generateTexture({
+                target: graphics,
+                frame: new Rectangle(0, 0, 4, 4),
+                // the frame stays relative to the texture's top left, whatever its anchor is
+                defaultAnchor: { x: 0.5, y: 0.5 },
+            });
+
+            texture.dynamic = true;
+
+            const frame = new Rectangle(2, 0, 2, 2);
+            const blue = [0, 0, 255, 255];
+
+            const framed = renderer.extract.pixels({ target: texture, frame });
+
+            expect([framed.width, framed.height]).toEqual([2, 2]);
+            expect(Array.from(framed.pixels.slice(0, 4))).toEqual(blue);
+
+            const scaled = renderer.extract.pixels({ target: texture, resolution: 2 });
+
+            expect([scaled.width, scaled.height]).toEqual([8, 8]);
+
+            const canvas = renderer.extract.canvas({ target: texture, frame });
+
+            expect([canvas.width, canvas.height]).toEqual([2, 2]);
+            expect(Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data)).toEqual(blue);
+
+            // the bottom half of the texture is transparent, so the clear color shows there
+            const cleared = renderer.extract.pixels({ target: texture, clearColor: '#00ff00' });
+
+            expect(Array.from(cleared.pixels.slice(-4))).toEqual([0, 255, 0, 255]);
+
+            const smoothed = renderer.extract.pixels({ target: texture, antialias: true });
+
+            expect([smoothed.width, smoothed.height]).toEqual([4, 4]);
+
+            // the caller's texture is left as it was
+            expect(texture.destroyed).toBe(false);
+            expect(texture.listenerCount('update')).toBe(0);
+
+            texture.destroy(true);
+            graphics.destroy();
+            renderer.destroy();
+        });
+
+        it('should keep the Texture resolution when only a frame is given', async () =>
+        {
+            const renderer = (await getWebGLRenderer()) as WebGLRenderer;
+            const texture = RenderTexture.create({ width: 4, height: 4, resolution: 2 });
+
+            const { width, height } = renderer.extract.pixels({ target: texture, frame: new Rectangle(0, 0, 2, 2) });
+
+            expect([width, height]).toEqual([4, 4]);
+
+            texture.destroy(true);
+            renderer.destroy();
+        });
     });
 
     it('should access extract on renderer', async () =>
