@@ -2,6 +2,7 @@ import { DOMAdapter } from '../../../../environment/adapter';
 import { type ImageLike } from '../../../../environment/ImageLike';
 import { ExtensionType } from '../../../../extensions/Extensions';
 import { Container } from '../../../../scene/container/Container';
+import { Sprite } from '../../../../scene/sprite/Sprite';
 import { Texture } from '../texture/Texture';
 import { isIntegerFormat } from '../texture/utils/isIntegerFormat';
 
@@ -511,6 +512,51 @@ export class ExtractSystem implements System
     }
 
     /**
+     * Returns the texture to read for the given options. A Texture target is returned as it is, unless
+     * an option asks for it to be drawn again. Any other texture returned here is new, and the caller
+     * must destroy it.
+     * @param options - The normalized extract options
+     * @throws If the texture can't be read
+     */
+    private _getReadableTexture(options: ExtractOptions): Texture
+    {
+        const { target, frame, resolution, clearColor, antialias } = options;
+        const textureGenerator = this._renderer.textureGenerator;
+
+        if (!(target instanceof Texture))
+        {
+            const generated = textureGenerator.generateTexture(options as GenerateTextureOptions);
+
+            assertReadable(generated, true);
+
+            return generated;
+        }
+
+        assertReadable(target);
+
+        if (!frame && !resolution && clearColor === undefined && !antialias) return target;
+
+        const sprite = new Sprite(target);
+
+        // the frame is relative to the top left of the texture, not to its default anchor
+        sprite.anchor = 0;
+
+        const texture = textureGenerator.generateTexture({
+            target: sprite,
+            frame,
+            resolution: resolution || target.source.resolution,
+            clearColor,
+            antialias,
+        });
+
+        // let go of the caller's texture first, so a dynamic texture keeps no listener to the sprite
+        sprite.texture = Texture.EMPTY;
+        sprite.destroy();
+
+        return texture;
+    }
+
+    /**
      * Creates an IImage from a display object or texture.
      * @param options - Options for creating the image, or the target to extract
      * @returns Promise that resolves with the generated IImage
@@ -682,24 +728,11 @@ export class ExtractSystem implements System
     {
         options = this._normalizeOptions(options);
 
-        const target = options.target;
-
         const renderer = this._renderer;
-
-        if (target instanceof Texture)
-        {
-            assertReadable(target);
-
-            return renderer.texture.generateCanvas(target);
-        }
-
-        const texture = renderer.textureGenerator.generateTexture(options as GenerateTextureOptions);
-
-        assertReadable(texture, true);
-
+        const texture = this._getReadableTexture(options);
         const canvas = renderer.texture.generateCanvas(texture);
 
-        texture.destroy(true);
+        if (texture !== options.target) texture.destroy(true);
 
         return canvas;
     }
@@ -739,22 +772,11 @@ export class ExtractSystem implements System
     {
         options = this._normalizeOptions(options);
 
-        const target = options.target;
-
         const renderer = this._renderer;
-        const texture = target instanceof Texture
-            ? target
-            : renderer.textureGenerator.generateTexture(options as GenerateTextureOptions);
-
-        assertReadable(texture, !(target instanceof Texture));
-
+        const texture = this._getReadableTexture(options);
         const pixelInfo = renderer.texture.getPixels(texture);
 
-        if (target instanceof Container)
-        {
-            // destroy generated texture
-            texture.destroy(true);
-        }
+        if (texture !== options.target) texture.destroy(true);
 
         return pixelInfo;
     }
