@@ -237,7 +237,7 @@ export class HTMLTextSystem implements System<HTMLTextSystemOptions>
         if (this._createCanvas)
         {
             // silly webGPU workaround..
-            canvasAndContext = getTemporaryCanvasFromImage(image, resolution);
+            canvasAndContext = getTemporaryCanvasFromImage(image);
         }
 
         const texture = getPo2TextureFromSource(

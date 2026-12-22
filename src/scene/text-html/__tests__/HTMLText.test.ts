@@ -1,4 +1,6 @@
 import { HTMLText } from '../HTMLText';
+import { HTMLTextStyle } from '../HTMLTextStyle';
+import { HTMLTextSystem } from '../HTMLTextSystem';
 import {
     getWebGLRenderer,
     getWebGPURenderer,
@@ -9,9 +11,9 @@ import {
     waitForPendingHTMLText,
 } from '@test-utils';
 import { TextureSource } from '~/rendering/renderers/shared/texture/sources/TextureSource';
+import { type Renderer, RendererType } from '~/rendering/renderers/types';
 
 import type { BatchableHTMLText } from '../BatchableHTMLText';
-import type { Renderer } from '~/rendering/renderers/types';
 
 // generates the textures one after the other, so each text reuses the pooled render data of the previous one
 async function renderInSequence(renderer: Renderer, ...texts: HTMLText[]): Promise<void>
@@ -338,6 +340,54 @@ describe('HTMLText', () =>
             red.destroy();
             blue.destroy();
             renderer.destroy();
+        });
+
+        it.each([0.5, 1, 2, 3])(
+            'should make the same size of texture for WebGPU as for WebGL at resolution %s',
+            async (resolution) =>
+            {
+                const style = new HTMLTextStyle({ fontSize: 24 });
+                const sizes: number[][] = [];
+
+                for (const type of [RendererType.WEBGL, RendererType.WEBGPU])
+                {
+                    // only the type decides how the texture is made, so this also covers WebGPU without a GPU device
+                    const system = new HTMLTextSystem({ type, texture: { initSource: jest.fn() } } as unknown as Renderer);
+                    const texture = await system.getTexturePromise({ text: 'Hello World', style, resolution });
+
+                    sizes.push([texture.source.pixelWidth, texture.source.pixelHeight]);
+                    system.returnTexturePromise(Promise.resolve(texture));
+                    await nextTick();
+                }
+
+                expect(sizes[1]).toEqual(sizes[0]);
+            }
+        );
+
+        itLocalOnly('should draw the same text on WebGPU as on WebGL below resolution 1', async () =>
+        {
+            const alphas: number[][] = [];
+
+            for (const getRenderer of [getWebGLRenderer, getWebGPURenderer])
+            {
+                const renderer = await getRenderer({ width: 64, height: 64 });
+                const text = new HTMLText({ text: 'Hello World', style: { fontSize: 48, fill: 'white' }, resolution: 0.5 });
+
+                await renderInSequence(renderer, text);
+
+                const { pixels } = renderer.extract.pixels({ target: text, resolution: 1 });
+
+                alphas.push(Array.from(pixels).filter((_, i) => i % 4 === 3));
+                text.destroy();
+                renderer.destroy();
+            }
+
+            const [webgl, webgpu] = alphas;
+            const total = webgl.reduce((sum, alpha) => sum + alpha, 0);
+            const difference = webgl.reduce((sum, alpha, i) => sum + Math.abs(alpha - webgpu[i]), 0);
+
+            expect(total).toBeGreaterThan(0);
+            expect(difference / total).toBeLessThan(0.05);
         });
 
         it('should not error when destroyed while its texture is generating', async () =>

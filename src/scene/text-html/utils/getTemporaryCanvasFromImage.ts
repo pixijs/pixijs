@@ -12,18 +12,12 @@ import type { CanvasAndContext } from '../../../rendering/renderers/shared/textu
  * Remember to return this canvas is immediately to the CanvasPool for reuse when you are done with it.
  * (eg upload it to the GPU!)
  * @param image - The image to convert to a canvas.
- * @param resolution - The resolution of the canvas.
  * @internal
  */
-export function getTemporaryCanvasFromImage(image: ImageLike, resolution: number): CanvasAndContext
+export function getTemporaryCanvasFromImage(image: ImageLike): CanvasAndContext
 {
-    // Get an optimal canvas and context from the CanvasPool, based on the
-    // dimensions of the image and the desired resolution.
-    const canvasAndContext = CanvasPool.getOptimalCanvasAndContext(
-        image.width,
-        image.height,
-        resolution
-    );
+    // The size of the image is already in real pixels, so the canvas needs no resolution.
+    const canvasAndContext = CanvasPool.getOptimalCanvasAndContext(image.width, image.height);
 
     // Clear the context of the canvas, and draw the image onto it.
     const { context } = canvasAndContext;
