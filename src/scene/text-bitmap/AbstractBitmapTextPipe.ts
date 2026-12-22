@@ -41,6 +41,8 @@ export abstract class AbstractBitmapTextPipe implements RenderPipe<BitmapText>
 
     public validateRenderable(bitmapText: BitmapText): boolean
     {
+        if (bitmapText._didTextUpdate) return true;
+
         const graphicsRenderable = this._getGpuBitmapText(bitmapText);
 
         return this._renderer.renderPipes.graphics.validateRenderable(graphicsRenderable);

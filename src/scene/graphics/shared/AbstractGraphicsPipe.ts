@@ -107,7 +107,8 @@ export abstract class AbstractGraphicsPipe<TBatchable extends PipeBatchable> imp
         // assume context is dirty..
         const context = graphics.context;
 
-        const wasBatched = !!graphics._gpuData;
+        const gpuData = graphics._gpuData[this.renderer.uid] as GraphicsGpuData<TBatchable>;
+        const wasBatched = !!gpuData?.batched;
 
         const gpuContext = this._contextSystem.updateGpuContext(context);
 
@@ -131,6 +132,8 @@ export abstract class AbstractGraphicsPipe<TBatchable extends PipeBatchable> imp
         {
             this._rebuild(graphics);
         }
+
+        this._getGpuDataForRenderable(graphics).batched = gpuContext.isBatchable;
 
         if (gpuContext.isBatchable)
         {
