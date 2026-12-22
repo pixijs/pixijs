@@ -138,6 +138,28 @@ function stencilMaskSuite(
         expect(pixelAt(renderer, textureB, 24, 16)[0]).toBe(0);
     });
 
+    it('should move a mask shared by non-adjacent containers in all of them', () =>
+    {
+        const stage = new Container();
+        const mask = new Graphics().rect(0, 0, 8, 32).fill(0xffffff);
+        const left = new Graphics().rect(0, 0, 32, 16).fill(0xff0000);
+        const between = new Graphics().rect(0, 0, 1, 1).fill(0x00ff00);
+        const right = new Graphics().rect(0, 16, 32, 16).fill(0x0000ff);
+
+        left.mask = mask;
+        right.mask = mask;
+        stage.addChild(mask, left, between, right);
+
+        renderer.render({ container: stage, target: textureA });
+        mask.x = 16;
+        renderer.render({ container: stage, target: textureA });
+
+        expect(pixelAt(renderer, textureA, 4, 8)[3]).toBe(0);
+        expect(pixelAt(renderer, textureA, 4, 24)[3]).toBe(0);
+        expect(pixelAt(renderer, textureA, 20, 8)).toEqual([255, 0, 0, 255]);
+        expect(pixelAt(renderer, textureA, 20, 24)).toEqual([0, 0, 255, 255]);
+    });
+
     it('should free the tracked state with the backend object when a caller-owned target is destroyed', () =>
     {
         const target = createRenderTarget();

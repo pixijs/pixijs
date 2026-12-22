@@ -31,6 +31,13 @@ export class StencilMaskPipe implements InstructionPipe<StencilMaskInstruction>
         instructionsLength: number,
     }>();
 
+    /** where each mask container was last collected, so later pushes can replay it */
+    private _collected = new WeakMap<Container, {
+        begin: StencilMaskInstruction,
+        start: number,
+        length: number,
+    }>();
+
     constructor(renderer: Renderer)
     {
         this._renderer = renderer;
@@ -46,17 +53,17 @@ export class StencilMaskPipe implements InstructionPipe<StencilMaskInstruction>
 
         renderer.renderPipes.blendMode.setBlendMode(effect.mask as Renderable, 'none', instructionSet);
 
-        instructionSet.add({
+        const begin = {
             renderPipeId: 'stencilMask',
             action: 'pushMaskBegin',
             mask,
             inverse: _container._maskOptions.inverse,
             canBundle: false,
-        } as StencilMaskInstruction);
+        } as StencilMaskInstruction;
+
+        instructionSet.add(begin);
 
         const maskContainer = effect.mask;
-
-        maskContainer.includeInBuild = true;
 
         if (!this._maskHash.has(effect))
         {
@@ -70,15 +77,41 @@ export class StencilMaskPipe implements InstructionPipe<StencilMaskInstruction>
 
         maskData.instructionsStart = instructionSet.instructionSize;
 
-        maskContainer.collectRenderables(
-            instructionSet,
-            renderer,
-            null
-        );
+        const previous = this._collected.get(maskContainer);
 
-        maskContainer.includeInBuild = false;
+        // a batched element only remembers where it was packed last, so collecting a mask twice
+        // would leave the first copy stale when it moves. Replay the instructions from this build instead.
+        if (previous
+            && previous.start <= instructionSet.instructionSize
+            && instructionSet.instructions[previous.start - 1] === previous.begin)
+        {
+            for (let i = 0; i < previous.length; i++)
+            {
+                const instruction = instructionSet.instructions[previous.start + i];
 
-        renderer.renderPipes.batch.break(instructionSet);
+                instructionSet.instructions[instructionSet.instructionSize++] = instruction;
+            }
+        }
+        else
+        {
+            maskContainer.includeInBuild = true;
+
+            maskContainer.collectRenderables(
+                instructionSet,
+                renderer,
+                null
+            );
+
+            maskContainer.includeInBuild = false;
+
+            renderer.renderPipes.batch.break(instructionSet);
+
+            this._collected.set(maskContainer, {
+                begin,
+                start: maskData.instructionsStart,
+                length: instructionSet.instructionSize - maskData.instructionsStart,
+            });
+        }
 
         instructionSet.add({
             renderPipeId: 'stencilMask',
@@ -196,5 +229,6 @@ export class StencilMaskPipe implements InstructionPipe<StencilMaskInstruction>
     {
         this._renderer = null;
         this._maskHash = null;
+        this._collected = null;
     }
 }
