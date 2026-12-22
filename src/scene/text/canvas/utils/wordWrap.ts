@@ -158,6 +158,13 @@ export function wordWrap(
                 width = 0;
             }
 
+            // a space that doesn't fit only marks where the line breaks
+            if (isBreakingSpace(token))
+            {
+                canPrependSpaces = false;
+                continue;
+            }
+
             // break large word over multiple lines
             if (canBreakWordsFn(token, style.breakWords))
             {
@@ -169,7 +176,8 @@ export function wordWrap(
                 {
                     const characterWidth = getFromCache(char, letterSpacing, cache, context, measureTextFn);
 
-                    if (characterWidth + width > wordWrapWidth)
+                    // a character wider than the bounds stays on the line it starts
+                    if (line !== '' && characterWidth + width > wordWrapWidth)
                     {
                         linesArray.push(trimRight(line));
                         canPrependSpaces = false;

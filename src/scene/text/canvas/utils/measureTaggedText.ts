@@ -448,6 +448,13 @@ export function wordWrapTaggedLines(
                     startNewLine();
                 }
 
+                // A space that doesn't fit only marks where the line breaks
+                if (isBreakingSpace(token))
+                {
+                    canPrependSpaces = false;
+                    continue;
+                }
+
                 // Break the long word group if allowed
                 if (breakWords)
                 {
@@ -470,8 +477,9 @@ export function wordWrapTaggedLines(
                         {
                             const charWidth = measureTokenWidth(char, groupStyle);
 
+                            // A character wider than the bounds stays on the line it starts
                             // eslint-disable-next-line max-depth
-                            if (charWidth + currentWidth > adjustedWrapWidth)
+                            if (currentWidth > 0 && charWidth + currentWidth > adjustedWrapWidth)
                             {
                                 startNewLine();
                             }
