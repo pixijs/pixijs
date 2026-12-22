@@ -564,6 +564,32 @@ describe('AnimatedSprite', () =>
         });
     });
 
+    describe('.update()', () =>
+    {
+        it('should not hang when playing backwards through frames with durations', () =>
+        {
+            const frames = [
+                { texture: new Texture(), time: 50 },
+                { texture: new Texture(), time: 50 },
+                { texture: new Texture(), time: 50 },
+            ];
+            const sprite = new AnimatedSprite(frames, false);
+
+            sprite.animationSpeed = -1;
+            sprite.gotoAndPlay(2);
+
+            // the third update lands exactly on a frame boundary
+            for (let i = 0; i < 4; i++)
+            {
+                sprite.update(ticker1);
+            }
+
+            expect(sprite.currentFrame).toEqual(0);
+
+            sprite.destroy();
+        });
+    });
+
     describe('.destroy()', () =>
     {
         it('should destroy all textures', () =>
