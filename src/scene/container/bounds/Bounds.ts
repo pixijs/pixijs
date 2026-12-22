@@ -415,6 +415,11 @@ export class Bounds
      */
     public addBounds(bounds: BoundsData, matrix?: Matrix)
     {
+        // Empty bounds (e.g. from an empty geometry) have min > max and must not
+        // expand this bounds; their corners would otherwise become NaN/Infinity
+        // once transformed by a matrix.
+        if (bounds.minX > bounds.maxX || bounds.minY > bounds.maxY) return;
+
         this.addFrame(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY, matrix);
     }
 

@@ -1,4 +1,6 @@
 import { Graphics } from '../../graphics/shared/Graphics';
+import { Mesh } from '../../mesh/shared/Mesh';
+import { MeshGeometry } from '../../mesh/shared/MeshGeometry';
 import { Sprite } from '../../sprite/Sprite';
 import { Bounds } from '../bounds/Bounds';
 import { getLocalBounds } from '../bounds/getLocalBounds';
@@ -504,5 +506,39 @@ describe('getLocalBounds', () =>
         expect(Number.isFinite(bounds.minY)).toBe(true);
         expect(Number.isFinite(bounds.maxX)).toBe(true);
         expect(Number.isFinite(bounds.maxY)).toBe(true);
+    });
+
+    it('should not return Infinity bounds when a rotated child contains an empty Mesh', async () =>
+    {
+        const parent = new Container({ label: 'parent' });
+
+        const rotatedChild = new Container({ label: 'rotatedChild' });
+
+        rotatedChild.rotation = Math.PI / 4;
+
+        const emptyMesh = new Mesh({
+            geometry: new MeshGeometry({
+                positions: new Float32Array(0),
+                uvs: new Float32Array(0),
+                indices: new Uint32Array(0),
+            }),
+        });
+        const child = new DummyView({ label: 'child' });
+
+        rotatedChild.addChild(emptyMesh);
+        rotatedChild.addChild(child);
+
+        parent.addChild(rotatedChild);
+
+        const bounds = getLocalBounds(parent, new Bounds());
+
+        expect(Number.isFinite(bounds.minX)).toBe(true);
+        expect(Number.isFinite(bounds.minY)).toBe(true);
+        expect(Number.isFinite(bounds.maxX)).toBe(true);
+        expect(Number.isFinite(bounds.maxY)).toBe(true);
+        expect(bounds.minX).toBeCloseTo(-100 * Math.SQRT1_2);
+        expect(bounds.minY).toBeCloseTo(0);
+        expect(bounds.maxX).toBeCloseTo(100 * Math.SQRT1_2);
+        expect(bounds.maxY).toBeCloseTo(200 * Math.SQRT1_2);
     });
 });
