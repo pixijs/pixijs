@@ -375,6 +375,11 @@ export class Polygon implements ShapePrimitive
 
         const points = this.points;
 
+        if (points.length === 0)
+        {
+            return out.set(0, 0, 0, 0);
+        }
+
         let minX = Infinity;
         let maxX = -Infinity;
 
