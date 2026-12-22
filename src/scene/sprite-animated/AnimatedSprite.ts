@@ -660,16 +660,15 @@ export class AnimatedSprite extends Sprite
                 lag += this._durations[this.currentFrame];
             }
 
-            const sign = Math.sign(this.animationSpeed * deltaTime);
-
             // Floor the current time to get a whole number frame.
             this._currentTime = Math.floor(this._currentTime);
 
             // Adjust the current time and the lag until the lag is less than the current frame's duration.
+            // Always step forward: when playing backwards, rounding can leave the lag equal to the duration.
             while (lag >= this._durations[this.currentFrame])
             {
-                lag -= this._durations[this.currentFrame] * sign;
-                this._currentTime += sign;
+                lag -= this._durations[this.currentFrame];
+                this._currentTime++;
             }
 
             // Adjust the current time based on the lag and current frame's duration.
