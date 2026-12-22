@@ -2,9 +2,9 @@ import type { TextureUpdateOptions } from '../sources/TextureSource';
 import type { TexelBox } from './getTexelRangeBoxes';
 
 /**
- * Turns the options of a {@link TextureSource#update} call into the box of texels to upload: fills in the defaults,
+ * Turns the part of a texture to update into the box of texels to upload: fills in the defaults,
  * rounds outwards to whole texels so no change is cut off, and clamps to the texture.
- * @param options - the options passed to `update`, or null for a whole 2D texture
+ * @param options - the part to update, or null for a whole 2D texture
  * @param width - texture width in texels
  * @param height - texture height in texels
  * @param depthOrArrayLayers - slices of a 3D texture or layers of a 2D array, 1 for a 2D texture

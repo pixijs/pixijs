@@ -162,7 +162,7 @@ A filter is a shader drawn over a container's rendered output: `Filter.from({ gl
 
 Read [custom-rendering/advanced-gpu.md](custom-rendering/advanced-gpu.md) when the task needs one of these:
 
-- **Partial uploads**: `buffer.update(sizeInBytes, offsetInBytes)`; `source.update({ x, y, width, height, layer, depth })` for part of an array or canvas texture; `bufferImageSource.update(startTexel, endTexel)`.
+- **Partial uploads**: `buffer.update(sizeInBytes, offsetInBytes)`; `source.updateFrame({ x, y, width, height, layer, depth })` for a rectangle of an array or canvas texture; `bufferImageSource.update(startTexel, endTexel)` for a run of values.
 - **Vertex/index counts, winding, culling**: `geometry.vertexCount` (replaces the deprecated `getSize()`), `geometry.indexCount` with `batchMode`, `state.clockwiseFrontFace`, `cullMode`.
 - **WGSL override constants** (WebGPU): `Shader.from({ gpu, resources, overrides: { STEPS: 8 } })`.
 - **Custom bind group layouts** (WebGPU): `gpuLayout` from `generateGpuLayoutGroups(extractStructAndGroups(source))`.

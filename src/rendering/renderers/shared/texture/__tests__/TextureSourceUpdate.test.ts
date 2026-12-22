@@ -131,10 +131,10 @@ const backends = [
     { name: 'WebGPU', getRenderer: () => getWebGPURenderer(), describe: describeLocalOnly },
 ];
 
-backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.update on ${name}`, () =>
+backends.forEach(({ name, getRenderer, describe }) => describe(`updateFrame on ${name}`, () =>
 {
     const isWebGL1 = name === 'WebGL1';
-    // what reaches the GPU when PART is updated
+    // what reaches the GPU when the frame is PART
     const bufferTexels = isWebGL1 ? PART_ROW : PART_TEXELS;
     const canvasTexels = isWebGL1 ? ALL_TEXELS : PART_TEXELS;
 
@@ -186,7 +186,7 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
         return { data, source };
     }
 
-    // the same texels at resolution 2: the options stay in real pixels
+    // the same texels at resolution 2: the frame stays in real pixels
     describe.each([1, 2])('at resolution %i', (resolution) =>
     {
         const size = { width: SIZE / resolution, height: SIZE / resolution, resolution };
@@ -197,7 +197,7 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
 
             renderer.texture.initSource(source);
             paintBuffer(data);
-            source.update(PART);
+            source.updateFrame(PART);
 
             expect(paintedTexels(await readTexels(source))).toEqual(bufferTexels);
 
@@ -213,7 +213,7 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
 
             renderer.texture.initSource(source);
             paint();
-            source.update(PART);
+            source.updateFrame(PART);
 
             expect(paintedTexels(await readTexels(source))).toEqual(canvasTexels);
 
@@ -238,7 +238,7 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
 
             for (const source of [buffer, canvasSource])
             {
-                source.update(PART);
+                source.updateFrame(PART);
                 const part = await readTexels(source);
 
                 source.update();
@@ -250,14 +250,14 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
         }
     );
 
-    it('should keep every part when update is called several times before a draw', async () =>
+    it('should keep every part when it is called several times before a draw, also next to a texel range', async () =>
     {
         const { data, source } = createBufferSource();
 
         renderer.texture.initSource(source);
         paintBuffer(data);
-        source.update({ y: 0, height: 1 });
-        source.update({ y: 2, height: 1 });
+        source.updateFrame({ y: 0, height: 1 });
+        source.updateFrame({ y: 2, height: 1 });
         source.update(4, 5);
 
         expect(paintedTexels(await readTexels(source))).toEqual([0, 1, 2, 3, 4, 8, 9, 10, 11]);
@@ -271,8 +271,8 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
 
         paintBuffer(data);
         paint();
-        source.update(PART);
-        canvasSource.update(PART);
+        source.updateFrame(PART);
+        canvasSource.updateFrame(PART);
 
         expect(paintedTexels(await readTexels(source))).toEqual(ALL_TEXELS);
         expect(paintedTexels(await readTexels(canvasSource))).toEqual(ALL_TEXELS);
@@ -286,7 +286,7 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
         renderer.texture.initSource(source);
         canvas.width = canvas.height = SIZE;
         paint();
-        source.update(PART);
+        source.updateFrame(PART);
 
         expect(paintedTexels(await readTexels(source))).toEqual(ALL_TEXELS);
     });
@@ -301,8 +301,8 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
         renderer.texture.initSource(canvasSource);
         paintBuffer(data);
         paint();
-        source.update(PART);
-        canvasSource.update(PART);
+        source.updateFrame(PART);
+        canvasSource.updateFrame(PART);
 
         await ('gl' in renderer ? loseAndRestoreContext(renderer) : loseAndRestoreDevice(renderer));
 
@@ -316,8 +316,8 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
 
         renderer.texture.initSource(source);
         paintBuffer(data);
-        source.update({ x: SIZE });
-        source.update({ layer: 1 });
+        source.updateFrame({ x: SIZE });
+        source.updateFrame({ layer: 1 });
 
         expect(paintedTexels(await readTexels(source))).toEqual([]);
     });
@@ -331,7 +331,7 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
         renderer.texture.initSource(source);
         paint();
         paintBuffer(data);
-        source.update(PART);
+        source.updateFrame(PART);
 
         const expected = Array.from({ length: 4 }, (_, i) => color(i));
         const buffer = new BufferImageSource({ resource: data, width: 2, height: 2, format: 'rgba8unorm' });
@@ -354,7 +354,7 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
 
         renderer.texture.initSource(source);
         paintTop();
-        top.update(PART);
+        top.updateFrame(PART);
 
         expect(paintedTexels(await readTexels(source, 2))).toEqual(canvasTexels);
         expect(paintedTexels(await readTexels(source, 3))).toEqual([]);
@@ -379,7 +379,7 @@ backends.forEach(({ name, getRenderer, describe }) => describe(`TextureSource.up
 
                 renderer.texture.initSource(source);
                 paintBuffer(data);
-                source.update(part);
+                source.updateFrame(part);
 
                 const uploaded: number[][] = [];
 

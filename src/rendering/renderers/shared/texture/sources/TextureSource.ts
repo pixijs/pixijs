@@ -169,10 +169,12 @@ export type TextureShapeOptions =
     };
 
 /**
- * The part of a texture that {@link TextureSource#update} sends to the GPU. Every field is optional.
+ * The part of a texture that {@link BufferImageSource#updateFrame} and {@link CanvasSource#updateFrame} send to the
+ * GPU. Every field is optional.
  *
  * `x`, `y`, `width` and `height` are real pixels, the ones the canvas or the array holds, so `resolution` doesn't
- * scale them. Fractions round outwards and anything outside the texture is ignored.
+ * scale them. {@link Texture#frame} is divided by `resolution`, so multiply it by `source.resolution` to use it here.
+ * Fractions round outwards and anything outside the texture is ignored.
  * @category rendering
  * @advanced
  */
@@ -367,7 +369,7 @@ export class TextureSource<T extends Record<string, any> = any> extends EventEmi
     public storage = false;
 
     /**
-     * The part of the texture the current {@link TextureSource#update} call uploads, null for all of it.
+     * The part of the texture that the current update uploads, null for all of it.
      * @internal
      */
     public _updateOptions: TextureUpdateOptions | null = null;
@@ -588,29 +590,18 @@ export class TextureSource<T extends Record<string, any> = any> extends EventEmi
         this.emit('styleChange', this);
     }
 
+    /** call this if you have modified the texture outside of the constructor */
+    public update()
+    {
+        this._updatePart(null);
+    }
+
     /**
-     * Uploads the resource to the GPU again. Call this after you change its pixels, for example after drawing into
-     * a canvas.
-     *
-     * Pass the part you changed to send only that. Arrays ({@link BufferImageSource}), canvases and images can send a
-     * part; other sources, and canvases and images on WebGL1, send everything. With `autoGenerateMipmaps`, every call
-     * also rebuilds all the mipmaps.
-     *
-     * The upload happens during this call, on every renderer that already holds the texture, so you can call `update`
-     * several times and nothing is lost. A renderer that doesn't hold the texture yet, or lost it with its context,
-     * uploads the whole resource the next time it needs it.
-     * @example
-     * ```ts
-     * const source = new CanvasSource({ resource: canvas });
-     *
-     * context.fillRect(20, 40, 64, 32);
-     *
-     * source.update({ x: 20, y: 40, width: 64, height: 32 }); // only that rectangle
-     * source.update(); // the whole canvas
-     * ```
-     * @param options - the part to upload, everything when left out
+     * Uploads part of the resource, or all of it when the resource changed size.
+     * @param options - the part to upload, null for all of it
+     * @internal
      */
-    public update(options?: TextureUpdateOptions): void
+    public _updatePart(options: TextureUpdateOptions | null): void
     {
         // update resource...
         if (this.resource)
@@ -624,7 +615,7 @@ export class TextureSource<T extends Record<string, any> = any> extends EventEmi
             if (didResize) return;
         }
 
-        this._updateOptions = options ?? null;
+        this._updateOptions = options;
         this.emit('update', this);
         this._updateOptions = null;
     }

@@ -32,6 +32,6 @@ canvas.getContext("2d")!.fillRect(0, 0, 10, 10);
 sprite.texture.source.update();
 ```
 
-To upload only the part you drew, pass it in canvas pixels: `update({ x: 0, y: 0, width: 10, height: 10 })`. See [partial texture uploads](../custom-rendering/advanced-gpu.md#partial-texture-uploads).
+To upload only the part you drew, call `updateFrame({ x: 0, y: 0, width: 10, height: 10 })` on the `CanvasSource`, in canvas pixels. It isn't always faster for a canvas; see [partial texture uploads](../custom-rendering/advanced-gpu.md#partial-texture-uploads).
 
 A video is loaded with `await Assets.load('clip.mp4')` and the returned texture passed to `new Sprite(texture)`; on mobile, start playback from a user gesture to satisfy autoplay policies ([video](../assets/video.md)).
