@@ -141,6 +141,13 @@ describe('CanvasTextMetrics', () =>
             });
         });
 
+        it('should not add an empty line for a space that is wider than wordWrapWidth', () =>
+        {
+            const style = new TextStyle({ ...defaultStyle, breakWords: false, wordWrapWidth: 1 });
+
+            expect(CanvasTextMetrics.measureText('ab cd', style).lines).toEqual(['ab', 'cd']);
+        });
+
         it('should be able to override wordWrap to false in measureText', () =>
         {
             const metrics = CanvasTextMetrics.measureText(longText, new TextStyle(defaultStyle), undefined, false);
@@ -208,6 +215,16 @@ describe('CanvasTextMetrics', () =>
             const lines = metrics.lines.reduce((accumulator, line) => accumulator + line);
 
             expect(lines).toEqual(integrityText);
+        });
+
+        it('should not add empty lines when a character is wider than wordWrapWidth', () =>
+        {
+            const style = new TextStyle({ ...defaultStyle, breakWords: true, wordWrapWidth: 1 });
+
+            expect(CanvasTextMetrics.measureText('abc', style).lines).toEqual(['a', 'b', 'c']);
+            expect(CanvasTextMetrics.measureText('ab cd', style).lines).toEqual(['a', 'b', 'c', 'd']);
+            // empty lines that are in the text are kept
+            expect(CanvasTextMetrics.measureText('a\n\nb', style).lines).toEqual(['a', '', 'b']);
         });
 
         // ticket: https://github.com/orgs/pixijs/projects/2/views/4?pane=issue&itemId=46583734

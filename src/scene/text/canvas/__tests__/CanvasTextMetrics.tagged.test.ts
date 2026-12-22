@@ -287,6 +287,27 @@ describe('CanvasTextMetrics tagged text', () =>
             expect(measured.lines.join('')).toBe('Supercalifragilisticexpialidocious');
         });
 
+        it.each([
+            [true, ['a', 'b', 'c', 'd']],
+            [false, ['ab', 'cd']],
+        ])('should not add empty lines when wordWrapWidth is tiny and breakWords is %s', (breakWords, lines) =>
+        {
+            const style = new TextStyle({
+                fontSize: 24,
+                fontFamily: 'Arial',
+                wordWrap: true,
+                wordWrapWidth: 1, // Narrower than any character or space
+                breakWords,
+                tagStyles: {
+                    red: { fill: 'red' },
+                },
+            });
+
+            const measured = CanvasTextMetrics.measureText('<red>ab</red> cd', style);
+
+            expect(measured.lines).toEqual(lines);
+        });
+
         it('should maintain line metrics across wrapped lines', () =>
         {
             const style = new TextStyle({
