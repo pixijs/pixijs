@@ -8,7 +8,7 @@ import { multiplyHexColors } from '../../container/utils/multiplyHexColors';
 import { buildLine } from '../shared/buildCommands/buildLine';
 import { FillGradient } from '../shared/fill/FillGradient';
 import { FillPattern } from '../shared/fill/FillPattern';
-import { shapeBuilders } from '../shared/utils/buildContextBatches';
+import { getStrokeShapes, shapeBuilders } from '../shared/utils/buildContextBatches';
 import { generateTextureMatrix as generateTextureFillMatrix } from '../shared/utils/generateTextureFillMatrix';
 
 import type { ShapePrimitive } from '../../../maths/shapes/ShapePrimitive';
@@ -446,7 +446,7 @@ export class CanvasGraphicsAdaptor implements GraphicsAdaptor
                 context.miterLimit = strokeStyle.miterLimit;
             }
 
-            const shapePrimitives = shapePath.shapePrimitives;
+            const shapePrimitives = isStroke ? getStrokeShapes(shapePath, data.hole) : shapePath.shapePrimitives;
 
             if (!isStroke && data.hole?.shapePath?.shapePrimitives?.length)
             {

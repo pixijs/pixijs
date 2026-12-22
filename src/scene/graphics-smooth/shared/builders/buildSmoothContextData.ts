@@ -6,7 +6,7 @@ import { transformVertices } from '../../../../rendering/renderers/shared/geomet
 import { Texture } from '../../../../rendering/renderers/shared/texture/Texture';
 import { BigPool } from '../../../../utils/pool/PoolGroup';
 import { closePointEps } from '../../../graphics/shared/const';
-import { shapeBuilders } from '../../../graphics/shared/utils/buildContextBatches';
+import { getStrokeShapes, shapeBuilders } from '../../../graphics/shared/utils/buildContextBatches';
 import { generateTextureMatrix } from '../../../graphics/shared/utils/generateTextureFillMatrix';
 import { BatchableSmoothGraphics } from '../BatchableSmoothGraphics';
 import { SmoothBuildData } from '../SmoothBuildData';
@@ -99,12 +99,9 @@ export function buildSmoothContextData(
 
         // same semantics as buildContextBatches: holes are cut from the last primitive,
         // and stroking a path with holes also strokes the outline of the holes
-        if (isStroke && hole)
-        {
-            addShapePath(hole.shapePath.shapePrimitives, style, true, null, batches);
-        }
+        const primitives = isStroke ? getStrokeShapes(shapePath, hole) : shapePath.shapePrimitives;
 
-        addShapePath(shapePath.shapePrimitives, style, isStroke, hole?.shapePath.shapePrimitives, batches);
+        addShapePath(primitives, style, isStroke, hole?.shapePath.shapePrimitives, batches);
     }
 }
 

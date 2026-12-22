@@ -21,6 +21,7 @@ import type { ShapeBuildCommand } from '../buildCommands/ShapeBuildCommand';
 import type { ConvertedFillStyle, ConvertedStrokeStyle } from '../FillTypes';
 import type { GraphicsContext, TextureInstruction } from '../GraphicsContext';
 import type { GpuGraphicsContext } from '../GraphicsContextSystem';
+import type { GraphicsPath } from '../path/GraphicsPath';
 import type { ShapePath, ShapePrimitiveWithHoles } from '../path/ShapePath';
 
 /**
@@ -71,20 +72,37 @@ export function buildContextBatches(context: GraphicsContext, gpuContext: GpuGra
 
             const hole = instruction.data.hole;
 
-            if (isStroke && hole)
-            {
-                addShapePathToGeometryData(hole.shapePath, style, true, batches, geometryData);
-            }
-
             if (hole)
             {
                 // add the holes to the last shape primitive
                 shapePath.shapePrimitives[shapePath.shapePrimitives.length - 1].holes = hole.shapePath.shapePrimitives;
             }
 
-            addShapePathToGeometryData(shapePath, style, isStroke, batches, geometryData);
+            const shapes = isStroke ? getStrokeShapes(shapePath, hole) : shapePath.shapePrimitives;
+
+            addShapesToGeometryData(shapes, style, isStroke, batches, geometryData);
         }
     }
+}
+
+/**
+ * Gets every shape to outline when stroking a path: the holes made with `cut()`, then the shapes of
+ * the path, each followed by the holes that were found inside it.
+ * @param shapePath - The path to stroke
+ * @param hole - The holes made with `cut()`
+ * @returns The shapes to outline
+ * @internal
+ */
+export function getStrokeShapes(shapePath: ShapePath, hole?: GraphicsPath): ShapePrimitiveWithHoles[]
+{
+    const shapes = hole
+        ? [...hole.shapePath.shapePrimitives, ...shapePath.shapePrimitives]
+        : shapePath.shapePrimitives;
+
+    // the canvas renderer calls this every frame, so don't copy the list when there is nothing to add
+    if (!shapes.some((shape) => shape.innerHoles)) return shapes;
+
+    return shapes.flatMap((shape) => (shape.innerHoles ? [shape, ...shape.innerHoles] : shape));
 }
 
 function addTextureToGeometryData(
@@ -155,8 +173,8 @@ function addTextureToGeometryData(
     batches.push(graphicsBatch);
 }
 
-function addShapePathToGeometryData(
-    shapePath: ShapePath,
+function addShapesToGeometryData(
+    shapes: ShapePrimitiveWithHoles[],
     style: ConvertedFillStyle | ConvertedStrokeStyle,
     isStroke: boolean,
     batches: BatchableGraphics[],
@@ -169,7 +187,7 @@ function addShapePathToGeometryData(
 {
     const { vertices, uvs, indices } = geometryData;
 
-    shapePath.shapePrimitives.forEach(({ shape, transform: matrix, holes }) =>
+    shapes.forEach(({ shape, transform: matrix, holes }) =>
     {
         const points: number[] = [];
         const build = shapeBuilders[shape.type];

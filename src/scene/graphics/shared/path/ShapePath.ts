@@ -30,6 +30,12 @@ export type ShapePrimitiveWithHoles = {
     shape: ShapePrimitive,
     transform?: Matrix,
     holes?: ShapePrimitiveWithHoles[]
+    /**
+     * The holes that were found inside the shape, which a stroke outlines too.
+     * Unlike `holes`, these are never replaced by the holes of `cut()`.
+     * @internal
+     */
+    innerHoles?: ShapePrimitiveWithHoles[]
 };
 
 /**
@@ -302,6 +308,7 @@ export class ShapePath
                     {
                         // Initialize holes array only when needed
                         mainShape.holes ||= [];
+                        mainShape.innerHoles = mainShape.holes;
                         mainShape.holes.push(shapePrimitive);
 
                         // Remove the hole by moving elements left
