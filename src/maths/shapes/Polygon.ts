@@ -11,6 +11,40 @@ let tempRect: Rectangle;
 let tempRect2: Rectangle;
 
 /**
+ * Finds the side of the stroke that fills the corner at the end of an edge. Only the outer side of a
+ * corner has a gap between the two edges, and the join fills it.
+ * @param points - Flat array of point coordinates
+ * @param index - Index of the first coordinate of the edge that ends in the corner
+ * @param x - X coordinate of a point past the end of the edge
+ * @param y - Y coordinate of a point past the end of the edge
+ * @returns 1 or -1 for the side of the edge, 0 if the point is not in the gap
+ */
+function getCornerSide(points: number[], index: number, x: number, y: number): number
+{
+    const length = points.length;
+    const cornerX = points[(index + 2) % length];
+    const cornerY = points[(index + 3) % length];
+    const edgeX = cornerX - points[index];
+    const edgeY = cornerY - points[index + 1];
+
+    // skip repeated points, for example when the last point is the same as the first
+    for (let i = index + 4; i < index + length; i += 2)
+    {
+        const nextX = points[i % length] - cornerX;
+        const nextY = points[(i + 1) % length] - cornerY;
+
+        if (nextX === 0 && nextY === 0) continue;
+
+        // the next edge covers this point itself
+        if (((x - cornerX) * nextX) + ((y - cornerY) * nextY) >= 0) return 0;
+
+        return (edgeX * nextY) - (edgeY * nextX) > 0 ? -1 : 1;
+    }
+
+    return 0;
+}
+
+/**
  * A class to define a shape via user defined coordinates.
  * Used for creating complex shapes and hit areas with custom points.
  * @example
@@ -340,7 +374,25 @@ export class Polygon implements ShapePrimitive
 
             const distanceSquared = squaredDistanceToLineSegment(x, y, x1, y1, x2, y2);
 
-            const sign = Math.sign(((x2 - x1) * (y - y1)) - ((y2 - y1) * (x - x1)));
+            let sign = Math.sign(((x2 - x1) * (y - y1)) - ((y2 - y1) * (x - x1)));
+
+            // the sides only differ when the stroke is not centered
+            if (alignment !== 0.5)
+            {
+                // a repeated point has no sides
+                if (x1 === x2 && y1 === y2) continue;
+
+                // before the start of the edge, the end of the previous edge covers the corner
+                if ((this.closePath || i > 0) && ((x - x1) * (x2 - x1)) + ((y - y1) * (y2 - y1)) < 0) continue;
+
+                if ((this.closePath || i + 2 < iterationLength) && ((x - x2) * (x2 - x1)) + ((y - y2) * (y2 - y1)) > 0)
+                {
+                    const cornerSide = getCornerSide(points, i, x, y);
+
+                    if (cornerSide === 0) continue;
+                    sign = cornerSide;
+                }
+            }
 
             if (distanceSquared <= (sign < 0 ? outerWidthSquared : innerWidthSquared))
             {
