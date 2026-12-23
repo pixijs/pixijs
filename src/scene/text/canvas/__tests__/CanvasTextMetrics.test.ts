@@ -1,5 +1,5 @@
 import '~/environment-browser/browserAll';
-import { TextStyle } from '../../TextStyle';
+import { TextStyle, type TextStyleOptions } from '../../TextStyle';
 import { CanvasTextMetrics } from '../CanvasTextMetrics';
 
 describe('CanvasTextMetrics', () =>
@@ -294,6 +294,41 @@ describe('CanvasTextMetrics', () =>
 
             // The word should be on its own line without breaking
             expect(metrics.lines.some((line) => line.includes('Supercalifragilisticexpialidocious'))).toBe(true);
+        });
+
+        describe('newline after a wrapped line', () =>
+        {
+            const longWord = 'Supercalifragilisticexpialidocious';
+            const getLines = (text: string, options: TextStyleOptions = {}) =>
+                CanvasTextMetrics.measureText(text, new TextStyle({
+                    fontSize: 24,
+                    fontFamily: 'Arial',
+                    wordWrap: true,
+                    wordWrapWidth: 80,
+                    ...options
+                })).lines;
+
+            it.each(['pre', 'pre-line'] as const)('should not add an empty line after a long word with %s', (whiteSpace) =>
+            {
+                expect(getLines(`${longWord}\nab`, { whiteSpace })).toEqual([longWord, 'ab']);
+                expect(getLines(`${longWord} \nab`, { whiteSpace })).toEqual([longWord, 'ab']);
+            });
+
+            it('should not add an empty line when the space before the newline is wrapped', () =>
+            {
+                const wordWrapWidth = CanvasTextMetrics.measureText('hello', new TextStyle({
+                    fontSize: 24,
+                    fontFamily: 'Arial'
+                })).width + 1;
+
+                expect(getLines('hello \nab', { wordWrapWidth })).toEqual(['hello', 'ab']);
+            });
+
+            it('should keep empty lines that are in the text', () =>
+            {
+                expect(getLines(`${longWord}\n\nab`)).toEqual([longWord, '', 'ab']);
+                expect(getLines(`\n${longWord}\nab\n\ncd`)).toEqual(['', longWord, 'ab', '', 'cd']);
+            });
         });
 
         it('should handle whiteSpace normal mode', () =>

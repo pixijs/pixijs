@@ -96,6 +96,9 @@ export function wordWrap(
     // whether or not spaces may be added to the beginning of lines
     let canPrependSpaces = !shouldCollapseSpaces;
 
+    // whether the current line is empty only because the previous one was wrapped
+    let isLineAfterWrap = false;
+
     // There is letterSpacing after every char except the last one
     // t_h_i_s_' '_i_s_' '_a_n_' '_e_x_a_m_p_l_e_' '_!
     // so for convenience the above needs to be compared to width + 1 extra letterSpace
@@ -118,7 +121,12 @@ export function wordWrap(
             // keep the new line
             if (!shouldCollapseNewlines)
             {
-                linesArray.push(trimRight(line));
+                // a new line right after a wrap ends the wrapped line, it doesn't add an empty one
+                if (line !== '' || !isLineAfterWrap)
+                {
+                    linesArray.push(trimRight(line));
+                }
+                isLineAfterWrap = false;
                 canPrependSpaces = !shouldCollapseSpaces;
                 line = '';
                 width = 0;
@@ -196,6 +204,7 @@ export function wordWrap(
 
                 // give it its own line
                 linesArray.push(trimRight(token));
+                isLineAfterWrap = true;
                 canPrependSpaces = false;
                 line = '';
                 width = 0;
@@ -214,6 +223,7 @@ export function wordWrap(
 
                 // add a new line
                 linesArray.push(trimRight(line));
+                isLineAfterWrap = true;
 
                 // start a new line
                 line = '';
