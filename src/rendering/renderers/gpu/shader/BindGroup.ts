@@ -352,10 +352,16 @@ export class BindGroup
     /** The binding numbers {@link BindGroup#_touch} stamps, see {@link BindGroup#_touchKeysValue}. */
     private get _touchKeys(): number[]
     {
-        this._touchKeysValue ??= this._resourceKeys.filter((index) =>
-            this.resources[index]?._resourceType !== 'textureSampler');
+        // built in its own method: a closure in this getter would allocate on every call, cached or not
+        this._touchKeysValue ??= this._buildTouchKeys();
 
         return this._touchKeysValue;
+    }
+
+    private _buildTouchKeys(): number[]
+    {
+        return this._resourceKeys.filter((index) =>
+            this.resources[index]?._resourceType !== 'textureSampler');
     }
 
     /**
@@ -364,10 +370,16 @@ export class BindGroup
      */
     public get _syncKeys(): number[]
     {
-        this._syncKeysValue ??= this._resourceKeys.filter((index) =>
-            this.resources[index]?._resourceType === 'uniformGroup');
+        // built in its own method, see `_touchKeys`
+        this._syncKeysValue ??= this._buildSyncKeys();
 
         return this._syncKeysValue;
+    }
+
+    private _buildSyncKeys(): number[]
+    {
+        return this._resourceKeys.filter((index) =>
+            this.resources[index]?._resourceType === 'uniformGroup');
     }
 
     /** Destroys this bind group and removes all listeners. */
