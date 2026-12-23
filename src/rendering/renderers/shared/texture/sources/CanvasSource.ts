@@ -109,8 +109,16 @@ export class CanvasSource extends TextureSource<ICanvas>
 
     public static test(resource: any): resource is ICanvas
     {
-        return (globalThis.HTMLCanvasElement && resource instanceof HTMLCanvasElement)
-        || (globalThis.OffscreenCanvas && resource instanceof OffscreenCanvas);
+        if ((globalThis.HTMLCanvasElement && resource instanceof HTMLCanvasElement)
+            || (globalThis.OffscreenCanvas && resource instanceof OffscreenCanvas))
+        {
+            return true;
+        }
+
+        // a canvas created in another window (popup or iframe) has different globals, so `instanceof` fails for it
+        const tag = Object.prototype.toString.call(resource);
+
+        return tag === '[object HTMLCanvasElement]' || tag === '[object OffscreenCanvas]';
     }
 
     /**
