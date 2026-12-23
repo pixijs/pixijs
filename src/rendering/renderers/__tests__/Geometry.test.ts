@@ -1,8 +1,11 @@
+import '~/rendering/init';
 import { GlProgram } from '../gl/shader/GlProgram';
 import { Buffer } from '../shared/buffer/Buffer';
 import { BufferUsage } from '../shared/buffer/const';
 import { Geometry } from '../shared/geometry/Geometry';
 import { getGeometry, getGlProgram, getWebGLRenderer } from '@test-utils';
+import { RenderTexture, Shader } from '~/rendering';
+import { Mesh } from '~/scene';
 
 import type { WebGLRenderer } from '../gl/WebGLRenderer';
 
@@ -508,5 +511,39 @@ describe('Geometry', () =>
 
         // Second program should also have a VAO entry
         expect(gpuData.vaoCache[program2._key]).toBeDefined();
+    });
+
+    it.each(['float16x2', 'float16x4'] as const)('should draw %s vertices on WebGL2', async (format) =>
+    {
+        const renderer = await getWebGLRenderer({ preferWebGLVersion: 2 });
+
+        expect(renderer.context.webGLVersion).toBe(2);
+
+        // 1 and -1 as half floats
+        const p = 0x3c00;
+        const n = 0xbc00;
+        const padding = format === 'float16x4' ? [0, 0] : [];
+        // a quad over the whole target
+        const positions = [[n, n], [p, n], [p, p], [n, p]];
+        const geometry = new Geometry({
+            attributes: {
+                aPosition: {
+                    buffer: new Buffer({
+                        data: new Uint16Array(positions.flatMap((position) => [...position, ...padding])),
+                        usage: BufferUsage.VERTEX,
+                    }),
+                    format,
+                },
+            },
+            indexBuffer: new Uint16Array([0, 1, 2, 0, 2, 3]),
+        });
+        const mesh = new Mesh({ geometry, shader: new Shader({ glProgram: getGlProgram() }) });
+        const target = RenderTexture.create({ width: 4, height: 4 });
+
+        renderer.render({ container: mesh, target, clear: true });
+
+        expect(Array.from(renderer.extract.pixels(target).pixels)).toEqual(new Array(4 * 4 * 4).fill(255));
+
+        renderer.destroy();
     });
 });
