@@ -115,7 +115,7 @@ export enum GL_TYPES
     FLOAT = 5126,
     /** @default 36269 */
     FLOAT_32_UNSIGNED_INT_24_8_REV = 36269,
-    /** @default 36193 */
-    HALF_FLOAT = 36193,
+    /** @default 5131 */
+    HALF_FLOAT = 5131,
 }
 
