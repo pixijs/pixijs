@@ -743,19 +743,21 @@ export class GraphicsPath
                     break;
 
                 case 'circle':
-                    data[4] = adjustTransform(data[3], matrix);
+                    data[3] = adjustTransform(data[3], matrix);
                     break;
                 case 'rect':
                     data[4] = adjustTransform(data[4], matrix);
                     break;
                 case 'ellipse':
-                    data[8] = adjustTransform(data[8], matrix);
+                    data[4] = adjustTransform(data[4], matrix);
                     break;
                 case 'roundRect':
                     data[5] = adjustTransform(data[5], matrix);
                     break;
                 case 'addPath':
-                    data[0].transform(matrix);
+                    // other paths can hold the same nested path, so transform a copy of it
+                    data[0] = data[0].clone(true).transform(adjustTransform(data[1], matrix));
+                    data[1] = undefined;
                     break;
                 case 'poly':
                     data[2] = adjustTransform(data[2], matrix);
@@ -861,7 +863,7 @@ function adjustTransform(currentMatrix?: Matrix, transform?: Matrix): Matrix
 {
     if (currentMatrix)
     {
-        return currentMatrix.prepend(transform);
+        return currentMatrix.clone().prepend(transform);
     }
 
     return transform.clone();
