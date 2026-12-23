@@ -221,6 +221,50 @@ describe('Polygon', () =>
                     expect(polygon.strokeContains(-1, 50, 20, 1)).toBe(false);
                 }
             });
+
+            test('keeps the stroke on its side of the edges at the corners', () =>
+            {
+                const repeatedPoint = new Polygon([0, 0, 100, 0, 100, 100, 0, 100, 0, 0]);
+
+                for (const polygon of [...polygons, repeatedPoint])
+                {
+                    // outside the square, next to the corners
+                    for (const [x, y] of [[-10, 10], [10, -10], [110, 90], [90, 110], [-5, -5], [105, 105]])
+                    {
+                        expect(polygon.strokeContains(x, y, 20, 0)).toBe(true);
+                        expect(polygon.strokeContains(x, y, 20, 1)).toBe(false);
+                    }
+
+                    // inside the square, next to the corners
+                    for (const [x, y] of [[5, 5], [95, 5], [95, 95], [5, 95]])
+                    {
+                        expect(polygon.strokeContains(x, y, 20, 0)).toBe(false);
+                        expect(polygon.strokeContains(x, y, 20, 1)).toBe(true);
+                    }
+                }
+            });
+
+            test('covers the outside of a sharp corner', () =>
+            {
+                const spike = new Polygon([0, 0, 100, 10, 0, 20]);
+
+                expect(spike.strokeContains(110, 12, 20, 0)).toBe(true);
+                expect(spike.strokeContains(110, 8, 20, 0)).toBe(true);
+                expect(spike.strokeContains(110, 12, 20, 1)).toBe(false);
+                expect(spike.strokeContains(110, 8, 20, 1)).toBe(false);
+            });
+
+            test('keeps the stroke on its side at the corner of an open path', () =>
+            {
+                const path = new Polygon([0, 0, 100, 0, 100, 100]);
+
+                path.closePath = false;
+
+                expect(path.strokeContains(110, 10, 20, 0)).toBe(true);
+                expect(path.strokeContains(90, -10, 20, 0)).toBe(true);
+                expect(path.strokeContains(110, 10, 20, 1)).toBe(false);
+                expect(path.strokeContains(90, -10, 20, 1)).toBe(false);
+            });
         });
 
         // Add additional tests as necessary
