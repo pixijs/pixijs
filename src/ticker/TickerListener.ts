@@ -71,16 +71,14 @@ export class TickerListener<T = any>
 
         const redirect = this.next;
 
-        if (this._once)
-        {
-            this.destroy(true);
-        }
-
-        // Soft-destroying should remove
-        // the next reference
         if (this._destroyed)
         {
+            // remove() already unlinked this listener. Only clear the redirect kept for this tick.
             this.next = null;
+        }
+        else if (this._once)
+        {
+            this.destroy(true);
         }
 
         return redirect;
