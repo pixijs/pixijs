@@ -19,9 +19,10 @@ export function unpremultiplyAlpha(pixels: Uint8Array | Uint8ClampedArray): void
         {
             const a = 255.001 / alpha;
 
-            pixels[i] = (pixels[i] * a) + 0.5;
-            pixels[i + 1] = (pixels[i + 1] * a) + 0.5;
-            pixels[i + 2] = (pixels[i + 2] * a) + 0.5;
+            // a color can be greater than its alpha, which would wrap around in the Uint8Array
+            pixels[i] = Math.min((pixels[i] * a) + 0.5, 255);
+            pixels[i + 1] = Math.min((pixels[i + 1] * a) + 0.5, 255);
+            pixels[i + 2] = Math.min((pixels[i + 2] * a) + 0.5, 255);
         }
     }
 }
