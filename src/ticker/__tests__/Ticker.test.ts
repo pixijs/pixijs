@@ -201,6 +201,49 @@ describe('Ticker', () =>
         expect(length()).toEqual(len);
     });
 
+    it('should keep new listeners running after a once listener removes itself', () =>
+    {
+        const ticker = new Ticker();
+        const once = () => ticker.remove(once);
+        const next = jest.fn();
+        const replacement = jest.fn();
+
+        ticker.addOnce(once).add(next);
+        ticker.update(1);
+
+        expect(next).toHaveBeenCalledTimes(1);
+
+        ticker.remove(next).add(replacement);
+        ticker.update(2);
+        ticker.update(3);
+
+        expect(replacement).toHaveBeenCalledTimes(2);
+
+        ticker.destroy();
+    });
+
+    it('should unlink the next listener after removing a pending once listener during a tick', () =>
+    {
+        const ticker = new Ticker();
+        const listener = jest.fn(() =>
+        {
+            ticker.remove(listener);
+        });
+        const next = jest.fn();
+
+        ticker.add(listener).addOnce(listener).add(next);
+        ticker.update(1);
+
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(next).toHaveBeenCalledTimes(1);
+
+        ticker.remove(next);
+
+        expect(ticker.count).toBe(0);
+
+        ticker.destroy();
+    });
+
     it('should call when adding same priority', () =>
     {
         const len = length();
