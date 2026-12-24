@@ -930,7 +930,20 @@ export class Container<C extends ContainerChild = ContainerChild> extends EventE
      * container.boundsArea = new Rectangle(0, 0, 500, 500);
      * ```
      */
-    public boundsArea: Rectangle;
+    get boundsArea(): Rectangle
+    {
+        return this._boundsArea;
+    }
+
+    set boundsArea(value: Rectangle)
+    {
+        if (this._boundsArea === value) return;
+
+        this._boundsArea = value;
+        this._didViewChangeTick++;
+    }
+
+    private _boundsArea: Rectangle;
 
     /**
      * A value that increments each time the containe is modified
