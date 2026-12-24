@@ -233,7 +233,30 @@ export class FilterSystem implements System
 
         this._calculateFilterArea(instruction, bounds);
 
-        this._calculateFilterBounds(filterData, renderer.renderTarget.rootViewPort, rootAntialias, rootResolution, 1);
+        const { container, renderables } = instruction;
+        const target = container ?? renderables[0];
+        const renderGroup = target.renderGroup || target.parentRenderGroup;
+        const cachedRenderGroup = renderGroup?.isCachedAsTexture
+            ? renderGroup
+            : renderGroup?._parentCacheAsTextureRenderGroup;
+
+        // inside cacheAsTexture the bounds are relative to the cached texture, so clip to that. Otherwise clip to the
+        // root viewport, which is in the pixels of the root target, not of the parent filter's texture
+        const viewPort = cachedRenderGroup
+            ? cachedRenderGroup._textureBounds.rectangle
+            : renderer.renderTarget.rootViewPort;
+        const viewPortResolution = cachedRenderGroup
+            ? 1
+            : renderer.renderTarget.rootRenderTarget.colorTexture.source._resolution;
+
+        this._calculateFilterBounds(
+            filterData,
+            viewPort,
+            viewPortResolution,
+            rootAntialias,
+            rootResolution,
+            1
+        );
 
         if (filterData.skip)
         {
@@ -305,7 +328,7 @@ export class FilterSystem implements System
         bounds.clear();
         bounds.addRect(texture.frame);
 
-        this._calculateFilterBounds(filterData, bounds.rectangle, rootAntialias, rootResolution, 0);
+        this._calculateFilterBounds(filterData, bounds.rectangle, rootResolution, rootAntialias, rootResolution, 0);
 
         if (filterData.skip)
         {
@@ -901,6 +924,7 @@ export class FilterSystem implements System
     private _calculateFilterBounds(
         filterData: FilterData,
         viewPort: Rectangle,
+        viewPortResolution: number,
         rootAntialias: boolean,
         rootResolution: number,
         // a multiplier padding for the bounds calculation
@@ -997,7 +1021,7 @@ export class FilterSystem implements System
         // handled by the viewport on the gpu.
         if (clipToViewport)
         {
-            bounds.fitBounds(0, viewPort.width / rootResolution, 0, viewPort.height / rootResolution);
+            bounds.fitBounds(0, viewPort.width / viewPortResolution, 0, viewPort.height / viewPortResolution);
         }
 
         // round the bounds to the nearest pixel
