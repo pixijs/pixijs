@@ -383,6 +383,49 @@ describe('Container Hierarchy', () =>
         });
     });
 
+    it('should keep the global position when reparenting before a render', () =>
+    {
+        const stage = new Container();
+        const parent = new Container();
+        const newParent = new Container();
+        const child = new Container();
+
+        parent.position.set(100, 0);
+        newParent.position.set(0, 50);
+        newParent.scale.set(2);
+
+        stage.addChild(parent, newParent);
+        parent.addChild(child);
+
+        newParent.reparentChild(child);
+
+        expect(child.toGlobal({ x: 10, y: 0 })).toMatchObject({ x: 110, y: 0 });
+    });
+
+    it('should use the current transforms when reparenting after a render', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const stage = new Container();
+        const parent = new Container();
+        const newParent = new Container();
+        const child = new Container();
+
+        stage.addChild(parent, newParent);
+        parent.addChild(child);
+
+        renderer.render(stage);
+
+        parent.position.set(100, 0);
+        newParent.position.set(0, 50);
+
+        newParent.reparentChild(child);
+
+        renderer.render(stage);
+
+        expect(child.worldTransform.tx).toEqual(100);
+        expect(child.worldTransform.ty).toEqual(0);
+    });
+
     it('should reparent if container does not have a parent', async () =>
     {
         const renderer = await getWebGLRenderer();

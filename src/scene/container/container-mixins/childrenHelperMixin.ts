@@ -1,3 +1,4 @@
+import { Matrix } from '../../../maths/matrix/Matrix';
 import { removeItems } from '../../../utils/data/removeItems';
 import { deprecation, v8_0_0 } from '../../../utils/logging/deprecation';
 
@@ -478,12 +479,13 @@ export const childrenHelperMixin: ChildrenHelperMixin<ContainerChild> = {
             return child;
         }
 
-        const childMat = child.worldTransform.clone();
+        // worldTransform is only updated when rendering, so calculate the current transforms
+        const childMat = child.getGlobalTransform(new Matrix(), false);
 
         child.removeFromParent();
         this.addChildAt(child, index);
 
-        const newMatrix = this.worldTransform.clone();
+        const newMatrix = this.getGlobalTransform(new Matrix(), false);
 
         newMatrix.invert();
         childMat.prepend(newMatrix);
