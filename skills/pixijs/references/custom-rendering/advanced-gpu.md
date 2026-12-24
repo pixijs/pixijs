@@ -90,7 +90,7 @@ const program = new GpuProgram({
 });
 ```
 
-`generateGpuLayoutGroups` is the same generator `GpuProgram` runs when `gpuLayout` is omitted, and it marks every binding visible to both stages. Generate the default, edit the entries you care about, and pass the whole array back rather than hand-writing the layout.
+`generateGpuLayoutGroups` is the same generator `GpuProgram` runs when `gpuLayout` is omitted, and it marks every binding visible to both stages, except `var<storage, read_write>` buffers, which WebGPU does not allow in the vertex stage. Generate the default, edit the entries you care about, and pass the whole array back rather than hand-writing the layout.
 
 ## Sampling a depth texture with TextureView (WebGPU only)
 
