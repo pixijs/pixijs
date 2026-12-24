@@ -1,3 +1,4 @@
+import { ShaderStage } from '../../../../shared/shader/const';
 import { extractStructAndGroups } from '../extractStructAndGroups';
 import { generateGpuLayoutGroups } from '../generateGpuLayoutGroups';
 
@@ -32,6 +33,35 @@ describe('generateGpuLayoutGroups', () =>
         expect(group.map((entry) => entry.texture)).toEqual([
             { sampleType: 'float', viewDimension: '3d', multisampled: false },
             { sampleType: 'uint', viewDimension: '3d', multisampled: false },
+        ]);
+    });
+
+    it('should give read_write storage buffers the storage type and only fragment visibility', () =>
+    {
+        const layout = generateGpuLayoutGroups(extractStructAndGroups(`
+            struct DataBuffer {
+                data: array<vec4<f32>>,
+            }
+
+            @group(0) @binding(0) var<storage> uDefault: array<vec4<f32>>;
+            @group(0) @binding(1) var<storage, read_write> uCounts: array<atomic<u32>>;
+            @group(2) @binding(0) var<storage, read> uData: DataBuffer;
+            @group(2) @binding(3) var<storage,read_write> uOutput: DataBuffer;
+        `));
+
+        const readOnly = {
+            visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT,
+            buffer: { type: 'read-only-storage' },
+        };
+        const readWrite = {
+            visibility: ShaderStage.FRAGMENT,
+            buffer: { type: 'storage' },
+        };
+
+        expect(layout).toEqual([
+            [{ binding: 0, ...readOnly }, { binding: 1, ...readWrite }],
+            [],
+            [{ binding: 0, ...readOnly }, { binding: 3, ...readWrite }],
         ]);
     });
 });

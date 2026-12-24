@@ -18,6 +18,8 @@ export interface StructsAndGroups
         name: string;
         /** The access mode for buffer bindings: 'uniform', 'storage', or undefined for textures/samplers */
         accessMode: WgslAccessMode;
+        /** Whether a storage buffer is declared `read_write`. Undefined for every other kind of binding */
+        readWrite?: boolean;
         type: string;
     }[];
     structs: {
@@ -50,10 +52,12 @@ export function extractStructAndGroups(wgsl: string): StructsAndGroups
     const groups = wgsl.match(linePattern)?.map((item) =>
     {
         const varMatch = item.match(namePattern);
-        const varQualifier = varMatch?.[1] ?? '';
+        // WGSL allows spaces and line breaks inside the brackets
+        const varQualifier = varMatch?.[1]?.replace(/\s/g, '') ?? '';
 
         // Determine access mode from var qualifier
         let accessMode: WgslAccessMode;
+        let readWrite: boolean;
 
         if (varQualifier === '<uniform>')
         {
@@ -62,6 +66,7 @@ export function extractStructAndGroups(wgsl: string): StructsAndGroups
         else if (varQualifier.startsWith('<storage'))
         {
             accessMode = 'storage';
+            readWrite = varQualifier.includes('read_write');
         }
 
         return {
@@ -69,6 +74,7 @@ export function extractStructAndGroups(wgsl: string): StructsAndGroups
             binding: parseInt(item.match(bindingPattern)[1], 10),
             name: varMatch[2],
             accessMode,
+            readWrite,
             type: item.match(typePattern)[1],
         };
     });

@@ -26,7 +26,8 @@ function getTextureSampleType(type: string): GPUTextureSampleType
 /**
  * Generates the default WebGPU bind group layout for a shader from its extracted structs and groups.
  * Every binding is marked visible to both the vertex and fragment stages
- * (`GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT`).
+ * (`GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT`), except a `var<storage, read_write>` buffer,
+ * which WebGPU does not allow in the vertex stage.
  *
  * This is the same generator {@link GpuProgram} uses internally when no `gpuLayout` is supplied.
  * It is exported so you can build the default layout, tweak only the entries you care about
@@ -68,6 +69,17 @@ export function generateGpuLayoutGroups({ groups }: StructsAndGroups): ProgramPi
                 visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT,
                 buffer: {
                     type: 'uniform'
+                }
+            });
+        }
+        else if (group.accessMode === 'storage' && group.readWrite)
+        {
+            layout[group.group].push({
+                binding: group.binding,
+                // WebGPU does not allow a writable storage buffer in the vertex stage
+                visibility: ShaderStage.FRAGMENT,
+                buffer: {
+                    type: 'storage'
                 }
             });
         }
