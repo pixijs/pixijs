@@ -233,12 +233,25 @@ export class FilterSystem implements System
 
         this._calculateFilterArea(instruction, bounds);
 
-        // the root viewport is in the pixels of the root target, not of the parent filter's texture
-        const viewPortResolution = renderer.renderTarget.rootRenderTarget.colorTexture.source._resolution;
+        const { container, renderables } = instruction;
+        const target = container ?? renderables[0];
+        const renderGroup = target.renderGroup || target.parentRenderGroup;
+        const cachedRenderGroup = renderGroup?.isCachedAsTexture
+            ? renderGroup
+            : renderGroup?._parentCacheAsTextureRenderGroup;
+
+        // inside cacheAsTexture the bounds are relative to the cached texture, so clip to that. Otherwise clip to the
+        // root viewport, which is in the pixels of the root target, not of the parent filter's texture
+        const viewPort = cachedRenderGroup
+            ? cachedRenderGroup._textureBounds.rectangle
+            : renderer.renderTarget.rootViewPort;
+        const viewPortResolution = cachedRenderGroup
+            ? 1
+            : renderer.renderTarget.rootRenderTarget.colorTexture.source._resolution;
 
         this._calculateFilterBounds(
             filterData,
-            renderer.renderTarget.rootViewPort,
+            viewPort,
             viewPortResolution,
             rootAntialias,
             rootResolution,
