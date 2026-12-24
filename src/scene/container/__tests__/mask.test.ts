@@ -46,5 +46,26 @@ describe('Mask Tests', () =>
 
         expect(container.mask).toBe(mask);
     });
-});
 
+    it('should update the cached local bounds when a mask is added or removed', () =>
+    {
+        const container = new Container();
+        const child = new Graphics().rect(0, 0, 100, 100).fill('red');
+        const mask = new Graphics().rect(0, 0, 10, 20).fill('red');
+
+        container.addChild(child, mask);
+
+        expect(container.width).toBe(100);
+        expect(container.height).toBe(100);
+
+        child.mask = mask;
+
+        expect(container.width).toBe(10);
+        expect(container.height).toBe(20);
+
+        child.mask = null;
+
+        expect(container.width).toBe(100);
+        expect(container.height).toBe(100);
+    });
+});

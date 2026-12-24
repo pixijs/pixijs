@@ -505,4 +505,24 @@ describe('getLocalBounds', () =>
         expect(Number.isFinite(bounds.maxX)).toBe(true);
         expect(Number.isFinite(bounds.maxY)).toBe(true);
     });
+
+    it('should update the cached bounds when boundsArea changes', () =>
+    {
+        const container = new Container();
+        const child = new Container();
+
+        child.addChild(new DummyView());
+        container.addChild(child);
+
+        expect(container.getLocalBounds()).toMatchObject({ minX: 0, minY: 0, maxX: 100, maxY: 100 });
+
+        child.boundsArea = new Rectangle(0, 0, 20, 30);
+
+        expect(container.getLocalBounds()).toMatchObject({ minX: 0, minY: 0, maxX: 20, maxY: 30 });
+        expect(child.width).toBe(20);
+
+        child.boundsArea = null;
+
+        expect(container.getLocalBounds()).toMatchObject({ minX: 0, minY: 0, maxX: 100, maxY: 100 });
+    });
 });

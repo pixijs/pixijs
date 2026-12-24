@@ -320,6 +320,9 @@ export const effectsMixin: Partial<Container> = {
 
         this.effects.sort((a, b) => a.priority - b.priority);
 
+        // effects such as masks change the local bounds
+        this._didViewChangeTick++;
+
         this._markStructureAsChanged();
 
         // if (this.renderGroup)
@@ -337,6 +340,8 @@ export const effectsMixin: Partial<Container> = {
         if (index === -1) return; // already exists!
 
         this.effects.splice(index, 1);
+
+        this._didViewChangeTick++;
 
         this._markStructureAsChanged();
 
