@@ -51,16 +51,22 @@ export abstract class PrepareUpload extends PrepareQueue
 
     protected uploadText(_text: Text): void
     {
+        if (_text.destroyed || _text._gpuData[this.renderer.uid]) return;
+
         this.renderer.renderPipes.text.initGpuText(_text);
     }
 
     protected uploadBitmapText(_text: BitmapText): void
     {
+        if (_text.destroyed || _text._gpuData[this.renderer.uid]) return;
+
         this.renderer.renderPipes.bitmapText.initGpuText(_text);
     }
 
     protected uploadHTMLText(_text: HTMLText): void
     {
+        if (_text.destroyed || _text._gpuData[this.renderer.uid]) return;
+
         this.renderer.renderPipes.htmlText.initGpuText(_text);
     }
 

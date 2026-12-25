@@ -211,4 +211,69 @@ describe('PrepareSystem', () =>
 
         expect(() => text.destroy()).not.toThrow();
     });
+
+    it('should keep live GPU data and release texture ref when text is rendered before queued upload runs', async () =>
+    {
+        const text = new Text({ text: 'race' });
+        const stage = new Container();
+
+        stage.addChild(text);
+
+        const upload = prepare.upload(text);
+
+        // Render before the deferred prepare callback runs.
+        renderer.render(stage);
+
+        const gpuDataBefore = text._gpuData[renderer.uid];
+        const styleKey = text.styleKey;
+
+        expect(gpuDataBefore).toBeDefined();
+        expect(renderer.canvasText.getReferenceCount(styleKey)).toBe(1);
+
+        await upload;
+
+        expect(text._gpuData[renderer.uid] === gpuDataBefore).toBe(true);
+        expect(renderer.canvasText.getReferenceCount(styleKey)).toBe(1);
+
+        text.destroy();
+
+        expect(renderer.canvasText.getReferenceCount(styleKey)).toBe(0);
+    });
+
+    it('should skip uploading a queued text that was destroyed before upload runs', async () =>
+    {
+        const text = new Text({ text: 'destroyed' });
+        const spy = jest.spyOn(renderer.renderPipes.text, 'initGpuText');
+
+        const upload = prepare.upload(text);
+
+        text.destroy();
+        await upload;
+
+        expect(spy).not.toHaveBeenCalled();
+        expect(text._gpuData[renderer.uid]).toBeUndefined();
+    });
+
+    it('should not reinitialize already initialized or destroyed BitmapText and HTMLText', () =>
+    {
+        const fakeGpuData = { dummy: true };
+        const bitmapTextSpy = jest.spyOn(renderer.renderPipes.bitmapText, 'initGpuText').mockImplementation();
+        const htmlTextSpy = jest.spyOn(renderer.renderPipes.htmlText, 'initGpuText').mockImplementation();
+
+        const liveBitmapText = { destroyed: false, _gpuData: { [renderer.uid]: fakeGpuData } } as any;
+        const destroyedBitmapText = { destroyed: true, _gpuData: {} } as any;
+        const liveHtmlText = { destroyed: false, _gpuData: { [renderer.uid]: fakeGpuData } } as any;
+        const destroyedHtmlText = { destroyed: true, _gpuData: {} } as any;
+
+        prepare['uploadBitmapText'](liveBitmapText);
+        prepare['uploadBitmapText'](destroyedBitmapText);
+        prepare['uploadHTMLText'](liveHtmlText);
+        prepare['uploadHTMLText'](destroyedHtmlText);
+
+        expect(bitmapTextSpy).not.toHaveBeenCalled();
+        expect(htmlTextSpy).not.toHaveBeenCalled();
+
+        bitmapTextSpy.mockRestore();
+        htmlTextSpy.mockRestore();
+    });
 });
