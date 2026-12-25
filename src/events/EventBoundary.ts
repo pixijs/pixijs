@@ -1194,7 +1194,7 @@ export class EventBoundary
      * This is used to find the correct `pointerup` and `pointerout` target in the case that the original `pointerdown`
      * or `pointerover` target was unmounted from the scene graph.
      * @param propagationPath - The propagation path was valid in the past.
-     * @returns - The most specific event-target still mounted at the same location in the scene graph.
+     * @returns - The most specific event-target still mounted in the scene graph.
      */
     protected findMountedTarget(propagationPath: Container[]): Container
     {
@@ -1203,7 +1203,8 @@ export class EventBoundary
             return null;
         }
 
-        let currentTarget = propagationPath[0];
+        const root = propagationPath[0];
+        let currentTarget = root;
 
         for (let i = 1; i < propagationPath.length; i++)
         {
@@ -1215,6 +1216,23 @@ export class EventBoundary
             }
             else
             {
+                // The target (or an ancestor) may have been reparented to another branch under the same root.
+                for (let j = propagationPath.length - 1; j >= i; j--)
+                {
+                    const candidate = propagationPath[j];
+                    let node = candidate;
+
+                    while (node && node !== root)
+                    {
+                        node = node.parent;
+                    }
+
+                    if (node === root)
+                    {
+                        return candidate;
+                    }
+                }
+
                 break;
             }
         }

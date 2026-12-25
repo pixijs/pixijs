@@ -719,4 +719,235 @@ describe('EventBoundary', () =>
         expect(receivedEvents[0].button).toBe(0);
         expect(receivedEvents[0].buttons).toBe(1);
     });
+
+    it('should fire pointerout and mouseout on a reparented target still mounted under the root', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const containerA = stage.addChild(new Container());
+        const containerB = stage.addChild(new Container());
+        const child = containerA.addChild(graphicsWithRect(0, 0, 100, 100));
+        const other = stage.addChild(graphicsWithRect(100, 0, 100, 100));
+
+        containerA.interactive = true;
+        containerB.interactive = true;
+        child.interactive = true;
+        other.interactive = true;
+
+        const childOutSpy = jest.fn();
+        const childMouseOutSpy = jest.fn();
+        const containerAOutSpy = jest.fn();
+        const containerBLeaveSpy = jest.fn();
+
+        child.addEventListener('pointerout', childOutSpy);
+        child.addEventListener('mouseout', childMouseOutSpy);
+        containerA.addEventListener('pointerout', (e) =>
+        {
+            if (e.target === containerA) containerAOutSpy();
+        });
+        containerB.addEventListener('pointerleave', containerBLeaveSpy);
+
+        const over = new FederatedPointerEvent(boundary);
+
+        over.pointerId = 1;
+        over.pointerType = 'mouse';
+        over.type = 'pointermove';
+        over.global.set(50, 50);
+
+        boundary.mapEvent(over);
+
+        // Reparent child to another mounted container under the same stage.
+        containerB.addChild(child);
+
+        const leave = new FederatedPointerEvent(boundary);
+
+        leave.pointerId = 1;
+        leave.pointerType = 'mouse';
+        leave.type = 'pointermove';
+        leave.global.set(150, 50);
+
+        boundary.mapEvent(leave);
+
+        expect(childOutSpy).toHaveBeenCalledOnce();
+        expect(childMouseOutSpy).toHaveBeenCalledOnce();
+        expect(containerAOutSpy).not.toHaveBeenCalled();
+        expect(containerBLeaveSpy).toHaveBeenCalledOnce();
+    });
+
+    it('should fire pointerout on a reparented target when leaving the root boundary', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const containerA = stage.addChild(new Container());
+        const containerB = stage.addChild(new Container());
+        const child = containerA.addChild(graphicsWithRect(0, 0, 100, 100));
+
+        containerA.interactive = true;
+        containerB.interactive = true;
+        child.interactive = true;
+
+        const childOutSpy = jest.fn();
+        const childMouseOutSpy = jest.fn();
+
+        child.addEventListener('pointerout', childOutSpy);
+        child.addEventListener('mouseout', childMouseOutSpy);
+
+        const over = new FederatedPointerEvent(boundary);
+
+        over.pointerId = 1;
+        over.pointerType = 'mouse';
+        over.type = 'pointerover';
+        over.global.set(50, 50);
+
+        boundary.mapEvent(over);
+
+        containerB.addChild(child);
+
+        const out = new FederatedPointerEvent(boundary);
+
+        out.pointerId = 1;
+        out.pointerType = 'mouse';
+        out.type = 'pointerout';
+        out.global.set(200, 200);
+
+        boundary.mapEvent(out);
+
+        expect(childOutSpy).toHaveBeenCalledOnce();
+        expect(childMouseOutSpy).toHaveBeenCalledOnce();
+    });
+
+    it('should not fire spurious out/over when a hovered target is reparented while still under the pointer', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const containerA = stage.addChild(new Container());
+        const containerB = stage.addChild(new Container());
+        const child = containerA.addChild(graphicsWithRect(0, 0, 100, 100));
+
+        containerA.interactive = true;
+        containerB.interactive = true;
+        child.interactive = true;
+        stage.interactive = true;
+
+        const move1 = new FederatedPointerEvent(boundary);
+
+        move1.pointerId = 1;
+        move1.pointerType = 'mouse';
+        move1.type = 'pointermove';
+        move1.global.set(50, 50);
+
+        boundary.mapEvent(move1);
+
+        const outSpy = jest.fn();
+        const overSpy = jest.fn();
+
+        containerA.addEventListener('pointerout', outSpy);
+        child.addEventListener('pointerout', outSpy);
+        child.addEventListener('pointerover', overSpy);
+
+        containerB.addChild(child);
+
+        const move2 = new FederatedPointerEvent(boundary);
+
+        move2.pointerId = 1;
+        move2.pointerType = 'mouse';
+        move2.type = 'pointermove';
+        move2.global.set(55, 55);
+
+        boundary.mapEvent(move2);
+
+        expect(outSpy).not.toHaveBeenCalled();
+        expect(overSpy).not.toHaveBeenCalled();
+    });
+
+    it('should fire pointerupoutside on a reparented pressed target still mounted under the root', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const containerA = stage.addChild(new Container());
+        const containerB = stage.addChild(new Container());
+        const pressed = containerA.addChild(graphicsWithRect(0, 0, 100, 100));
+
+        stage.addChild(graphicsWithRect(100, 0, 100, 100));
+
+        containerA.interactive = true;
+        containerB.interactive = true;
+        pressed.interactive = true;
+
+        const pressedOutsideSpy = jest.fn();
+        const containerAOutsideSpy = jest.fn();
+        const containerBOutsideSpy = jest.fn();
+
+        pressed.addEventListener('pointerupoutside', pressedOutsideSpy);
+        containerA.addEventListener('pointerupoutside', containerAOutsideSpy);
+        containerB.addEventListener('pointerupoutside', containerBOutsideSpy);
+
+        const down = new FederatedPointerEvent(boundary);
+
+        down.pointerId = 1;
+        down.button = 1;
+        down.type = 'pointerdown';
+        down.global.set(50, 50);
+
+        boundary.mapEvent(down);
+
+        containerB.addChild(pressed);
+
+        const up = new FederatedPointerEvent(boundary);
+
+        up.pointerId = 1;
+        up.button = 1;
+        up.type = 'pointerup';
+        up.global.set(150, 50);
+
+        boundary.mapEvent(up);
+
+        expect(pressedOutsideSpy).toHaveBeenCalledOnce();
+        expect(containerBOutsideSpy).toHaveBeenCalledOnce();
+        expect(containerAOutsideSpy).not.toHaveBeenCalled();
+    });
+
+    it('should fall back to the mounted ancestor when a target is reparented to a detached container', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const containerA = stage.addChild(new Container());
+        const detached = new Container();
+        const child = containerA.addChild(graphicsWithRect(0, 0, 100, 100));
+
+        containerA.interactive = true;
+        child.interactive = true;
+
+        const childOutSpy = jest.fn();
+        const containerAOutSpy = jest.fn();
+
+        child.addEventListener('pointerout', childOutSpy);
+        containerA.addEventListener('pointerout', (e) =>
+        {
+            if (e.target === containerA) containerAOutSpy();
+        });
+
+        const over = new FederatedPointerEvent(boundary);
+
+        over.pointerId = 1;
+        over.pointerType = 'mouse';
+        over.type = 'pointerover';
+        over.global.set(50, 50);
+
+        boundary.mapEvent(over);
+
+        detached.addChild(child);
+
+        const out = new FederatedPointerEvent(boundary);
+
+        out.pointerId = 1;
+        out.pointerType = 'mouse';
+        out.type = 'pointerout';
+        out.global.set(200, 200);
+
+        boundary.mapEvent(out);
+
+        expect(childOutSpy).not.toHaveBeenCalled();
+        expect(containerAOutSpy).toHaveBeenCalledOnce();
+    });
 });
