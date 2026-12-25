@@ -246,6 +246,45 @@ describe('GenerateTexture', () =>
         renderer.destroy();
     });
 
+    // ticket: https://github.com/pixijs/pixijs/issues/10820
+    it('should extract a canvas with the straight color of a transparent object', async () =>
+    {
+        const renderer = (await getWebGLRenderer({ width: 1, height: 1 })) as WebGLRenderer;
+        const graphics = new Graphics().rect(0, 0, 1, 1).fill({ color: 0xff8000, alpha: 0.5 });
+
+        const canvas = renderer.extract.canvas(graphics);
+        const [red, green, blue, alpha] = canvas.getContext('2d').getImageData(0, 0, 1, 1).data;
+
+        // allowing for 8-bit rounding
+        expect(Math.abs(red - 255)).toBeLessThanOrEqual(2);
+        expect(Math.abs(green - 128)).toBeLessThanOrEqual(2);
+        expect(blue).toBe(0);
+        expect(Math.abs(alpha - 128)).toBeLessThanOrEqual(1);
+
+        graphics.destroy();
+        renderer.destroy();
+    });
+
+    it('should not change the color of a texture that is not premultiplied when extracting a canvas', async () =>
+    {
+        const renderer = (await getWebGLRenderer({ width: 1, height: 1 })) as WebGLRenderer;
+        const texture = Texture.from({
+            resource: new Uint8Array([200, 100, 50, 128]),
+            width: 1,
+            height: 1,
+            alphaMode: 'no-premultiply-alpha',
+        });
+
+        const canvas = renderer.extract.canvas(texture);
+        const data = canvas.getContext('2d').getImageData(0, 0, 1, 1).data;
+
+        // a 2D canvas stores premultiplied colors, so reading them back can be off by the rounding
+        [200, 100, 50, 128].forEach((value, i) => expect(Math.abs(data[i] - value)).toBeLessThanOrEqual(2));
+
+        texture.destroy(true);
+        renderer.destroy();
+    });
+
     it('should extract pixels with resolution !== 1', async () =>
     {
         const texturePixels = new Uint8Array([

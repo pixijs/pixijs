@@ -661,6 +661,12 @@ export class GlTextureSystem implements System, CanvasGenerator
     {
         const { pixels, width, height } = this.getPixels(texture);
 
+        // putImageData takes straight alpha, but the pixels of a texture are premultiplied unless its source says not
+        if (texture.source.alphaMode !== 'no-premultiply-alpha')
+        {
+            unpremultiplyAlpha(pixels);
+        }
+
         const canvas = DOMAdapter.get().createCanvas();
 
         canvas.width = width;
@@ -706,14 +712,6 @@ export class GlTextureSystem implements System, CanvasGenerator
             gl.UNSIGNED_BYTE,
             pixels
         );
-
-        // if (texture.source.premultiplyAlpha > 0)
-        // TODO - premultiplied alpha does not exist right now, need to add that back in!
-        // eslint-disable-next-line no-constant-condition
-        if (false)
-        {
-            unpremultiplyAlpha(pixels);
-        }
 
         return { pixels: new Uint8ClampedArray(pixels.buffer), width, height };
     }
