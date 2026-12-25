@@ -2,9 +2,11 @@ import '~/scene/graphics/init';
 import '~/rendering/init';
 import '~/advanced-blend-modes/init';
 import { AlphaFilter } from '../defaults/alpha/AlphaFilter';
+import defaultFilterVert from '../defaults/defaultFilter.vert';
+import { Filter } from '../Filter';
 import { describeLocalOnly, getWebGLRenderer, getWebGPURenderer } from '@test-utils';
 import { Rectangle } from '~/maths';
-import { RenderTexture, TexturePool } from '~/rendering';
+import { GlProgram, RenderTexture, Texture, TexturePool } from '~/rendering';
 import { Container, Graphics } from '~/scene';
 
 import type { Renderer } from '~/rendering';
@@ -169,6 +171,48 @@ function blendSuite(createRenderer: () => Promise<Renderer>): void
 describe('FilterSystem blend modes with WebGL', () =>
 {
     blendSuite(() => getWebGLRenderer({ width: 128, height: 128, useBackBuffer: true }));
+
+    it.each([
+        ['with uBackTexture Texture.EMPTY.source in resources', { uBackTexture: Texture.EMPTY.source }],
+        ['with uBackTexture Texture.EMPTY in resources', { uBackTexture: Texture.EMPTY }],
+        ['without uBackTexture in resources', undefined],
+    ])('should bind uBackTexture for a WebGL-only blendRequired filter %s', async (_, resources) =>
+    {
+        const fragment = `
+in vec2 vTextureCoord;
+out vec4 finalColor;
+
+uniform sampler2D uTexture;
+uniform sampler2D uBackTexture;
+
+void main()
+{
+    vec4 back = texture(uBackTexture, vTextureCoord);
+    vec4 front = texture(uTexture, vTextureCoord);
+
+    finalColor = vec4(1.0 - back.rgb, front.a);
+}
+`;
+        const filter = new Filter({
+            glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment }),
+            blendRequired: true,
+            resources,
+        });
+
+        const pixels = await renderProbes(
+            () => getWebGLRenderer({ width: 128, height: 128, useBackBuffer: true }),
+            (stage) =>
+            {
+                const overlay = new Graphics().rect(0, 0, 128, 128).fill(0xffffff);
+
+                overlay.filters = [filter];
+                stage.addChild(createBackdrop(), overlay);
+            },
+            quadrantProbes,
+        );
+
+        expect(pixels).toEqual(invertedQuadrants);
+    });
 });
 
 describeLocalOnly('FilterSystem blend modes with WebGPU', () =>
