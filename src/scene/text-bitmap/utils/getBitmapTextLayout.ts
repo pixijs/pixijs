@@ -66,6 +66,8 @@ export function getBitmapTextLayout(
 
     let previousChar: string = null;
     let firstWord = true;
+    // the width each space added, so trimming can take off exactly that
+    const spaceWidths: number[] = [];
     //    let spaceCount = 0;
 
     const currentWord = {
@@ -173,7 +175,7 @@ export function getBitmapTextLayout(
 
             while (isCollapsibleSpace(lastChar))
             {
-                currentLine.width -= font.chars[lastChar].xAdvance;
+                currentLine.width -= spaceWidths.pop();
                 currentLine.spacesIndex.pop();
                 lastChar = currentLine.chars[--index];
             }
@@ -255,6 +257,7 @@ export function getBitmapTextLayout(
                 currentLine.width += spaceWidth;
 
                 currentLine.spaceWidth = spaceWidth;
+                spaceWidths.push(spaceWidth);
                 currentLine.spacesIndex.push(currentLine.charPositions.length);
                 currentLine.chars.push(char);
             }
