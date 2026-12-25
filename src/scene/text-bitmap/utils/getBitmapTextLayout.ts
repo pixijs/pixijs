@@ -265,7 +265,9 @@ export function getBitmapTextLayout(
 
             const nextCharWidth = charData.xAdvance + kerning + adjustedLetterSpacing;
 
-            const wordExceedsWrapWidth = breakWords && checkIsOverflow(currentWord.width + nextCharWidth);
+            const wordExceedsWrapWidth = breakWords
+                && currentWord.index > 0
+                && checkIsOverflow(currentWord.width + nextCharWidth);
 
             if (wordExceedsWrapWidth)
             {

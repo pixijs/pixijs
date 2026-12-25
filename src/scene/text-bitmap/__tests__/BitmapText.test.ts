@@ -384,4 +384,48 @@ describe('BitmapText', () =>
         // trailing 'D' must sit beyond 'C', not snap back to x=0
         expect(positions[3]).toBeGreaterThan(positions[2]);
     });
+
+    it('should not add empty lines when breakWords wraps glyphs wider than wordWrapWidth', () =>
+    {
+        const mockFont = {
+            chars: {
+                a: { id: 97, xOffset: 0, yOffset: 0, xAdvance: 20, kerning: {} },
+                b: { id: 98, xOffset: 0, yOffset: 0, xAdvance: 20, kerning: {} },
+                c: { id: 99, xOffset: 0, yOffset: 0, xAdvance: 20, kerning: {} },
+                ' ': { id: 32, xOffset: 0, yOffset: 0, xAdvance: 10, kerning: {} },
+            },
+            baseMeasurementFontSize: 32,
+            baseLineOffset: 0,
+            lineHeight: 40,
+        };
+
+        const style = new TextStyle({
+            fontSize: 32,
+            wordWrap: true,
+            breakWords: true,
+            wordWrapWidth: 5,
+        });
+
+        const singleWord = getBitmapTextLayout(['a', 'b', 'c'], style, mockFont as any, true);
+
+        expect(singleWord.lines.slice(0, -1).map((l) => l.chars.join(''))).toEqual(['a', 'b', 'c']);
+        expect(singleWord.height).toBe(120);
+
+        const multiWord = getBitmapTextLayout(['a', ' ', 'b', 'c'], style, mockFont as any, true);
+
+        expect(multiWord.lines.slice(0, -1).map((l) => l.chars.join(''))).toEqual(['a ', 'b', 'c']);
+        expect(multiWord.height).toBe(120);
+
+        const zeroWidthStyle = new TextStyle({
+            fontSize: 32,
+            wordWrap: true,
+            breakWords: true,
+            wordWrapWidth: 0,
+        });
+
+        const zeroWidth = getBitmapTextLayout(['a', 'b', 'c'], zeroWidthStyle, mockFont as any, true);
+
+        expect(zeroWidth.lines.slice(0, -1).map((l) => l.chars.join(''))).toEqual(['a', 'b', 'c']);
+        expect(zeroWidth.height).toBe(120);
+    });
 });
