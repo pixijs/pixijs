@@ -384,4 +384,55 @@ describe('BitmapText', () =>
         // trailing 'D' must sit beyond 'C', not snap back to x=0
         expect(positions[3]).toBeGreaterThan(positions[2]);
     });
+
+    it.each([
+        ['right', 2, 30],
+        ['center', 1, 29],
+        ['justify', 0, 30],
+    ] as const)('should trim trailing spaces with their letter spacing and kerning (%s)', (align, first, second) =>
+    {
+        const mockFont = {
+            chars: {
+                a: { xAdvance: 10, kerning: {} },
+                ' ': { xAdvance: 10, kerning: { a: -2, ' ': -1 } },
+            },
+            baseMeasurementFontSize: 10,
+            baseLineOffset: 0,
+            lineHeight: 10,
+        };
+        // twice the size of the font, so letterSpacing is 5 and wordWrapWidth is 70 in the layout
+        const style = new TextStyle({
+            fontSize: 20, letterSpacing: 10, align, whiteSpace: 'pre', wordWrap: true, wordWrapWidth: 140,
+        });
+
+        // wraps after two trailing spaces
+        const layout = getBitmapTextLayout([...'a a  aaa'], style, mockFont as any, true);
+        const [firstLine, secondLine] = layout.lines;
+
+        // letters are 15 wide, the space between them is 10 - 2 + 5
+        expect(firstLine.width).toBe(43);
+        expect(layout.width).toBe(45);
+        expect(firstLine.charPositions[0]).toBe(first);
+        expect(firstLine.charPositions[2]).toBe(second);
+        expect(secondLine.charPositions[0]).toBe(0);
+    });
+
+    it('should keep the full width of trailing spaces when trimEnd is false', () =>
+    {
+        const mockFont = {
+            chars: {
+                a: { xAdvance: 10, kerning: {} },
+                ' ': { xAdvance: 10, kerning: { a: -2 } },
+            },
+            baseMeasurementFontSize: 10,
+            baseLineOffset: 0,
+            lineHeight: 10,
+        };
+        const style = new TextStyle({ fontSize: 10, letterSpacing: 5 });
+
+        const layout = getBitmapTextLayout([...'aa '], style, mockFont as any, false);
+
+        // two letters of 15 and a space of 10 - 2 + 5
+        expect(layout.width).toBe(43);
+    });
 });
