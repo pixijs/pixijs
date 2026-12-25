@@ -429,6 +429,24 @@ export class Shader extends EventEmitter<{'destroy': Shader}>
             this.groups[groupIndex] = new BindGroup();
             this._ownedBindGroups.push(this.groups[groupIndex]);
         }
+
+        // Without a gpuProgram, the constructor places resources in synthetic group 99.
+        // Remove any duplicate entry there so WebGL sync cannot override this explicit binding.
+        const fallbackMap = this._uniformBindMap[99];
+
+        if (groupIndex !== 99 && fallbackMap)
+        {
+            const fallbackGroup = this.groups[99];
+
+            for (const binding in fallbackMap)
+            {
+                if (fallbackMap[binding] === name)
+                {
+                    delete fallbackMap[binding];
+                    fallbackGroup?._removeResource(Number(binding));
+                }
+            }
+        }
     }
 
     private _buildResourceAccessor(groups: ShaderGroups, nameHash: Record<string, GroupsData>)

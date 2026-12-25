@@ -370,6 +370,35 @@ export class BindGroup
         return this._syncKeysValue;
     }
 
+    /**
+     * Removes the resource at the given binding index and detaches its change listener.
+     * @param index - The binding number to remove.
+     * @internal
+     */
+    public _removeResource(index: number): void
+    {
+        const resource = this.resources?.[index];
+
+        if (resource === undefined) return;
+
+        resource?.off?.('change', this.onResourceChange, this);
+
+        const keyedId = this._keyedIds[index];
+
+        if (keyedId !== undefined)
+        {
+            this._keyLow ^= mixLow(index, keyedId);
+            this._keyHigh ^= mixHigh(index, keyedId);
+            delete this._keyedIds[index];
+        }
+
+        delete this.resources[index];
+        this._resourceKeysValue = null;
+        this._touchKeysValue = null;
+        this._syncKeysValue = null;
+        this._gpuEntry = null;
+    }
+
     /** Destroys this bind group and removes all listeners. */
     public destroy()
     {
