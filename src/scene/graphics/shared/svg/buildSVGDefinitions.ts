@@ -55,10 +55,11 @@ export class SVGDefsCollector
                 const r = gradient.outerRadius ?? 0.5;
                 const fx = gradient.center?.x ?? cx;
                 const fy = gradient.center?.y ?? cy;
+                const fr = gradient.innerRadius ? ` fr="${gradient.innerRadius}"` : '';
 
                 parts.push(
                     `<radialGradient id="${id}" gradientUnits="${gradientUnits}"`
-                    + ` cx="${cx}" cy="${cy}" r="${r}" fx="${fx}" fy="${fy}">`,
+                    + ` cx="${cx}" cy="${cy}" r="${r}" fx="${fx}" fy="${fy}"${fr}>`,
                     stops,
                     '</radialGradient>'
                 );
@@ -90,9 +91,10 @@ function buildColorStops(colorStops: { offset: number, color: any }[]): string
     return colorStops
         .map((stop) =>
         {
-            const hex = Color.shared.setValue(stop.color).toHex();
+            const color = Color.shared.setValue(stop.color);
+            const opacity = color.alpha < 1 ? ` stop-opacity="${parseFloat(color.alpha.toFixed(3))}"` : '';
 
-            return `<stop offset="${stop.offset}" stop-color="${hex}"/>`;
+            return `<stop offset="${stop.offset}" stop-color="${color.toHex()}"${opacity}/>`;
         })
         .join('');
 }

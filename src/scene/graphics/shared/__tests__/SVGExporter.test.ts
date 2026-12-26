@@ -274,6 +274,57 @@ describe('SVGExporter', () =>
         ));
     });
 
+    it('should export the alpha of gradient stops as stop-opacity', () =>
+    {
+        const actual = buildAndExport((ctx) =>
+        {
+            const gradient = new FillGradient({
+                type: 'linear',
+                start: { x: 0, y: 0 },
+                end: { x: 1, y: 0 },
+                colorStops: [
+                    { offset: 0, color: 'rgba(255, 0, 0, 0)' },
+                    { offset: 0.5, color: '#00ff0080' },
+                    { offset: 1, color: 0x0000ff },
+                ],
+            });
+
+            ctx.rect(0, 0, 100, 100);
+            ctx.fill({ fill: gradient });
+        });
+
+        expect(actual).toContain(
+            '<stop offset="0" stop-color="#ff0000" stop-opacity="0"/>'
+            + '<stop offset="0.5" stop-color="#00ff00" stop-opacity="0.502"/>'
+            + '<stop offset="1" stop-color="#0000ff"/>'
+        );
+    });
+
+    it('should export the inner radius of a radial gradient as fr', () =>
+    {
+        const actual = buildAndExport((ctx) =>
+        {
+            const gradient = new FillGradient({
+                type: 'radial',
+                center: { x: 0.5, y: 0.5 },
+                innerRadius: 0.25,
+                outerRadius: 0.5,
+                colorStops: [
+                    { offset: 0, color: 0xff0000 },
+                    { offset: 1, color: 0x0000ff },
+                ],
+            });
+
+            ctx.rect(0, 0, 100, 100);
+            ctx.fill({ fill: gradient });
+        });
+
+        expect(actual).toContain(normaliseSvg(
+            '<radialGradient id="pixi-grad-0" gradientUnits="objectBoundingBox"'
+            + ' cx="0.5" cy="0.5" r="0.5" fx="0.5" fy="0.5" fr="0.25">'
+        ));
+    });
+
     describe('regressions', () =>
     {
         it('should emit a rect exactly once when combined with a regularPoly in the same fill', () =>
