@@ -104,6 +104,20 @@ describe('spritesheetAsset', () =>
         expect(pack1.height).toBe(229);
     });
 
+    it('should apply cachePrefix to every page of a multi packed spritesheet', async () =>
+    {
+        Cache['_parsers'].push(spritesheetAsset.cache as CacheParser);
+
+        const src = `${basePath}spritesheet/multi-pack-0.json`;
+        const spritesheet = await loader.load<Spritesheet>({ src, data: { cachePrefix: 'level1/' } });
+
+        Cache.set('multi-pack-0.json', spritesheet);
+
+        expect(Cache.has('level1/star1.png')).toBe(true);
+        expect(Cache.has('level1/goldmine_10_5.png')).toBe(true);
+        expect(Cache.has('goldmine_10_5.png')).toBe(false);
+    });
+
     it('should not create multipack resources when related_multi_packs field is missing or the wrong type', async () =>
     {
         // clear the caches only to avoid cluttering the output
