@@ -848,7 +848,7 @@ export class EventBoundary
         {
             this.moveOnAll ? allMethods.splice(1, 0, 'mousemove') : this.dispatchEvent(e, 'mousemove');
             allowGlobalPointerEvents && allMethods.push('globalmousemove');
-            this.cursor = e.target?.cursor;
+            this.cursor = this._findCursor(e.target);
         }
 
         if (allMethods.length > 0)
@@ -886,7 +886,7 @@ export class EventBoundary
 
         this.dispatchEvent(e, 'pointerover');
         if (isMouse) this.dispatchEvent(e, 'mouseover');
-        if (e.pointerType === 'mouse') this.cursor = e.target?.cursor;
+        if (e.pointerType === 'mouse') this.cursor = this._findCursor(e.target);
 
         // pointerenter events must be fired since the pointer entered from upstream.
         const enterEvent = this.clonePointerEvent(e, 'pointerenter');
@@ -1220,6 +1220,27 @@ export class EventBoundary
         }
 
         return currentTarget;
+    }
+
+    /**
+     * Finds the cursor for the given target, walking up its ancestors (up to the root target) until one
+     * with a cursor is found. This mirrors how the CSS `cursor` property is inherited in the DOM.
+     * @param target - The target of the pointer event.
+     * @returns - The cursor of the target or its nearest ancestor that has one.
+     */
+    private _findCursor(target: Container): Cursor | (string & {})
+    {
+        while (target && target !== this.rootTarget.parent)
+        {
+            if (target.cursor !== undefined && target.cursor !== null)
+            {
+                return target.cursor;
+            }
+
+            target = target.parent;
+        }
+
+        return undefined;
     }
 
     /**

@@ -719,4 +719,46 @@ describe('EventBoundary', () =>
         expect(receivedEvents[0].button).toBe(0);
         expect(receivedEvents[0].buttons).toBe(1);
     });
+
+    it('should inherit the cursor from the nearest ancestor when the target has none', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const parent = stage.addChild(new Container());
+        const child = parent.addChild(graphicsWithRect(0, 0, 100, 100));
+        const styled = parent.addChild(graphicsWithRect(200, 0, 100, 100));
+
+        stage.eventMode = 'static';
+        parent.eventMode = 'static';
+        child.eventMode = 'static';
+        styled.eventMode = 'static';
+
+        parent.cursor = 'grab';
+        styled.cursor = 'pointer';
+
+        const over = new FederatedPointerEvent(boundary);
+
+        over.pointerId = 1;
+        over.pointerType = 'mouse';
+        over.type = 'pointerover';
+        over.global.set(50, 50);
+        boundary.mapEvent(over);
+
+        expect(boundary.cursor).toBe('grab');
+
+        const move = new FederatedPointerEvent(boundary);
+
+        move.pointerId = 1;
+        move.pointerType = 'mouse';
+        move.type = 'pointermove';
+        move.global.set(60, 50);
+        boundary.mapEvent(move);
+
+        expect(boundary.cursor).toBe('grab');
+
+        move.global.set(250, 50);
+        boundary.mapEvent(move);
+
+        expect(boundary.cursor).toBe('pointer');
+    });
 });
