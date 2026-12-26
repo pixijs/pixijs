@@ -1,3 +1,4 @@
+import { graphicsContextToSvg } from '../../../graphics/shared/svg/SVGExporter';
 import { SVGParser } from '../../../graphics/shared/svg/SVGParser';
 import { getFillInstructionData } from '../../../graphics/shared/svg/utils/fillOperations';
 import { GraphicsContext } from '../GraphicsContext';
@@ -295,5 +296,73 @@ describe('SVGParser points', () =>
         const poly = (context.instructions[0] as StrokeInstruction).data.path.instructions[0];
 
         expect(poly.data[0]).toEqual([479.84, 279.78, 480.19, 279.81, 480, 280.09, 479.84, 279.78]);
+    });
+});
+
+describe('SVGParser stroke style', () =>
+{
+    function parseStroke(svg: string)
+    {
+        const { instructions } = SVGParser(svg, new GraphicsContext());
+        const stroke = instructions.find(({ action }) => action === 'stroke') as StrokeInstruction;
+
+        return stroke.data.style;
+    }
+
+    it('should read the cap, join and miter limit from attributes', () =>
+    {
+        const style = parseStroke(`<svg><path d="M0 0L9 0L9 9" fill="none" stroke="red"
+            stroke-linecap="round" stroke-linejoin="bevel" stroke-miterlimit="4"/></svg>`);
+
+        expect(style).toMatchObject({ cap: 'round', join: 'bevel', miterLimit: 4 });
+    });
+
+    it('should let the inline style override the attributes', () =>
+    {
+        const style = parseStroke(`<svg><path d="M0 0L9 0L9 9" stroke="red" stroke-linecap="round"
+            style="stroke-linecap: square; stroke-linejoin: round"/></svg>`);
+
+        expect(style).toMatchObject({ cap: 'square', join: 'round' });
+    });
+
+    it('should inherit the cap and join from the root', () =>
+    {
+        const style = parseStroke(`<svg stroke="red" stroke-linecap="round" stroke-linejoin="round">
+            <g><polyline points="0,0 9,0 9,9" stroke-linejoin="bevel"/></g></svg>`);
+
+        expect(style).toMatchObject({ cap: 'round', join: 'bevel' });
+    });
+
+    it('should apply the width and opacity of an element to the paint it inherits', () =>
+    {
+        const { instructions } = SVGParser(`<svg><g fill="blue" stroke="red">
+            <rect width="9" height="9" fill-opacity="0.5" stroke-width="3"/>
+            <circle r="5"/></g></svg>`, new GraphicsContext());
+
+        expect(instructions.map(({ data }) => (data as StrokeInstruction['data']).style)).toMatchObject([
+            { color: 0x0000ff, alpha: 0.5 },
+            { color: 0xff0000, width: 3 },
+            { color: 0x0000ff, alpha: 1 },
+            { color: 0xff0000, width: 1 },
+        ]);
+    });
+
+    it('should ignore values that are not supported', () =>
+    {
+        const style = parseStroke(`<svg><path d="M0 0L9 0L9 9" stroke="red"
+            stroke-linecap="flat" stroke-linejoin="arcs" stroke-miterlimit="0"/></svg>`);
+
+        expect(style).toMatchObject({ cap: 'butt', join: 'miter', miterLimit: 10 });
+    });
+
+    it('should keep the cap and join of an exported context', () =>
+    {
+        const source = new GraphicsContext()
+            .moveTo(0, 0)
+            .lineTo(9, 0)
+            .lineTo(9, 9)
+            .stroke({ width: 2, color: 'red', cap: 'round', join: 'bevel' });
+
+        expect(parseStroke(graphicsContextToSvg(source))).toMatchObject({ width: 2, cap: 'round', join: 'bevel' });
     });
 });

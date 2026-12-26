@@ -153,12 +153,13 @@ Texture mode uses the browser's own SVG renderer, so anything the browser can dr
 | `path` data, including `fill-rule="evenodd"` holes                               | Yes       |
 | `g` grouping with inherited fill and stroke                                      | Yes       |
 | `fill`, `stroke`, `stroke-width`, `fill-opacity`, `stroke-opacity`, `opacity`    | Yes       |
+| `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`                         | Yes       |
 | Inline `style="..."` declarations                                                | Yes       |
 | Linear gradients (`gradientUnits`, percentage coordinates)                       | Yes       |
 | Radial gradients (`cx`/`cy`/`r` outer circle, `fx`/`fy`/`fr` focal circle)       | Yes       |
 | `gradientTransform`, `spreadMethod`, `stop-opacity`, gradient `href` inheritance | No        |
 | `transform` attributes                                                           | No        |
-| `stroke-linecap`, `stroke-linejoin`, `stroke-dasharray`                          | No        |
+| `stroke-dasharray`                                                               | No        |
 | `<style>` blocks and CSS classes                                                 | No        |
 | Text elements                                                                    | No        |
 | Filters (blur, drop shadow, etc.)                                                | No        |
