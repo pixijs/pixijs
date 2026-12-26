@@ -17,6 +17,7 @@ const tempBounds = new Bounds();
  * @param resolution - The resolution of the texture
  * @param autoGenerateMipmaps - Whether to generate mipmaps for the texture
  * @param scaleMode - The scale mode of the texture
+ * @param skipUpload - Leaves the texture without the image, for a caller that fills it in another way
  * @returns - The texture
  * @internal
  */
@@ -26,7 +27,8 @@ export function getPo2TextureFromSource(
     height: number,
     resolution: number,
     autoGenerateMipmaps = false,
-    scaleMode?: SCALE_MODE
+    scaleMode?: SCALE_MODE,
+    skipUpload = false
 ): Texture
 {
     const bounds = tempBounds;
@@ -46,19 +48,23 @@ export function getPo2TextureFromSource(
         scaleMode,
     });
 
-    texture.source.uploadMethodId = 'image';
-    texture.source.resource = image;
     texture.source.alphaMode = 'premultiply-alpha-on-upload';
 
     texture.frame.width = width / resolution;
     texture.frame.height = height / resolution;
 
-    // We want to update the resource on the GPU,
-    // but we do not want to resize the texture.
-    // calling `texture.source.update` will fit the resource to the texture
-    // causing a resize of the texture on the GPU.
-    // which is not what we want!
-    texture.source.emit('update', texture.source);
+    if (!skipUpload)
+    {
+        texture.source.uploadMethodId = 'image';
+        texture.source.resource = image;
+
+        // We want to update the resource on the GPU,
+        // but we do not want to resize the texture.
+        // calling `texture.source.update` will fit the resource to the texture
+        // causing a resize of the texture on the GPU.
+        // which is not what we want!
+        texture.source.emit('update', texture.source);
+    }
 
     texture.updateUvs();
 
