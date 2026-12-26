@@ -14,6 +14,19 @@ import type { CanvasTextMetrics } from '../CanvasTextMetrics';
 const PRECISION = 100000;
 
 /**
+ * The contexts that were given an image. An image from another site taints the canvas, and then its upload throws.
+ * @internal
+ */
+export const imageContexts = new WeakSet<ICanvasRenderingContext2D>();
+
+function createImagePattern(context: ICanvasRenderingContext2D, { source }: Texture): CanvasPattern
+{
+    imageContexts.add(context);
+
+    return context.createPattern(source.resource, 'repeat');
+}
+
+/**
  * Converts a PixiJS fill style into a Canvas-compatible fill style.
  * Handles solid colors, textures, patterns, and gradients.
  * @param fillStyle - The PixiJS fill style to convert
@@ -42,7 +55,7 @@ export function getCanvasFillStyle(
     // Basic texture fill
     else if (!fillStyle.fill)
     {
-        const pattern = context.createPattern(fillStyle.texture.source.resource, 'repeat');
+        const pattern = createImagePattern(context, fillStyle.texture);
         const tempMatrix = fillStyle.matrix.copyTo(Matrix.shared);
 
         tempMatrix.scale(fillStyle.texture.source.pixelWidth, fillStyle.texture.source.pixelHeight);
@@ -54,7 +67,7 @@ export function getCanvasFillStyle(
     else if (fillStyle.fill instanceof FillPattern)
     {
         const fillPattern = fillStyle.fill;
-        const pattern = context.createPattern(fillPattern.texture.source.resource, 'repeat');
+        const pattern = createImagePattern(context, fillPattern.texture);
 
         canvasUtils.applyPatternTransform(pattern, fillPattern.transform, false);
 

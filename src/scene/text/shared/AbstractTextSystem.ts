@@ -3,6 +3,7 @@ import { type Filter } from '../../../filters/Filter';
 import { TexturePool } from '../../../rendering/renderers/shared/texture/TexturePool';
 import { deprecation } from '../../../utils/logging/deprecation';
 import { CanvasTextGenerator } from '../canvas/CanvasTextGenerator';
+import { imageContexts } from '../canvas/utils/getCanvasFillStyle';
 import { type CanvasTextOptions, type Text } from '../Text';
 import { TextStyle } from '../TextStyle';
 import { getPo2TextureFromSource } from '../utils/getPo2TextureFromSource';
@@ -10,6 +11,9 @@ import { getPo2TextureFromSource } from '../utils/getPo2TextureFromSource';
 import type { System } from '../../../rendering/renderers/shared/system/System';
 import type { Texture } from '../../../rendering/renderers/shared/texture/Texture';
 import type { Renderer } from '../../../rendering/renderers/types';
+import type { GpuTextUploadBatch } from '../gpu/GpuTextUploadBatch';
+
+type ManagedTextOptions = CanvasTextOptions & { batchUpload?: boolean };
 
 /**
  * Base system plugin to the renderer to manage canvas text.
@@ -20,6 +24,8 @@ export abstract class AbstractTextSystem implements System
 {
     protected readonly _renderer: Renderer;
     private readonly _retainCanvasContext: boolean;
+    /** set by a renderer that uploads the texts of a frame together */
+    protected _uploadBatch?: GpuTextUploadBatch;
 
     private readonly _activeTextures: Record<string, {
         texture: Texture,
@@ -84,13 +90,18 @@ export abstract class AbstractTextSystem implements System
             resolution,
         });
 
+        // filters and mipmaps read the texture straight away, so it can't wait for the batch
+        const useBatch = (options as ManagedTextOptions).batchUpload && !style.filters && !autoGenerateMipmaps
+            && this._uploadBatch?.accepts(canvasAndContext);
+
         const texture = getPo2TextureFromSource(
             canvasAndContext.canvas,
             frame.width,
             frame.height,
             resolution,
             autoGenerateMipmaps,
-            textureStyle?.scaleMode
+            textureStyle?.scaleMode,
+            useBatch
         );
 
         if (style.trim)
@@ -107,6 +118,9 @@ export abstract class AbstractTextSystem implements System
 
         if (style.filters)
         {
+            // a filter can read or destroy a text that still waits for its upload
+            this.flushUploads();
+
             // apply the filters to the texture if required..
             // this returns a new texture with the filters applied
             const filteredTexture = this._applyFilters(texture, style.filters as Filter[]);
@@ -122,8 +136,14 @@ export abstract class AbstractTextSystem implements System
 
         this._renderer.texture.initSource(texture._source);
 
-        if (!this._retainCanvasContext)
+        if (useBatch)
         {
+            this._uploadBatch.add(canvasAndContext, texture._source);
+        }
+        else if (!this._retainCanvasContext)
+        {
+            // the upload worked, so no image tainted the canvas
+            imageContexts.delete(canvasAndContext.context);
             CanvasTextGenerator.returnCanvasAndContext(canvasAndContext);
         }
 
@@ -174,6 +194,7 @@ export abstract class AbstractTextSystem implements System
     /**
      * Gets or creates a managed texture for a Text object. This method handles texture reuse and reference counting.
      * @param text - The Text object that needs a texture
+     * @param batchUpload - Lets the upload wait for {@link flushUploads}, for a texture that is not used before
      * @returns A Texture instance that represents the rendered text
      * @remarks
      * This method performs the following:
@@ -182,7 +203,7 @@ export abstract class AbstractTextSystem implements System
      * 3. Creates a new texture if needed or returns an existing one
      * 4. Manages reference counting for texture reuse
      */
-    public getManagedTexture(text: Text)
+    public getManagedTexture(text: Text, batchUpload = false)
     {
         text._resolution = text._autoResolution ? this._renderer.resolution : text.resolution;
         const textKey = text.styleKey;
@@ -200,7 +221,8 @@ export abstract class AbstractTextSystem implements System
             resolution: text._resolution,
             textureStyle: text.textureStyle,
             autoGenerateMipmaps: text.autoGenerateMipmaps,
-        });
+            batchUpload,
+        } as ManagedTextOptions);
 
         this._activeTextures[textKey] = {
             texture,
@@ -208,6 +230,15 @@ export abstract class AbstractTextSystem implements System
         };
 
         return texture;
+    }
+
+    /**
+     * Uploads the textures that wait in the batch.
+     * @internal
+     */
+    public flushUploads(): void
+    {
+        this._uploadBatch?.flush();
     }
 
     /**
@@ -278,6 +309,7 @@ export abstract class AbstractTextSystem implements System
 
     public destroy(): void
     {
+        this._uploadBatch?.destroy();
         (this._renderer as null) = null;
         // Clean up active textures
         for (const key in this._activeTextures)

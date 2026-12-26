@@ -67,7 +67,15 @@ export class RenderGroupSystem implements System
 
         this._updateCachedRenderGroups(container.renderGroup, null);
 
-        this._updateRenderGroups(container.renderGroup);
+        try
+        {
+            this._updateRenderGroups(container.renderGroup);
+        }
+        finally
+        {
+            // undefined when the build leaves out text
+            renderer.canvasText?.flushUploads();
+        }
 
         renderer.globalUniforms.start({
             worldTransformMatrix: transform ? container.renderGroup.localTransform : container.renderGroup.worldTransform,

@@ -111,7 +111,7 @@ export class CanvasTextPipe implements RenderPipe<Text>
 
         text._resolution = text._autoResolution ? this._renderer.resolution : text.resolution;
 
-        batchableText.texture = this._renderer.canvasText.getManagedTexture(text);
+        batchableText.texture = this._renderer.canvasText.getManagedTexture(text, true);
         batchableText.currentKey = text.styleKey;
     }
 

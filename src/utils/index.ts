@@ -1,5 +1,6 @@
 // Auto-generated code, do not edit manually
 export * from './browser/detectVideoAlphaMode';
+export * from './browser/isChromium';
 export * from './browser/isMobile';
 export * from './browser/isSafari';
 export * from './browser/isWebGLSupported';

@@ -369,6 +369,9 @@ export class RenderGroup implements Instruction
 
     public runOnRender(renderer: Renderer)
     {
+        // a callback can read or destroy a text that still waits for its upload
+        if (this._onRenderContainers.length) renderer.canvasText?.flushUploads();
+
         for (let i = 0; i < this._onRenderContainers.length; i++)
         {
             this._onRenderContainers[i]._onRender(renderer);

@@ -203,6 +203,7 @@ export * from './text/canvas/utils/parseTaggedText';
 export * from './text/canvas/utils/textTokenization';
 export * from './text/canvas/utils/types';
 export * from './text/canvas/utils/wordWrap';
+export * from './text/gpu/GpuTextUploadBatch';
 export * from './text/sdfShader/SdfShader';
 export * from './text/sdfShader/shader-bits/localUniformMSDFBit';
 export * from './text/sdfShader/shader-bits/mSDFBit';
