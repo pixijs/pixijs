@@ -214,6 +214,7 @@ export const spritesheetAsset = {
                         src: itemUrl,
                         data: {
                             textureOptions,
+                            cachePrefix,
                             ignoreMultiPack: true,
                         }
                     }));
