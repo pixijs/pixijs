@@ -62,7 +62,9 @@ export function SVGParser(
     // Process all child elements except defs
     const children = svg.children;
 
-    const { fillStyle, strokeStyle } = parseSVGStyle(svg, session);
+    const style = parseSVGStyle(svg, session);
+    const fillStyle = style.useFill ? style.fillStyle : null;
+    const strokeStyle = style.useStroke ? style.strokeStyle : null;
 
     for (let i = 0; i < children.length; i++)
     {
@@ -88,24 +90,17 @@ function renderChildren(svg: SVGElement, session: Session, fillStyle: FillStyle,
     const children = svg.children;
 
     // Parse element's style and merge with inherited styles
-    const { fillStyle: f1, strokeStyle: s1 } = parseSVGStyle(svg, session);
+    const style = parseSVGStyle(svg, session);
 
-    if (f1 && fillStyle)
+    // The element's own properties also apply to a fill or stroke it inherits
+    if (fillStyle || style.useFill)
     {
-        fillStyle = { ...fillStyle, ...f1 };
-    }
-    else if (f1)
-    {
-        fillStyle = f1;
+        fillStyle = { ...fillStyle, ...style.fillStyle };
     }
 
-    if (s1 && strokeStyle)
+    if (strokeStyle || style.useStroke)
     {
-        strokeStyle = { ...strokeStyle, ...s1 };
-    }
-    else if (s1)
-    {
-        strokeStyle = s1;
+        strokeStyle = { ...strokeStyle, ...style.strokeStyle };
     }
 
     const noStyle = !fillStyle && !strokeStyle;

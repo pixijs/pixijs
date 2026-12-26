@@ -100,8 +100,8 @@ export function parseSVGStyle(svg: SVGElement, session: Session): StyleResult
     }
 
     return {
-        strokeStyle: result.useStroke ? (strokeStyle as ConvertedStrokeStyle) : null,
-        fillStyle: result.useFill ? (fillStyle as ConvertedFillStyle) : null,
+        strokeStyle: strokeStyle as ConvertedStrokeStyle,
+        fillStyle: fillStyle as ConvertedFillStyle,
         useFill: result.useFill,
         useStroke: result.useStroke,
     };
@@ -146,6 +146,25 @@ function parseAttribute(
             break;
         case 'stroke-width':
             result.strokeStyle.width = Number(value);
+            break;
+        case 'stroke-linecap':
+            if (value === 'butt' || value === 'round' || value === 'square')
+            {
+                result.strokeStyle.cap = value;
+            }
+            break;
+        case 'stroke-linejoin':
+            if (value === 'miter' || value === 'round' || value === 'bevel')
+            {
+                result.strokeStyle.join = value;
+            }
+            break;
+        case 'stroke-miterlimit':
+            // Values below 1 are invalid and ignored, as in browsers
+            if (Number(value) >= 1)
+            {
+                result.strokeStyle.miterLimit = Number(value);
+            }
             break;
         case 'fill':
             if (value !== 'none')
