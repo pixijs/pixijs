@@ -18,12 +18,11 @@ export class ViewableBuffer
 
     /** View on the raw binary data as a `Float32Array`. */
     public float32View: Float32Array;
-    /** View on the raw binary data as a `Uint16Array`. */
-    public uint16View: Uint16Array;
 
     private _int8View: Int8Array;
     private _uint8View: Uint8Array;
     private _int16View: Int16Array;
+    private _uint16View: Uint16Array;
     private _int32View: Int32Array;
     private _float64Array: Float64Array;
     private _bigUint64Array: BigUint64Array;
@@ -92,6 +91,17 @@ export class ViewableBuffer
         return this._int16View;
     }
 
+    /** View on the raw binary data as a `Uint16Array`. */
+    get uint16View(): Uint16Array
+    {
+        if (!this._uint16View)
+        {
+            this._uint16View = new Uint16Array(this.rawBinaryData);
+        }
+
+        return this._uint16View;
+    }
+
     /** View on the raw binary data as a `Int32Array`. */
     get int32View(): Int32Array
     {
@@ -142,10 +152,10 @@ export class ViewableBuffer
         this.rawBinaryData = null;
         this.uint32View = null;
         this.float32View = null;
-        this.uint16View = null;
         this._int8View = null;
         this._uint8View = null;
         this._int16View = null;
+        this._uint16View = null;
         this._int32View = null;
         this._float64Array = null;
         this._bigUint64Array = null;
