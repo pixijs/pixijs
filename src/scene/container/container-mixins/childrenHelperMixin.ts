@@ -473,9 +473,7 @@ export const childrenHelperMixin: ChildrenHelperMixin<ContainerChild> = {
     {
         if (child.parent === this)
         {
-            this.setChildIndex(child, index);
-
-            return child;
+            return this.addChildAt(child, index);
         }
 
         const childMat = child.worldTransform.clone();
