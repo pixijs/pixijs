@@ -1,3 +1,4 @@
+import { Cache } from '../../assets/cache/Cache';
 import { groupD8 } from '../../maths/matrix/groupD8';
 import { Rectangle } from '../../maths/shapes/Rectangle';
 import { Texture } from '../../rendering/renderers/shared/texture/Texture';
@@ -220,10 +221,9 @@ export class BitmapFont extends AbstractBitmapFont<BitmapFont>
     }
 
     /**
-     * Generates and installs a bitmap font with the specified options.
+     * Generates a bitmap font from options or installs an existing bitmap font.
      * The font will be cached and available for use in BitmapText objects.
-     * @param options - Setup options for font generation
-     * @returns Installed font instance
+     * @param options - Font generation options or an existing font to install
      * @example
      * ```ts
      * // Install a basic font
@@ -252,10 +252,28 @@ export class BitmapFont extends AbstractBitmapFont<BitmapFont>
      *         scaleMode: 'nearest'
      *     }
      * });
+     *
+     * // Install a font created from existing textures and data
+     * BitmapFont.install(font);
      * ```
      */
-    public static install(options: BitmapFontInstallOptions)
+    public static install(options: BitmapFontInstallOptions | BitmapFont)
     {
+        if (options instanceof BitmapFont)
+        {
+            if (!options.fontFamily) throw new Error('[BitmapFont] Property `fontFamily` is required.');
+
+            const key = `${options.fontFamily}-bitmap`;
+
+            Cache.set(key, options);
+            options.once('destroy', () =>
+            {
+                if (Cache.has(key) && Cache.get(key) === options) Cache.remove(key);
+            });
+
+            return;
+        }
+
         BitmapFontManager.install(options);
     }
     /**
