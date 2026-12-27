@@ -8,7 +8,6 @@ import type { UNIFORM_TYPES } from '../../rendering/renderers/shared/shader/type
 /** @internal */
 export type UboUploadFunction = (name: string, data: Float32Array, offset: number, uv: any, v: any) => void;
 
-// eslint-disable-next-line jsdoc/require-param
 /** @internal */
 export const uboParserFunctions: UboUploadFunction[] = [
     (name: string, data: Float32Array, offset: number, uv: any, _v: any): void =>

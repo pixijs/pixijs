@@ -256,7 +256,6 @@ export const uniformArrayParserFunctions: Record<UNIFORM_TYPES | string, Uniform
     },
 };
 
-// eslint-disable-next-line jsdoc/require-param
 /** @internal */
 export const uniformParserFunctions: UniformUploadFunction[] = [
     (name: string, _cu: any, _cv: any, _v: any, ud: any, uv: any, gl: any): void =>
