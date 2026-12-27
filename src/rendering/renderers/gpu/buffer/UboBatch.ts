@@ -6,10 +6,20 @@ export class UboBatch
 
     public byteIndex = 0;
 
+    /** The number of groups that fit, as every group starts on its own aligned offset. */
+    public readonly maxGroups: number;
+
     constructor({ minUniformOffsetAlignment }: {minUniformOffsetAlignment: number})
     {
         this._minUniformOffsetAlignment = minUniformOffsetAlignment;
         this.data = new Float32Array(65535);
+        this.maxGroups = Math.floor(this.data.byteLength / minUniformOffsetAlignment);
+    }
+
+    /** Whether there is no room for another group until the batch is cleared. */
+    get isFull(): boolean
+    {
+        return this.byteIndex >= this.maxGroups * this._minUniformOffsetAlignment;
     }
 
     public clear(): void
@@ -33,7 +43,6 @@ export class UboBatch
 
         if (newSize > this.data.length * 4)
         {
-            // TODO push a new buffer
             throw new Error('UniformBufferBatch: ubo batch got too big');
         }
 
