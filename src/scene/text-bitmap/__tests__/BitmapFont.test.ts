@@ -8,6 +8,31 @@ import { Texture } from '~/rendering';
 
 describe('BitmapFont', () =>
 {
+    it('installs an existing bitmap font and cleans up only its own cache entry', () =>
+    {
+        const createFont = () => new BitmapFont({
+            textures: [],
+            data: {
+                baseLineOffset: 0,
+                chars: {},
+                pages: [],
+                lineHeight: 12,
+                fontSize: 10,
+                fontFamily: 'InstalledFont',
+            },
+        });
+        const font = createFont();
+        const replacement = createFont();
+
+        BitmapFont.install(font);
+        expect(BitmapFontManager.getFont('a', new TextStyle({ fontFamily: 'InstalledFont' }))).toBe(font);
+        BitmapFont.install(replacement);
+        font.destroy();
+        expect(BitmapFontManager.getFont('a', new TextStyle({ fontFamily: 'InstalledFont' }))).toBe(replacement);
+        BitmapFont.uninstall('InstalledFont');
+        expect(Cache.has('InstalledFont-bitmap')).toBeFalse();
+    });
+
     describe('from', () =>
     {
         afterEach(() =>
