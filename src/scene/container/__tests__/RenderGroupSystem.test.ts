@@ -1,7 +1,7 @@
 import { Container } from '../Container';
 import '../../text/init';
-import { describeLocalOnly, getWebGLRenderer, getWebGPURenderer } from '@test-utils';
-import { RenderTexture, Texture } from '~/rendering';
+import { describeLocalOnly, getWebGLRenderer, getWebGPURenderer, loseAndRestoreContext } from '@test-utils';
+import { RenderTexture, Texture, TexturePool } from '~/rendering';
 import { Sprite, Text } from '~/scene';
 
 import type { Renderer } from '~/rendering';
@@ -127,6 +127,39 @@ describe('RenderGroupSystem', () =>
 describe('RenderGroupSystem cacheAsTexture on WebGL', () =>
 {
     describeCachedContainerMove(() => getWebGLRenderer());
+
+    it('should redraw nested cached containers after the WebGL context is restored', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const stage = new Container();
+        const outer = stage.addChild(new Container());
+        const inner = outer.addChild(new Container());
+
+        inner.addChild(new Sprite({ texture: Texture.WHITE, width: 8, height: 8, tint: 0xff0000 }));
+        inner.cacheAsTexture(true);
+        outer.cacheAsTexture(true);
+
+        const pixel = () => Array.from(renderer.extract.pixels(stage).pixels.slice(0, 4));
+
+        expect(pixel()).toEqual([255, 0, 0, 255]);
+
+        await loseAndRestoreContext(renderer);
+
+        expect(pixel()).toEqual([255, 0, 0, 255]);
+
+        // the cache is kept again once it has been redrawn
+        renderer.render(stage);
+
+        const getTexture = jest.spyOn(TexturePool, 'getOptimalTexture');
+
+        renderer.render(stage);
+
+        expect(getTexture).not.toHaveBeenCalled();
+
+        getTexture.mockRestore();
+        stage.destroy({ children: true });
+        renderer.destroy();
+    });
 });
 
 // the cached container's vertices are a ranged update past offset 0, which WebGL1 uploads differently

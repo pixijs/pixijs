@@ -1,6 +1,7 @@
 import { ExtensionType } from '../../extensions/Extensions';
 import { Matrix } from '../../maths/matrix/Matrix';
 import { TexturePool } from '../../rendering/renderers/shared/texture/TexturePool';
+import { RendererType } from '../../rendering/renderers/types';
 import { Bounds } from './bounds/Bounds';
 import { clearList } from './utils/clearList';
 import { executeInstructions } from './utils/executeInstructions';
@@ -103,8 +104,15 @@ export class RenderGroupSystem implements System
 
         if (renderGroup.isCachedAsTexture)
         {
-            // Early out as nothing further needs to be updated!
-            if (!renderGroup.textureNeedsUpdate) return;
+            if (!renderGroup.textureNeedsUpdate)
+            {
+                const renderer = this._renderer;
+
+                // A context or device loss clears the GPU texture, but the cached group still holds its Texture.
+                if (renderer.type === RendererType.CANVAS || renderGroup.texture.source._gpuData[renderer.uid]) return;
+
+                renderGroup.textureNeedsUpdate = true;
+            }
 
             closestCacheAsTexture = renderGroup;
         }
