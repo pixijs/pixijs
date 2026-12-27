@@ -482,10 +482,15 @@ export class GraphicsPath
      * @param sides - The number of sides of the polygon. Must be 3 or more.
      * @param corner - The radius of the rounding of the corners.
      * @param rotation - The rotation angle of the polygon, in radians. Zero by default.
+     * @param smoothness - Optional parameter to adjust the smoothness of the rounding.
+     * @param transform - An optional `Matrix` object to apply a transformation to the shape.
      * @returns The instance of the current object for chaining.
      */
-    public roundPoly(x: number, y: number, radius: number, sides: number, corner: number, rotation?: number): this;
-    public roundPoly(...args: [number, number, number, number, number, number]): this
+    public roundPoly(
+        x: number, y: number, radius: number, sides: number, corner: number, rotation?: number,
+        smoothness?: number, transform?: Matrix
+    ): this;
+    public roundPoly(...args: [number, number, number, number, number, number?, number?, Matrix?]): this
     {
         this.instructions.push({ action: 'roundPoly', data: args });
 
@@ -505,10 +510,13 @@ export class GraphicsPath
      *  method instead of an arc method. Defaults to false.
      * @param smoothness - Specifies the smoothness of the curve when `useQuadratic` is true.
      * Higher values make the curve smoother.
+     * @param transform - An optional `Matrix` object to apply a transformation to the shape.
      * @returns The instance of the current object for chaining.
      */
-    public roundShape(points: RoundedPoint[], radius: number, useQuadratic?: boolean, smoothness?: number): this;
-    public roundShape(...args: [RoundedPoint[], number, boolean, number]): this
+    public roundShape(
+        points: RoundedPoint[], radius: number, useQuadratic?: boolean, smoothness?: number, transform?: Matrix
+    ): this;
+    public roundShape(...args: [RoundedPoint[], number, boolean?, number?, Matrix?]): this
     {
         this.instructions.push({ action: 'roundShape', data: args });
 
@@ -525,9 +533,10 @@ export class GraphicsPath
      * @param width - Width of rect
      * @param height - Height of rect
      * @param fillet - accept negative or positive values
+     * @param transform - An optional `Matrix` object to apply a transformation to the shape.
      */
-    public filletRect(x: number, y: number, width: number, height: number, fillet: number): this;
-    public filletRect(...args: [number, number, number, number, number]): this
+    public filletRect(x: number, y: number, width: number, height: number, fillet: number, transform?: Matrix): this;
+    public filletRect(...args: [number, number, number, number, number, Matrix?]): this
     {
         this.instructions.push({ action: 'filletRect', data: args });
 
@@ -761,8 +770,15 @@ export class GraphicsPath
                     data[2] = adjustTransform(data[2], matrix);
                     break;
                 case 'regularPoly':
+                case 'filletRect':
                 case 'chamferRect':
                     data[5] = adjustTransform(data[5], matrix);
+                    break;
+                case 'roundPoly':
+                    data[7] = adjustTransform(data[7], matrix);
+                    break;
+                case 'roundShape':
+                    data[4] = adjustTransform(data[4], matrix);
                     break;
                 case 'closePath':
                     break;

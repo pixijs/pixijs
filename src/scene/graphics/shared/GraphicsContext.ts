@@ -367,6 +367,15 @@ export class GraphicsContext extends EventEmitter<{
         return this;
     }
 
+    /**
+     * Gets the transform of a shape, its own transform is applied before the current transform.
+     * @param transform - The own transform of the shape.
+     */
+    private _getShapeTransform(transform?: Matrix): Matrix
+    {
+        return transform ? transform.clone().prepend(this._transform) : this._transform.clone();
+    }
+
     private _initNextPathLocation()
     {
         // Reset the _activePath with the last point of the current path
@@ -789,7 +798,7 @@ export class GraphicsContext extends EventEmitter<{
     public regularPoly(x: number, y: number, radius: number, sides: number, rotation = 0, transform?: Matrix): this
     {
         this._tick++;
-        this._activePath.regularPoly(x, y, radius, sides, rotation, transform);
+        this._activePath.regularPoly(x, y, radius, sides, rotation, this._getShapeTransform(transform));
 
         return this;
     }
@@ -808,7 +817,7 @@ export class GraphicsContext extends EventEmitter<{
     public roundPoly(x: number, y: number, radius: number, sides: number, corner: number, rotation?: number): this
     {
         this._tick++;
-        this._activePath.roundPoly(x, y, radius, sides, corner, rotation);
+        this._activePath.roundPoly(x, y, radius, sides, corner, rotation, undefined, this._transform.clone());
 
         return this;
     }
@@ -829,7 +838,7 @@ export class GraphicsContext extends EventEmitter<{
     public roundShape(points: RoundedPoint[], radius: number, useQuadratic?: boolean, smoothness?: number): this
     {
         this._tick++;
-        this._activePath.roundShape(points, radius, useQuadratic, smoothness);
+        this._activePath.roundShape(points, radius, useQuadratic, smoothness, this._transform.clone());
 
         return this;
     }
@@ -846,7 +855,7 @@ export class GraphicsContext extends EventEmitter<{
     public filletRect(x: number, y: number, width: number, height: number, fillet: number): this
     {
         this._tick++;
-        this._activePath.filletRect(x, y, width, height, fillet);
+        this._activePath.filletRect(x, y, width, height, fillet, this._transform.clone());
 
         return this;
     }
@@ -863,7 +872,7 @@ export class GraphicsContext extends EventEmitter<{
     public chamferRect(x: number, y: number, width: number, height: number, chamfer: number, transform?: Matrix): this
     {
         this._tick++;
-        this._activePath.chamferRect(x, y, width, height, chamfer, transform);
+        this._activePath.chamferRect(x, y, width, height, chamfer, this._getShapeTransform(transform));
 
         return this;
     }
