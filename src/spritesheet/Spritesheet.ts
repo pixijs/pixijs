@@ -38,7 +38,7 @@ export interface SpritesheetFrameData
     };
     /** The anchor point of the texture. */
     anchor?: PointData;
-    /** The 9-slice borders of the texture. */
+    /** The 9-slice borders of the texture, in pixels of the sheet like `frame`. */
     borders?: TextureBorders
 }
 
@@ -394,6 +394,7 @@ export class Spritesheet<S extends SpritesheetData = SpritesheetData>
             {
                 let frame = null;
                 let trim = null;
+                let defaultBorders;
                 const sourceSize = data.trimmed !== false && data.sourceSize
                     ? data.sourceSize : data.frame;
 
@@ -434,6 +435,16 @@ export class Spritesheet<S extends SpritesheetData = SpritesheetData>
                     );
                 }
 
+                if (data.borders)
+                {
+                    defaultBorders = {
+                        left: data.borders.left / this.resolution,
+                        top: data.borders.top / this.resolution,
+                        right: data.borders.right / this.resolution,
+                        bottom: data.borders.bottom / this.resolution,
+                    };
+                }
+
                 this.textures[i] = new Texture({
                     source: this.textureSource,
 
@@ -442,7 +453,7 @@ export class Spritesheet<S extends SpritesheetData = SpritesheetData>
                     trim,
                     rotate: data.rotated ? 2 : 0,
                     defaultAnchor: data.anchor,
-                    defaultBorders: data.borders,
+                    defaultBorders,
 
                     label: i.toString(),
                 });

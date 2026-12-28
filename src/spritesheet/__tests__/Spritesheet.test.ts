@@ -379,4 +379,32 @@ describe('Spritesheet', () =>
             spritesheet.destroy(true);
         });
     });
+
+    it('should divide the borders by the resolution', () =>
+    {
+        // the same 100x50 button in a sheet for each scale
+        [0.5, 1, 2].forEach((scale) =>
+        {
+            const w = 100 * scale;
+            const h = 50 * scale;
+            const spritesheet = new Spritesheet(new Texture({ source: new ImageSource({}) }), {
+                frames: {
+                    button: {
+                        frame: { x: 0, y: 0, w, h },
+                        borders: { left: 24 * scale, top: 12 * scale, right: 20 * scale, bottom: 10 * scale },
+                    },
+                    plain: { frame: { x: 0, y: 0, w, h } },
+                },
+                meta: { scale },
+            });
+            const { button, plain } = spritesheet.parseSync();
+
+            expect(button.width).toEqual(100);
+            expect(button.height).toEqual(50);
+            expect(button.defaultBorders).toEqual({ left: 24, top: 12, right: 20, bottom: 10 });
+            expect(plain.defaultBorders).toBeUndefined();
+
+            spritesheet.destroy(true);
+        });
+    });
 });
