@@ -1,3 +1,5 @@
+import type { GlRenderingContext } from '../context/GlRenderingContext';
+
 /** @private */
 export class IGLUniformData
 {
@@ -36,22 +38,31 @@ export class GlProgramData
      */
     public uniformDirtyGroups: Record<string, any>;
 
+    private readonly _gl: GlRenderingContext;
+
     /**
      * Makes a new Pixi program.
      * @param program - webgl program
      * @param uniformData - uniforms
+     * @param gl - the context that created the program, used to delete it on destroy
      */
-    constructor(program: WebGLProgram, uniformData: {[key: string]: IGLUniformData})
+    constructor(program: WebGLProgram, uniformData: {[key: string]: IGLUniformData}, gl?: GlRenderingContext)
     {
         this.program = program;
         this.uniformData = uniformData;
         this.uniformGroups = {};
         this.uniformDirtyGroups = {};
+        this._gl = gl;
     }
 
     /** Destroys this program. */
     public destroy(): void
     {
+        if (this.program && this._gl)
+        {
+            this._gl.deleteProgram(this.program);
+        }
+
         this.uniformData = null;
         this.uniformGroups = null;
         this.uniformDirtyGroups = null;

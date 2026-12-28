@@ -129,7 +129,7 @@ export class GlProgram
     /** details on how to use this program with transform feedback */
     public transformFeedbackVaryings?: {names: string[], bufferMode: 'separate' | 'interleaved'};
     /**
-     * the key that identifies the program via its source vertex + fragment
+     * the key that identifies the program via its raw source and the options that affect compilation
      * @internal
      */
     public readonly _key: number;
@@ -148,6 +148,17 @@ export class GlProgram
     constructor(options: GlProgramOptions)
     {
         options = { ...GlProgram.defaultOptions, ...options };
+
+        // Key on the raw source and the options that affect the compiled program.
+        // The injected SHADER_NAME is a debug aid whose counter makes otherwise identical programs differ.
+        const transformFeedback = options.transformFeedbackVaryings;
+        const programKey = JSON.stringify([
+            options.vertex,
+            options.fragment,
+            options.preferredVertexPrecision,
+            options.preferredFragmentPrecision,
+            transformFeedback ? [transformFeedback.bufferMode, transformFeedback.names] : null,
+        ]);
 
         // only need to check one as they both need to be the same or
         // errors ensue!
@@ -184,7 +195,7 @@ export class GlProgram
 
         this.transformFeedbackVaryings = options.transformFeedbackVaryings;
 
-        this._key = createIdFromString(`${this.vertex}:${this.fragment}`, 'gl-program');
+        this._key = createIdFromString(programKey, 'gl-program');
     }
 
     /**
