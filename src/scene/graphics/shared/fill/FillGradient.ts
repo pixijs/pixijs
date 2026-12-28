@@ -353,34 +353,11 @@ export class FillGradient implements CanvasGradient
     {
         if (this.texture) return;
 
-        let { x: x0, y: y0 } = this.start;
-        let { x: x1, y: y1 } = this.end;
+        const { x: x0, y: y0 } = this.start;
+        const { x: x1, y: y1 } = this.end;
 
-        let dx = x1 - x0;
-        let dy = y1 - y0;
-
-        // Determine flip based on original dx/dy and swap coordinates if necessary
-        const flip = dx < 0 || dy < 0;
-
-        if (this._wrapMode === 'clamp-to-edge')
-        {
-            if (dx < 0)
-            {
-                const temp = x0;
-
-                x0 = x1;
-                x1 = temp;
-                dx *= -1;
-            }
-            if (dy < 0)
-            {
-                const temp = y0;
-
-                y0 = y1;
-                y1 = temp;
-                dy *= -1;
-            }
-        }
+        const dx = x1 - x0;
+        const dy = y1 - y0;
 
         const colorStops = this.colorStops.length ? this.colorStops : emptyColorStops;
 
@@ -388,9 +365,7 @@ export class FillGradient implements CanvasGradient
 
         const { canvas, context } = getCanvas(defaultSize, 1);
 
-        const gradient = !flip
-            ? context.createLinearGradient(0, 0, this._textureSize, 0)
-            : context.createLinearGradient(this._textureSize, 0, 0, 0);
+        const gradient = context.createLinearGradient(0, 0, defaultSize, 0);
 
         addColorStops(gradient, colorStops);
 
@@ -409,19 +384,20 @@ export class FillGradient implements CanvasGradient
         const dist = Math.sqrt((dx * dx) + (dy * dy));
         const angle = Math.atan2(dy, dx);
 
-        // little offset to stop the uvs from flowing over the edge..
         // this matrix is inverted when used in the graphics
-        // add a tiny off set to prevent uv bleeding..
         const m = new Matrix();
 
         m.scale((dist / defaultSize), 1);
         m.rotate(angle);
-        m.translate(x0, y0);
 
         if (this.textureSpace === 'local')
         {
             m.scale(defaultSize, defaultSize);
         }
+
+        // the start point is already in the units of the texture space, so it must not be scaled
+        m.translate(x0, y0);
+
         this.transform = m;
     }
 
