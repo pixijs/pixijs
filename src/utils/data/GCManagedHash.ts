@@ -55,6 +55,10 @@ export class GCManagedHash<T extends GCable & { uid: number } & Pick<EventEmitte
 
     public remove(item: T, ...args: unknown[]): void
     {
+        // Detach before the early returns so a direct remove() or destroy() never leaves
+        // this hash's listener (and its renderer) referenced by the item.
+        item.off('unload', this.remove, this);
+
         if (!this.items[item.uid]) return;
 
         const gpuData = item._gpuData[this._renderer.uid];
@@ -63,7 +67,6 @@ export class GCManagedHash<T extends GCable & { uid: number } & Pick<EventEmitte
 
         this._onUnload?.(item, ...args);
 
-        item.off('unload', this.remove, this);
         gpuData.destroy();
         item._gpuData[this._renderer.uid] = null;
         this.items[item.uid] = null;
