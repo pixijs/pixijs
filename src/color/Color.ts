@@ -210,7 +210,7 @@ export class Color
 
     /** Pattern for hex strings */
     // eslint-disable-next-line @typescript-eslint/naming-convention
-    private static readonly HEX_PATTERN = /^(#|0x)?(([a-f0-9]{3}){1,2}([a-f0-9]{2})?)$/i;
+    private static readonly HEX_PATTERN = /^(#|0x)?([a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i;
 
     /** Internal color source, from constructor or set value */
     private _value: Exclude<ColorSource, Color> | null;
