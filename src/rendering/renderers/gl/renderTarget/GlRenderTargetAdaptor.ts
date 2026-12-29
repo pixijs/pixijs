@@ -650,6 +650,25 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
     }
 
     /**
+     * Clears only the current viewport, by limiting the clear with a scissor.
+     * @param renderTarget - the target to clear, already bound
+     * @param clear - what to clear
+     * @param clearColor - the colour for attachments without a `clearValue`
+     */
+    public clearFrame(renderTarget: RenderTarget, clear: CLEAR_OR_BOOL, clearColor?: RgbaArray): void
+    {
+        const gl = this._renderer.gl;
+        const { x, y, width, height } = this._viewPortCache;
+
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x, y, width, height);
+
+        this.clear(renderTarget, clear, clearColor);
+
+        gl.disable(gl.SCISSOR_TEST);
+    }
+
+    /**
      * Clears the color attachments in `mask` (one bit each), each to its own `clearValue` or to
      * `clearColor` where it has none, with the `clearBuffer` call that matches its format. Integer
      * attachments take the numbers as integers, as WebGPU converts them.

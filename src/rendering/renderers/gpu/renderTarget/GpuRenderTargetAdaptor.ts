@@ -4,6 +4,7 @@ import { CLEAR } from '../../gl/const';
 import { CanvasSource } from '../../shared/texture/sources/CanvasSource';
 import { GpuMsaaTexture } from '../texture/GpuMsaaTexture';
 import { GpuDepthCopy } from './GpuDepthCopy';
+import { GpuFrameClear } from './GpuFrameClear';
 import { GpuMsaaRestore } from './GpuMsaaRestore';
 import { GpuRenderTarget } from './GpuRenderTarget';
 
@@ -65,6 +66,8 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
     private _msaaRestore: GpuMsaaRestore;
     /** Draws the depth copies `copyTextureToTexture` can't make. Created on first use, per device. */
     private _depthCopy: GpuDepthCopy;
+    /** Clears part of a target, which a pass can't do on load. Created on first use, per device. */
+    private _frameClear: GpuFrameClear;
 
     public init(renderer: WebGPURenderer, renderTargetSystem: RenderTargetSystem<GpuRenderTarget>): void
     {
@@ -75,17 +78,21 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
         renderer.runners.destroy.add(this);
     }
 
-    /** Drops the MSAA helpers, whose pipelines belong to the old device. The next use makes new ones. */
+    /** Drops the helpers, whose pipelines belong to the old device. The next use makes new ones. */
     public contextChange(): void
     {
         this._msaaRestore = null;
         this._depthCopy = null;
+        this._frameClear?.destroy();
+        this._frameClear = null;
     }
 
     public destroy(): void
     {
         this._msaaRestore = null;
         this._depthCopy = null;
+        this._frameClear?.destroy();
+        this._frameClear = null;
     }
 
     public copyToTexture(
@@ -292,6 +299,48 @@ export class GpuRenderTargetAdaptor implements RenderTargetAdaptor<GpuRenderTarg
         encoder.setViewport(viewport);
 
         this._activePass = { renderTarget, mipLevel, layer, depthStencil: hasDepthStencil };
+    }
+
+    /**
+     * Clears only the viewport of the open pass. A pass can only clear whole attachments when it loads them,
+     * so the clear values are drawn instead.
+     * @param renderTarget - the target the open pass renders to
+     * @param clear - what to clear
+     * @param clearColor - the colour for attachments without a `clearValue`
+     */
+    public clearFrame(renderTarget: RenderTarget, clear: CLEAR_OR_BOOL, clearColor?: RgbaArray): void
+    {
+        const clearBits = typeof clear === 'boolean' ? CLEAR.ALL : clear;
+        const colors = renderTarget.colorAttachments.map((attachment) =>
+            (clearBits & CLEAR.COLOR && attachment.loadOp !== 'load'
+                ? (attachment.clearValue ?? clearColor ?? this._renderTargetSystem.defaultClearColor) as RgbaArray
+                : null));
+
+        const attachment = renderTarget.depthStencilAttachment;
+        const depthReadOnly = attachment?.depthReadOnly ?? false;
+        let depth: number = null;
+        let stencil: number = null;
+
+        if (clearBits & CLEAR.DEPTH && attachment?.texture.format.includes('depth') && !depthReadOnly)
+        {
+            depth = attachment.depthClearValue ?? 1;
+        }
+
+        if (clearBits & CLEAR.STENCIL && attachment?.texture.format.includes('stencil')
+            && !(attachment.stencilReadOnly ?? depthReadOnly))
+        {
+            stencil = attachment.stencilClearValue ?? 0;
+        }
+
+        if (depth === null && stencil === null && !colors.some(Boolean)) return;
+
+        const { msaa } = this._renderTargetSystem.getGpuRenderTarget(renderTarget);
+
+        this._frameClear ??= new GpuFrameClear(this._renderer);
+        this._frameClear.draw(
+            this._renderer.encoder.renderPassEncoder as GPURenderPassEncoder,
+            renderTarget, msaa ? 4 : 1, colors, depth, stencil
+        );
     }
 
     public finishRenderPass()
