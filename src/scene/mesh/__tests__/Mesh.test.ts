@@ -3,6 +3,9 @@ import { Mesh } from '../shared/Mesh';
 import { MeshGeometry } from '../shared/MeshGeometry';
 import '../init';
 import { getTexture, getWebGLRenderer, getWebGPURenderer, itLocalOnly } from '@test-utils';
+import { Geometry } from '~/rendering';
+
+import type { Topology } from '~/rendering';
 
 function getMesh(batched = true)
 {
@@ -121,5 +124,48 @@ describe('Mesh', () =>
         expect(mesh.state.blendMode).toBe('normal-npm');
 
         mesh.destroy();
+    });
+
+    describe('containsPoint', () =>
+    {
+        // two triangles with an empty gap between them
+        const listPositions = [0, 0, 10, 0, 0, 10, 90, 90, 100, 90, 100, 100];
+        // a 20x10 rectangle made of four triangles
+        const stripPositions = [0, 0, 0, 10, 10, 0, 10, 10, 20, 0, 20, 10];
+
+        function getTopologyMesh(positions: number[], topology: Topology, indexed: boolean)
+        {
+            return new Mesh({
+                geometry: new Geometry({
+                    attributes: { aPosition: positions },
+                    indexBuffer: indexed ? [0, 1, 2, 3, 4, 5] : undefined,
+                    topology,
+                }),
+            });
+        }
+
+        it.each([true, false])('should not hit the gap between the triangles of a list (indexed: %s)', (indexed) =>
+        {
+            const mesh = getTopologyMesh(listPositions, 'triangle-list', indexed);
+
+            expect(mesh.containsPoint({ x: 2, y: 2 })).toBe(true);
+            expect(mesh.containsPoint({ x: 97, y: 93 })).toBe(true);
+            expect(mesh.containsPoint({ x: 40, y: 40 })).toBe(false);
+
+            mesh.destroy();
+        });
+
+        it.each([true, false])('should hit every triangle of a strip (indexed: %s)', (indexed) =>
+        {
+            const mesh = getTopologyMesh(stripPositions, 'triangle-strip', indexed);
+
+            expect(mesh.containsPoint({ x: 2, y: 2 })).toBe(true);
+            expect(mesh.containsPoint({ x: 8, y: 8 })).toBe(true);
+            expect(mesh.containsPoint({ x: 12, y: 3 })).toBe(true);
+            expect(mesh.containsPoint({ x: 18, y: 8 })).toBe(true);
+            expect(mesh.containsPoint({ x: 21, y: 5 })).toBe(false);
+
+            mesh.destroy();
+        });
     });
 });

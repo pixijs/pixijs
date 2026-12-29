@@ -281,7 +281,7 @@ export class Mesh<
 
         const vertices = this.geometry.getBuffer('aPosition').data;
 
-        const step = this.geometry.topology === 'triangle-strip' ? 3 : 1;
+        const step = this.geometry.topology === 'triangle-list' ? 3 : 1;
 
         if (this.geometry.getIndex())
         {
