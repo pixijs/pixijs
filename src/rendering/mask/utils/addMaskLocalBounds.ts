@@ -10,9 +10,10 @@ import type { Container } from '../../../scene/container/Container';
  * @param mask
  * @param bounds
  * @param localRoot
+ * @param canvasMasks
  * @internal
  */
-export function addMaskLocalBounds(mask: Container, bounds: Bounds, localRoot: Container): void
+export function addMaskLocalBounds(mask: Container, bounds: Bounds, localRoot: Container, canvasMasks?: boolean): void
 {
     const boundsToMask = boundsPool.get();
 
@@ -22,7 +23,7 @@ export function addMaskLocalBounds(mask: Container, bounds: Bounds, localRoot: C
 
     const relativeMask = getMatrixRelativeToParent(mask, localRoot, tempMatrix);
 
-    getLocalBounds(mask, boundsToMask, relativeMask);
+    getLocalBounds(mask, boundsToMask, relativeMask, canvasMasks);
 
     mask.measurable = false;
 

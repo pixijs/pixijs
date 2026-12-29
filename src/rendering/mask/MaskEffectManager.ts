@@ -15,7 +15,7 @@ interface MaskConversionTest
  * @category rendering
  * @advanced
  */
-export type MaskEffect = {mask: unknown} & Effect;
+export type MaskEffect = {mask: unknown, inverse?: boolean} & Effect;
 
 /**
  * A class that manages the conversion of masks to mask effects.

@@ -147,7 +147,7 @@ export const getFastGlobalBoundsMixin: Partial<Container> = {
                         advanced = true;
                         localBounds.applyMatrix(renderGroup.worldTransform);
                     }
-                    this.effects[i].addBounds(localBounds, true);
+                    this.effects[i].addBounds(localBounds, true, renderGroup.canvasMasks);
                 }
             }
 

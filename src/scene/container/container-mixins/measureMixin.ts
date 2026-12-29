@@ -111,6 +111,7 @@ interface LocalBoundsCacheData
     index: number;
     didChange: boolean;
     localBounds: Bounds;
+    canvasMasks?: boolean;
 }
 
 const tempMatrix = new Matrix();
@@ -162,9 +163,11 @@ export const measureMixin: Partial<Container> = {
         }
 
         const localBoundsCacheData = this._localBoundsCacheData;
+        const canvasMasks = (this.renderGroup ?? this.parentRenderGroup)?.canvasMasks;
 
         localBoundsCacheData.index = 1;
-        localBoundsCacheData.didChange = false;
+        localBoundsCacheData.didChange = localBoundsCacheData.canvasMasks !== canvasMasks;
+        localBoundsCacheData.canvasMasks = canvasMasks;
 
         if (localBoundsCacheData.data[0] !== this._didViewChangeTick)
         {
@@ -176,7 +179,7 @@ export const measureMixin: Partial<Container> = {
 
         if (localBoundsCacheData.didChange)
         {
-            getLocalBounds(this, localBoundsCacheData.localBounds, tempMatrix);
+            getLocalBounds(this, localBoundsCacheData.localBounds, tempMatrix, canvasMasks);
         }
 
         return localBoundsCacheData.localBounds;

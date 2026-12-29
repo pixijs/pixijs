@@ -9,15 +9,21 @@ import type { Bounds } from './Bounds';
  * @param target
  * @param bounds
  * @param relativeMatrix
+ * @param canvasMasks
  * @internal
  */
-export function getLocalBounds(target: Container, bounds: Bounds, relativeMatrix?: Matrix): Bounds
+export function getLocalBounds(
+    target: Container,
+    bounds: Bounds,
+    relativeMatrix?: Matrix,
+    canvasMasks = (target.renderGroup ?? target.parentRenderGroup)?.canvasMasks
+): Bounds
 {
     bounds.clear();
 
     relativeMatrix ||= Matrix.IDENTITY;
 
-    _getLocalBounds(target, bounds, relativeMatrix, target, true);
+    _getLocalBounds(target, bounds, relativeMatrix, target, true, canvasMasks);
 
     if (!bounds.isValid)
     {
@@ -32,7 +38,8 @@ function _getLocalBounds(
     bounds: Bounds,
     parentTransform: Matrix,
     rootContainer: Container,
-    isRoot: boolean
+    isRoot: boolean,
+    canvasMasks: boolean
 ): void
 {
     let relativeTransform: Matrix;
@@ -78,7 +85,7 @@ function _getLocalBounds(
 
         for (let i = 0; i < children.length; i++)
         {
-            _getLocalBounds(children[i], bounds, relativeTransform, rootContainer, false);
+            _getLocalBounds(children[i], bounds, relativeTransform, rootContainer, false, canvasMasks);
         }
     }
 
@@ -86,7 +93,7 @@ function _getLocalBounds(
     {
         for (let i = 0; i < target.effects.length; i++)
         {
-            target.effects[i].addLocalBounds?.(bounds, rootContainer);
+            target.effects[i].addLocalBounds?.(bounds, rootContainer, canvasMasks);
         }
 
         // TODO - make a add transformed bounds?
