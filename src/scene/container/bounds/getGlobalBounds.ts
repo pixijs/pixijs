@@ -10,10 +10,16 @@ import type { Bounds } from './Bounds';
  * @param target - The target container to get the bounds from
  * @param skipUpdateTransform - If true, the transform will not be updated before calculating bounds.
  * @param bounds - The output bounds object.
+ * @param canvasMasks - Whether the renderer is Canvas, if known.
  * @returns The bounds.
  * @internal
  */
-export function getGlobalBounds(target: Container, skipUpdateTransform: boolean, bounds: Bounds): Bounds
+export function getGlobalBounds(
+    target: Container,
+    skipUpdateTransform: boolean,
+    bounds: Bounds,
+    canvasMasks = (target.renderGroup ?? target.parentRenderGroup)?.canvasMasks
+): Bounds
 {
     bounds.clear();
 
@@ -39,7 +45,7 @@ export function getGlobalBounds(target: Container, skipUpdateTransform: boolean,
 
     // then collect them...
 
-    _getGlobalBounds(target, bounds, parentTransform, skipUpdateTransform);
+    _getGlobalBounds(target, bounds, parentTransform, skipUpdateTransform, canvasMasks);
 
     if (pooledMatrix)
     {
@@ -59,6 +65,7 @@ function _getGlobalBounds(
     bounds: Bounds,
     parentTransform: Matrix,
     skipUpdateTransform: boolean,
+    canvasMasks: boolean,
 ): void
 {
     if (!target.visible || !target.measurable) return;
@@ -103,7 +110,7 @@ function _getGlobalBounds(
 
         for (let i = 0; i < target.children.length; i++)
         {
-            _getGlobalBounds(target.children[i], bounds, worldTransform, skipUpdateTransform);
+            _getGlobalBounds(target.children[i], bounds, worldTransform, skipUpdateTransform, canvasMasks);
         }
     }
 
@@ -111,7 +118,7 @@ function _getGlobalBounds(
     {
         for (let i = 0; i < target.effects.length; i++)
         {
-            target.effects[i].addBounds?.(bounds);
+            target.effects[i].addBounds?.(bounds, undefined, canvasMasks);
         }
 
         parentBounds.addBounds(bounds, Matrix.IDENTITY);

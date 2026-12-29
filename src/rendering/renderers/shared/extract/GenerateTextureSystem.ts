@@ -5,6 +5,7 @@ import { Rectangle } from '../../../../maths/shapes/Rectangle';
 import { Bounds } from '../../../../scene/container/bounds/Bounds';
 import { getLocalBounds } from '../../../../scene/container/bounds/getLocalBounds';
 import { Container } from '../../../../scene/container/Container';
+import { RendererType } from '../../types';
 import { RenderTexture } from '../texture/RenderTexture';
 
 import type { Renderer } from '../../types';
@@ -312,7 +313,7 @@ export class GenerateTextureSystem implements System
         }
 
         const region = options.frame?.copyTo(tempRect)
-            || getLocalBounds(container, tempBounds).rectangle;
+            || getLocalBounds(container, tempBounds, undefined, this._renderer.type === RendererType.CANVAS).rectangle;
 
         const textureOptions = options.defaultAnchor && {
             defaultAnchor: options.defaultAnchor

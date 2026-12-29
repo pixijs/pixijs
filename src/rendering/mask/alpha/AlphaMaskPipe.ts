@@ -147,7 +147,7 @@ export class AlphaMaskPipe implements InstructionPipe<AlphaMaskInstruction>
             maskedContainer
         } as AlphaMaskInstruction);
 
-        (mask as AlphaMask).inverse = maskedContainer._maskOptions.inverse;
+        (mask as AlphaMask).inverse = !!maskedContainer._maskOptions.inverse;
         (mask as AlphaMask).channel = maskedContainer._maskOptions.channel ?? 'red';
 
         if ((mask as AlphaMask).renderMaskToTexture)

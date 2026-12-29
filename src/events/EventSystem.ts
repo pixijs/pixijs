@@ -442,7 +442,7 @@ export class EventSystem implements System<EventSystemOptions>
     constructor(renderer: Renderer)
     {
         this.renderer = renderer;
-        this.rootBoundary = new EventBoundary(null);
+        this.rootBoundary = new EventBoundary(null, renderer);
         EventsTicker.init(this);
 
         this.autoPreventDefault = true;

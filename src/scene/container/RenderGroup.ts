@@ -58,6 +58,14 @@ export class RenderGroup implements Instruction
 
     public renderGroupParent: RenderGroup = null;
     public renderGroupChildren: RenderGroup[] = [];
+    /** @internal */
+    public _renderedOnCanvas?: boolean;
+
+    /** @internal */
+    get canvasMasks(): boolean | undefined
+    {
+        return this.renderGroupParent ? this.renderGroupParent.canvasMasks : this._renderedOnCanvas;
+    }
 
     public worldTransform: Matrix = new Matrix();
     public worldColorAlpha = 0xffffffff;
@@ -204,6 +212,7 @@ export class RenderGroup implements Instruction
 
         this._onRenderContainers.length = 0;
         this.renderGroupParent = null;
+        this._renderedOnCanvas = undefined;
 
         this.disableCacheAsTexture();
     }

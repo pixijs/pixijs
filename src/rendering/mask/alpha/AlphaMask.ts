@@ -54,22 +54,26 @@ export class AlphaMask implements Effect, PoolItem
 
     public reset()
     {
+        this.inverse = false;
         if (this.mask === null) return;
         this.mask.measurable = true;
         this.mask = null;
     }
 
-    public addBounds(bounds: Bounds, skipUpdateTransform?: boolean): void
+    public addBounds(bounds: Bounds, skipUpdateTransform?: boolean, canvasMasks?: boolean): void
     {
         if (!this.inverse)
         {
-            addMaskBounds(this.mask, bounds, skipUpdateTransform);
+            addMaskBounds(this.mask, bounds, skipUpdateTransform, canvasMasks);
         }
     }
 
-    public addLocalBounds(bounds: Bounds, localRoot: Container): void
+    public addLocalBounds(bounds: Bounds, localRoot: Container, canvasMasks?: boolean): void
     {
-        addMaskLocalBounds(this.mask, bounds, localRoot);
+        if (!this.inverse || canvasMasks)
+        {
+            addMaskLocalBounds(this.mask, bounds, localRoot, canvasMasks);
+        }
     }
 
     public containsPoint(point: Point, hitTestFn: (container: Container, point: Point) => boolean): boolean

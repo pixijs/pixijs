@@ -349,6 +349,11 @@ export const effectsMixin: Partial<Container> = {
 
         if (effect?.mask === value) return;
 
+        if (effect?.inverse || (this._maskOptions.inverse && value !== null && value !== undefined))
+        {
+            this._didViewChangeTick++;
+        }
+
         if (effect)
         {
             this.removeEffect(effect);
@@ -360,9 +365,15 @@ export const effectsMixin: Partial<Container> = {
 
         if (value === null || value === undefined) return;
 
-        this._maskEffect = MaskEffectManager.getMaskEffect(value);
+        const newEffect = MaskEffectManager.getMaskEffect(value);
 
-        this.addEffect(this._maskEffect);
+        if (newEffect.pipe === 'alphaMask' || newEffect.pipe === 'stencilMask')
+        {
+            newEffect.inverse = !!this._maskOptions.inverse;
+        }
+
+        this._maskEffect = newEffect;
+        this.addEffect(newEffect);
     },
     get mask(): unknown
     {
@@ -380,6 +391,15 @@ export const effectsMixin: Partial<Container> = {
         if (options.mask !== undefined)
         {
             this.mask = options.mask;
+        }
+
+        const inverse = !!this._maskOptions.inverse;
+        const effect = this._maskEffect;
+
+        if ((effect?.pipe === 'alphaMask' || effect?.pipe === 'stencilMask') && effect.inverse !== inverse)
+        {
+            effect.inverse = inverse;
+            this._didViewChangeTick++;
         }
 
         this._markStructureAsChanged();

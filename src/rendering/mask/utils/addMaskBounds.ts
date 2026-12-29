@@ -9,15 +9,16 @@ const tempBounds = new Bounds();
  * @param mask
  * @param bounds
  * @param skipUpdateTransform
+ * @param canvasMasks
  * @internal
  */
-export function addMaskBounds(mask: Container, bounds: Bounds, skipUpdateTransform: boolean): void
+export function addMaskBounds(mask: Container, bounds: Bounds, skipUpdateTransform: boolean, canvasMasks?: boolean): void
 {
     const boundsToMask = tempBounds;
 
     mask.measurable = true;
 
-    getGlobalBounds(mask, skipUpdateTransform, boundsToMask);
+    getGlobalBounds(mask, skipUpdateTransform, boundsToMask, canvasMasks);
 
     bounds.addBoundsMask(boundsToMask);
 

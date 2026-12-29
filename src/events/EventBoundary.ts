@@ -7,6 +7,7 @@ import { FederatedPointerEvent } from './FederatedPointerEvent';
 import { FederatedWheelEvent } from './FederatedWheelEvent';
 
 import type { Renderable } from '../rendering/renderers/shared/Renderable';
+import type { Renderer } from '../rendering/renderers/types';
 import type { Container } from '../scene/container/Container';
 import type { EmitterListeners, TrackingData } from './EventBoundaryTypes';
 import type { FederatedEvent } from './FederatedEvent';
@@ -148,13 +149,16 @@ export class EventBoundary
     private _hitElements: Container[] = [];
     /** Whether or not to collect all the interactive elements from the scene. Enabled in `pointermove` */
     private _isPointerMoveEvent = false;
+    private readonly _renderer?: Renderer;
 
     /**
      * @param rootTarget - The holder of the event boundary.
+     * @param renderer - The renderer supplying the geometry for stencil hit testing.
      */
-    constructor(rootTarget?: Container)
+    constructor(rootTarget?: Container, renderer?: Renderer)
     {
         this.rootTarget = rootTarget;
+        this._renderer = renderer;
 
         this.hitPruneFn = this.hitPruneFn.bind(this);
         this.hitTestFn = this.hitTestFn.bind(this);
@@ -604,7 +608,7 @@ export class EventBoundary
 
                 if (effect.containsPoint)
                 {
-                    const effectContainsPoint = effect.containsPoint(location, this.hitTestFn);
+                    const effectContainsPoint = effect.containsPoint(location, this.hitTestFn, this._renderer);
 
                     if (!effectContainsPoint)
                     {

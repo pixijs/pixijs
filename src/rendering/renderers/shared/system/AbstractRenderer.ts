@@ -7,6 +7,7 @@ import { deprecation, v8_0_0 } from '../../../../utils/logging/deprecation';
 import { GlobalResourceRegistry } from '../../../../utils/pool/GlobalResourceRegistry';
 import { EventEmitter } from '../../../../utils/utils';
 import { CLEAR } from '../../gl/const';
+import { RendererType } from '../../types';
 import { SystemRunner } from './SystemRunner';
 
 import type { ColorSource, RgbaArray } from '../../../../color/Color';
@@ -396,6 +397,7 @@ export class AbstractRenderer<
         // lets ensure this object is a render group so we can render it!
         // the renderer only likes to render - render groups.
         options.container.enableRenderGroup();
+        options.container.renderGroup._renderedOnCanvas = this.type === RendererType.CANVAS;
 
         this.runners.prerender.emit(options);
         this.runners.renderStart.emit(options);
