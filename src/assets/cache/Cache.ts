@@ -3,16 +3,19 @@ import { convertToList } from '../utils/convertToList';
 
 import type { CacheParser } from './CacheParser';
 
+interface CacheGroup
+{
+    keys: string[];
+    cacheKeys: string[];
+}
+
 /** @internal */
 class CacheClass
 {
     private readonly _parsers: CacheParser[] = [];
 
-    private readonly _cache: Map<any, any> = new Map();
-    private readonly _cacheMap: Map<string, {
-        keys: string[],
-        cacheKeys: string[],
-    }> = new Map();
+    private readonly _cache = new Map<any, { value: any; owner: CacheGroup }>();
+    private readonly _cacheMap = new Map<string, CacheGroup>();
 
     /** Clear all entries. */
     public reset(): void
@@ -36,7 +39,7 @@ class CacheClass
      */
     public get<T = any>(key: any): T
     {
-        const result = this._cache.get(key);
+        const result = this._cache.get(key)?.value;
 
         if (!result)
         {
@@ -92,21 +95,21 @@ class CacheClass
         // this is so we can remove them later..
         keys.forEach((key) =>
         {
-            this._cacheMap.set(key, cachedAssets as any);
+            this._cacheMap.set(key, cachedAssets);
         });
 
         cacheKeys.forEach((key) =>
         {
-            const val = cacheableAssets ? cacheableAssets[key] : value;
+            const val = cacheableMap.get(key);
 
-            if (this._cache.has(key) && this._cache.get(key) !== val)
+            if (this._cache.has(key) && this._cache.get(key).value !== val)
             {
                 // #if _DEBUG
                 warn('[Cache] already has key:', key);
                 // #endif
             }
 
-            this._cache.set(key, cacheableMap.get(key));
+            this._cache.set(key, { value: val, owner: cachedAssets });
         });
     }
 
@@ -129,16 +132,21 @@ class CacheClass
 
         const cacheMap = this._cacheMap.get(key);
 
-        const cacheKeys = cacheMap.cacheKeys;
-
-        cacheKeys.forEach((key) =>
+        // A later set may have reused an alias or a parser-generated key (e.g. a spritesheet frame).
+        cacheMap.cacheKeys.forEach((key) =>
         {
-            this._cache.delete(key);
+            if (this._cache.get(key)?.owner === cacheMap)
+            {
+                this._cache.delete(key);
+            }
         });
 
         cacheMap.keys.forEach((key: string) =>
         {
-            this._cacheMap.delete(key);
+            if (this._cacheMap.get(key) === cacheMap)
+            {
+                this._cacheMap.delete(key);
+            }
         });
     }
 

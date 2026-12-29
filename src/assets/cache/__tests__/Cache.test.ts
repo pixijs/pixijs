@@ -80,4 +80,37 @@ describe('Cache', () =>
 
         expect(chicken).toBe(undefined);
     });
+
+    it('keeps an alias reassigned to another asset when removing the first asset', () =>
+    {
+        Cache.set(['day.png', 'background'], 'day');
+        Cache.set(['night.png', 'background'], 'night');
+
+        Cache.remove('day.png');
+
+        expect(Cache.has('day.png')).toBe(false);
+        expect(Cache.get('background')).toBe('night');
+
+        Cache.remove('background');
+        expect(Cache.has('night.png')).toBe(false);
+    });
+
+    it('keeps a shared frame name when removing the older spritesheet', () =>
+    {
+        Cache.parsers.push({
+            test: () => true,
+            getCacheableAssets: ([key], sheet) => ({ [key]: sheet, ...sheet })
+        });
+
+        Cache.set('first', { idle: 1, run: 2 });
+        Cache.set('second', { idle: 3 });
+
+        Cache.remove('first');
+
+        expect(Cache.has('run')).toBe(false);
+        expect(Cache.get('idle')).toBe(3);
+
+        Cache.remove('second');
+        expect(Cache.has('idle')).toBe(false);
+    });
 });
