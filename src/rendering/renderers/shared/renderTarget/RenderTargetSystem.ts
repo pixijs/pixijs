@@ -82,6 +82,13 @@ export interface BindOptions extends BindState
     clear?: CLEAR_OR_BOOL;
     /** the color to clear to */
     clearColor?: RgbaArray;
+    /**
+     * whether the clear only covers the frame, instead of the whole surface. `renderer.render` sets it, so
+     * rendering to one region of a shared texture keeps the others. Off by default: filters and masks draw
+     * into pooled textures that are bigger than their frame, and need the rest of them to be empty.
+     * @default false
+     */
+    clearFrame?: boolean;
 }
 
 /**
@@ -167,6 +174,19 @@ export interface RenderTargetAdaptor<RENDER_TARGET extends RendererRenderTarget>
         mipLevel?: number,
         /** array layer to clear (subresource) */
         layer?: number
+    ): void
+
+    /**
+     * clears only the viewport of the pass that was just started, for adaptors whose `clear` covers the
+     * whole render target
+     * @param {RenderTarget} renderTarget - the render target the pass renders to
+     * @param {CLEAR_OR_BOOL} clear - the clear mode to use. Can be true or a CLEAR number 'COLOR | DEPTH | STENCIL' 0b111*
+     * @param {RgbaArray} [clearColor] - the color to clear to
+     */
+    clearFrame?(
+        renderTarget: RenderTarget,
+        clear: CLEAR_OR_BOOL,
+        clearColor?: RgbaArray,
     ): void
 
     /**
@@ -366,7 +386,7 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         // TODO no need to reset this - use optimised index instead
         this._renderTargetStack.length = 0;
 
-        this.push(options);
+        this.push({ ...options, clearFrame: true });
 
         this.rootViewPort.copyFrom(this.viewport);
         this.rootRenderTarget = this.renderTarget;
@@ -583,7 +603,18 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
             !renderTarget.isRoot !== !!renderTarget.flipY
         );
 
-        this.adaptor.startRenderPass(renderTarget, clear, clearColor, viewport, mipLevel, layer);
+        const clearFrame = options.clearFrame && clear && this.adaptor.clearFrame
+            && (viewport.width < pixelWidth || viewport.height < pixelHeight);
+
+        if (clearFrame)
+        {
+            this.adaptor.startRenderPass(renderTarget, CLEAR.NONE, undefined, viewport, mipLevel, layer);
+            this.adaptor.clearFrame(renderTarget, clear, clearColor);
+        }
+        else
+        {
+            this.adaptor.startRenderPass(renderTarget, clear, clearColor, viewport, mipLevel, layer);
+        }
 
         // Publish the binding only after the pass starts. A rejected bind must not make the
         // next successful bind skip the target-change notification (stencil depends on it).

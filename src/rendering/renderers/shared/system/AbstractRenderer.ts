@@ -98,7 +98,10 @@ export interface ClearOptions
     target?: RenderSurface;
     /** The color to clear with. */
     clearColor?: ColorSource;
-    /** The clear mode to use. */
+    /**
+     * The clear mode to use. When rendering to a texture whose frame covers part of its source,
+     * only the frame is cleared.
+     */
     clear?: CLEAR_OR_BOOL
 
     /**
