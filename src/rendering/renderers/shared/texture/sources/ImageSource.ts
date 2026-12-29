@@ -42,7 +42,7 @@ export class ImageSource extends TextureSource<ImageResource>
     {
         super(options);
 
-        this.autoGarbageCollect = true;
+        this.autoGarbageCollect = options?.autoGarbageCollect ?? true;
     }
 
     public static test(resource: any): resource is ImageResource
