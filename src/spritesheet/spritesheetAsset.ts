@@ -8,6 +8,7 @@ import { Spritesheet } from './Spritesheet';
 
 import type { AssetExtensionAdvanced } from '../assets/AssetExtension';
 import type { Loader } from '../assets/loader/Loader';
+import type { PromiseAndParser } from '../assets/loader/types';
 import type { ResolvedAsset } from '../assets/types';
 import type { TextureSourceOptions } from '../rendering/renderers/shared/texture/sources/TextureSource';
 import type { SpritesheetData } from './Spritesheet';
@@ -32,6 +33,48 @@ export interface SpriteSheetJson extends SpritesheetData
 
 const validImages = ['jpg', 'png', 'jpeg', 'avif', 'webp',
     'basis', 'etc2', 'bc7', 'bc6h', 'bc5', 'bc4', 'bc3', 'bc2', 'bc1', 'eac', 'astc'];
+
+// Only pages already in the loader cache can wait on other pages. New ones get ignoreMultiPack.
+const pendingPacks = new WeakMap<PromiseAndParser, PromiseAndParser[]>();
+
+async function loadMultiPacks(loader: Loader, src: string, urls: string[], textureOptions: TextureSourceOptions)
+{
+    if (!urls.length) return [];
+
+    const current = loader.promiseCache[path.toAbsolute(src)];
+    const dependencies = urls.map((url) => loader.promiseCache[path.toAbsolute(url)]).filter(Boolean);
+
+    // Check the entire chain before starting any loads, so a cycle cannot leave orphaned promises.
+    const reachable = new Set(dependencies);
+
+    for (const page of reachable)
+    {
+        if (page === current)
+        {
+            throw new Error(`[Spritesheet] Circular multi-pack dependency at ${src}. `
+                + 'Load one page or set data.ignoreMultiPack to true to load pages independently.');
+        }
+
+        pendingPacks.get(page)?.forEach((child) => reachable.add(child));
+    }
+
+    if (current) pendingPacks.set(current, dependencies);
+
+    try
+    {
+        return await Promise.all(urls.map((url) => loader.load<Spritesheet<SpriteSheetJson>>({
+            src: url,
+            data: {
+                textureOptions,
+                ignoreMultiPack: true,
+            }
+        })));
+    }
+    finally
+    {
+        pendingPacks.delete(current);
+    }
+}
 
 function getCacheableAssets(keys: string[], asset: Spritesheet, ignoreMultiPack: boolean)
 {
@@ -185,41 +228,20 @@ export const spritesheetAsset = {
 
             await spritesheet.parse();
 
-            // Check and add the multi atlas
             // Heavily influenced and based on https://github.com/rocket-ua/pixi-tps-loader/blob/master/src/ResourceLoader.js
             const multiPacks = asset?.meta?.related_multi_packs;
 
-            if (Array.isArray(multiPacks))
+            if (Array.isArray(multiPacks) && !options.data?.ignoreMultiPack)
             {
-                const promises: Promise<Spritesheet<SpriteSheetJson>>[] = [];
-
-                for (const item of multiPacks)
+                const urls = multiPacks
+                    .filter((item) => typeof item === 'string')
+                    .map((item) => copySearchParams(basePath + item, options.src));
+                const res = await loadMultiPacks(loader, options.src, urls, textureOptions).catch((error) =>
                 {
-                    if (typeof item !== 'string')
-                    {
-                        continue;
-                    }
-
-                    let itemUrl = basePath + item;
-
-                    // Check if the file wasn't already added as multipack
-                    if (options.data?.ignoreMultiPack)
-                    {
-                        continue;
-                    }
-
-                    itemUrl = copySearchParams(itemUrl, options.src);
-
-                    promises.push(loader.load<Spritesheet<SpriteSheetJson>>({
-                        src: itemUrl,
-                        data: {
-                            textureOptions,
-                            ignoreMultiPack: true,
-                        }
-                    }));
-                }
-
-                const res = await Promise.all(promises);
+                    // Release the frames and their resize listeners, but keep the loader's source for retries.
+                    spritesheet.destroy(false);
+                    throw error;
+                });
 
                 spritesheet.linkedSheets = res;
                 res.forEach((item) =>

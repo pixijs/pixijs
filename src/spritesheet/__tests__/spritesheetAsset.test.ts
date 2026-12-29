@@ -104,6 +104,41 @@ describe('spritesheetAsset', () =>
         expect(pack1.height).toBe(229);
     });
 
+    it('should reject concurrent loads of mutually dependent multipack pages', async () =>
+    {
+        const first = `${basePath}spritesheet/multi-pack-0.json`;
+        const second = `${basePath}spritesheet/multi-pack-1.json`;
+
+        await expect(loader.load([first, second])).rejects.toThrow(/ignoreMultiPack/);
+    });
+
+    it('should release frame textures after a cycle and allow a retry', async () =>
+    {
+        const first = `${basePath}spritesheet/multi-pack-0.json`;
+        const second = `${basePath}spritesheet/multi-pack-1.json`;
+        const texture = await loader.load<Texture>(`${basePath}spritesheet/multi-pack-0.png`);
+        const listeners = texture.source.listenerCount('resize');
+
+        await Promise.all([
+            expect(loader.load(first)).rejects.toThrow(/ignoreMultiPack/),
+            expect(loader.load(second)).rejects.toThrow(/ignoreMultiPack/),
+        ]);
+
+        expect(texture.source.listenerCount('resize')).toBe(listeners);
+        expect((await loader.load<Spritesheet>(first)).linkedSheets).toHaveLength(1);
+    });
+
+    it('should let callers load both pages independently with ignoreMultiPack', async () =>
+    {
+        const first = `${basePath}spritesheet/multi-pack-0.json`;
+        const second = `${basePath}spritesheet/multi-pack-1.json`;
+        const data = { ignoreMultiPack: true };
+        const sheets = await loader.load<Spritesheet>([{ src: first, data }, { src: second, data }]);
+
+        expect(sheets[first].linkedSheets).toHaveLength(0);
+        expect(sheets[second].linkedSheets).toHaveLength(0);
+    });
+
     it('should not create multipack resources when related_multi_packs field is missing or the wrong type', async () =>
     {
         // clear the caches only to avoid cluttering the output
