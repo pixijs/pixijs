@@ -139,10 +139,25 @@ export class ParticleContainerPipe implements RenderPipe<ParticleContainer>
         transformationMatrix.tx -= globalUniformData.offset.x;
         transformationMatrix.ty -= globalUniformData.offset.y;
 
-        transformationMatrix.prepend(globalUniformData.projectionMatrix);
+        const { projectionMatrix, resolution } = globalUniformData;
 
-        uniforms.uResolution = globalUniformData.resolution;
+        transformationMatrix.prepend(projectionMatrix);
+
+        uniforms.uResolution = resolution;
         uniforms.uRound = renderer._roundPixels | container._roundPixels;
+
+        if (uniforms.uRound)
+        {
+            // The particle shader rounds after the projection, where the 32-bit float error would decide which way
+            // half a pixel goes, separately for each edge. Moving everything 0.002 of a pixel right and down keeps
+            // the error away from there, and sends half a pixel the same way as `projectRoundedPixels` does. That
+            // doesn't follow the direction of a projection that rotates or skews, so neither does this.
+            const { a, b, c, d } = projectionMatrix;
+            const isDiagonal = b === 0 && c === 0 && a !== 0 && d !== 0;
+
+            transformationMatrix.tx += (isDiagonal && a < 0 ? -0.004 : 0.004) / resolution[0];
+            transformationMatrix.ty += (isDiagonal && d < 0 ? -0.004 : 0.004) / resolution[1];
+        }
 
         // The particle shader has no uWorldColorAlpha, so the render group's world
         // color/alpha has to be composed into uColor here. Without this, particles

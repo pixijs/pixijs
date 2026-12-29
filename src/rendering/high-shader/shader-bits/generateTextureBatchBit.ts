@@ -83,7 +83,12 @@ export function generateTextureBatchBit(maxTextures: number): HighShaderBit
                 end: `
                 if(aTextureIdAndRound.x == 1)
                 {
-                    vPosition = vec4<f32>(roundPixels(vPosition.xy, globalUniforms.uResolution), vPosition.zw);
+                    var worldPosition = worldTransformMatrix * (modelMatrix * vec3<f32>(position, 1.0));
+
+                    vPosition = vec4<f32>(
+                        projectRoundedPixels(worldPosition.xy, globalUniforms.uProjectionMatrix, globalUniforms.uResolution),
+                        vPosition.zw
+                    );
                 }
             `
             },
@@ -159,7 +164,9 @@ export function generateTextureBatchBitGl(maxTextures: number): HighShaderBit
                 end: `
                 if(aTextureIdAndRound.x == 1.)
                 {
-                    gl_Position.xy = roundPixels(gl_Position.xy, uResolution);
+                    vec3 worldPosition = worldTransformMatrix * (modelMatrix * vec3(position, 1.0));
+
+                    gl_Position.xy = projectRoundedPixels(worldPosition.xy, uProjectionMatrix, uResolution);
                 }
             `
             },
