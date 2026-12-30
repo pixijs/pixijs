@@ -32,4 +32,12 @@ describe('createStringVariations', () =>
             'hell@2x.png',
         ]);
     });
+
+    it('should keep dollar-sign replacement patterns in values literal', () =>
+    {
+        expect(createStringVariations('a{$&,b}.png')).toEqual(['a$&.png', 'ab.png']);
+        expect(createStringVariations("a{$',b}.png")).toEqual(["a$'.png", 'ab.png']);
+        expect(createStringVariations('a{$$,b}.png')).toEqual(['a$$.png', 'ab.png']);
+        expect(createStringVariations('a{$`,b}.png')).toEqual(['a$`.png', 'ab.png']);
+    });
 });
