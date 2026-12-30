@@ -261,9 +261,8 @@ export function getBitmapTextLayout(
         }
         else if (charData)
         {
-            const kerning = charData.kerning?.[previousChar] || 0;
-
-            const nextCharWidth = charData.xAdvance + kerning + adjustedLetterSpacing;
+            let kerning = charData.kerning?.[previousChar] || 0;
+            let nextCharWidth = charData.xAdvance + kerning + adjustedLetterSpacing;
 
             const wordExceedsWrapWidth = breakWords && checkIsOverflow(currentWord.width + nextCharWidth);
 
@@ -276,6 +275,9 @@ export function getBitmapTextLayout(
 
                 nextWord(currentWord);
                 nextLine();
+
+                kerning = 0;
+                nextCharWidth = charData.xAdvance + adjustedLetterSpacing;
             }
 
             currentWord.positions[currentWord.index++] = currentWord.width + kerning;
