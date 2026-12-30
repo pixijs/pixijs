@@ -598,7 +598,15 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
      */
     private _updateDebugHTML(div: AccessibleHTMLElement): void
     {
-        div.innerHTML = `type: ${div.type}</br> title : ${div.title}</br> tabIndex: ${div.tabIndex}`;
+        // Build the label from text nodes so a title containing markup is shown
+        // as text instead of being parsed as HTML.
+        div.replaceChildren(
+            document.createTextNode(`type: ${div.type}`),
+            document.createElement('br'),
+            document.createTextNode(` title : ${div.title}`),
+            document.createElement('br'),
+            document.createTextNode(` tabIndex: ${div.tabIndex}`),
+        );
     }
 
     /**
