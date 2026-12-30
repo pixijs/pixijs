@@ -302,7 +302,6 @@ export class DynamicBitmapFont extends AbstractBitmapFont<DynamicBitmapFont>
 
             for (let j = 0; j < this._currentChars.length; j++)
             {
-                // first go through new char being first
                 const second = this._currentChars[j];
 
                 let c1 = measureCache[first];
@@ -313,7 +312,9 @@ export class DynamicBitmapFont extends AbstractBitmapFont<DynamicBitmapFont>
 
                 if (!c2) c2 = measureCache[second] = context.measureText(second).width;
 
-                let total = context.measureText(first + second).width;
+                // kerning is stored on the right hand char, keyed by the char before it
+                // first go through new char being on the right
+                let total = context.measureText(second + first).width;
                 let amount = total - (c1 + c2);
 
                 if (amount && this.chars[first])
@@ -321,7 +322,7 @@ export class DynamicBitmapFont extends AbstractBitmapFont<DynamicBitmapFont>
                     this.chars[first].kerning[second] = amount / fontScale;
                 }
 
-                // then go through new char being second
+                // then go through new char being on the left
                 total = context.measureText(first + second).width;
                 amount = total - (c1 + c2);
 
