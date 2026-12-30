@@ -164,6 +164,7 @@ export function wordWrap(
                 linesArray.push(trimRight(line));
                 line = '';
                 width = 0;
+                isLineAfterWrap = true;
             }
 
             // break large word over multiple lines
