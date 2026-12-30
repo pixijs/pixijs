@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { useLocale } from '../LocaleContext';
 
 import type { SceneEntry, TreeFolder, TreeNode } from '../types';
 
@@ -15,6 +16,8 @@ interface TreeViewProps
 
 export function TreeView({ nodes, selectedId, tab, search, onSelect, onTabChange, onSearchChange }: TreeViewProps)
 {
+    const { t } = useLocale();
+
     return (
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
             {/* Tab toggle */}
@@ -26,19 +29,19 @@ export function TreeView({ nodes, selectedId, tab, search, onSelect, onTabChange
                     active={tab === 'playground'}
                     onClick={() => onTabChange('playground')}
                 >
-                    Playground
+                    {t('tabPlayground')}
                 </TabButton>
                 <TabButton
                     active={tab === 'examples'}
                     onClick={() => onTabChange('examples')}
                 >
-                    Examples
+                    {t('tabExamples')}
                 </TabButton>
                 <TabButton
                     active={tab === 'tests'}
                     onClick={() => onTabChange('tests')}
                 >
-                    Visual Tests
+                    {t('tabVisualTests')}
                 </TabButton>
             </div>
 
@@ -48,7 +51,7 @@ export function TreeView({ nodes, selectedId, tab, search, onSelect, onTabChange
                     type="text"
                     value={search}
                     onInput={(e) => onSearchChange((e.target as HTMLInputElement).value)}
-                    placeholder="Search scenes..."
+                    placeholder={t('searchScenes')}
                     style={{
                         width: '100%',
                         padding: '6px 8px',
@@ -87,7 +90,7 @@ export function TreeView({ nodes, selectedId, tab, search, onSelect, onTabChange
             >
                 {nodes.length === 0 ? (
                     <div style={{ color: '#505068', fontSize: '12px', padding: '8px', textAlign: 'center' }}>
-                        No scenes found
+                        {t('noScenesFound')}
                     </div>
                 ) : (
                     <TreeNodes nodes={nodes} selectedId={selectedId} onSelect={onSelect} depth={0} />

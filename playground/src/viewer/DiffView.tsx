@@ -1,5 +1,6 @@
 import pixelmatch from 'pixelmatch';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLocale } from '../LocaleContext';
 
 interface DiffViewProps
 {
@@ -25,6 +26,7 @@ function getImageDataResized(canvas: HTMLCanvasElement, w: number, h: number): I
 
 export function DiffView({ canvasA, canvasB, labelA, labelB }: DiffViewProps)
 {
+    const { t } = useLocale();
     const diffRef = useRef<HTMLCanvasElement>(null);
     const [mismatch, setMismatch] = useState<number | null>(null);
 
@@ -74,7 +76,7 @@ export function DiffView({ canvasA, canvasB, labelA, labelB }: DiffViewProps)
                 textTransform: 'uppercase',
                 letterSpacing: '0.05em',
             }}>
-                Diff {labelA && labelB ? `(${labelA} vs ${labelB})` : ''}
+                {t('diff')} {labelA && labelB ? `(${labelA} vs ${labelB})` : ''}
                 {mismatch !== null && ` - ${mismatch}px`}
             </span>
             <canvas
