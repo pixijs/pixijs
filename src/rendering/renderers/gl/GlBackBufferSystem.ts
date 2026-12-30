@@ -212,5 +212,11 @@ export class GlBackBufferSystem implements System<GlBackBufferOptions>
             this._backBufferTexture.destroy();
             this._backBufferTexture = null;
         }
+
+        if (this._bigTriangleShader)
+        {
+            this._bigTriangleShader.destroy(true);
+            this._bigTriangleShader = null;
+        }
     }
 }

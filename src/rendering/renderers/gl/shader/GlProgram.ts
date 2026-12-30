@@ -1,4 +1,4 @@
-import { createIdFromString } from '../../shared/utils/createIdFromString';
+import { createIdFromString, releaseIdFromString } from '../../shared/utils/createIdFromString';
 import { extractFragmentOutputMaskFromGlProgram } from './program/extractFragmentOutputMaskFromGlProgram';
 import { getMaxFragmentPrecision } from './program/getMaxFragmentPrecision';
 import { addProgramDefines } from './program/preprocessors/addProgramDefines';
@@ -207,6 +207,11 @@ export class GlProgram
     /** destroys the program */
     public destroy(): void
     {
+        if (this.vertex !== null && this.fragment !== null)
+        {
+            releaseIdFromString(`${this.vertex}:${this.fragment}`);
+        }
+
         (this.fragment as null) = null;
         (this.vertex as null) = null;
 
@@ -216,7 +221,11 @@ export class GlProgram
 
         this.transformFeedbackVaryings = null;
 
-        programCache[this._cacheKey] = null;
+        if (this._cacheKey)
+        {
+            delete programCache[this._cacheKey];
+            this._cacheKey = null;
+        }
     }
 
     /**
