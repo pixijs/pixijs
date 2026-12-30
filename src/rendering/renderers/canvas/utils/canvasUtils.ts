@@ -1,6 +1,8 @@
 import { Color } from '../../../../color/Color';
 import { DOMAdapter } from '../../../../environment/adapter';
 import { groupD8 } from '../../../../maths/matrix/groupD8';
+import { Rectangle } from '../../../../maths/shapes/Rectangle';
+import { uid } from '../../../../utils/data/uid';
 import { canUseNewCanvasBlendModes } from './canUseNewCanvasBlendModes';
 
 import type { ICanvas } from '../../../../environment/canvas/ICanvas';
@@ -12,7 +14,14 @@ import type { Texture } from '../../shared/texture/Texture';
 type TintCache = Record<string, (ICanvas & { tintId?: number }) | (ImageLike & { tintId?: number })>;
 type CanvasSourceCache = {
     canvas: ICanvas;
-    resourceId: number;
+    contentId: number;
+};
+type TextureContent = {
+    id: number;
+    sourceId: number;
+    frame: Rectangle;
+    rotate: number;
+    resolution: number;
 };
 
 /**
@@ -45,6 +54,81 @@ export const canvasUtils = {
     },
     _canvasSourceCache: new WeakMap<TextureSource, CanvasSourceCache>(),
     _unpremultipliedCache: new WeakMap<TextureSource, CanvasSourceCache>(),
+    _sourceContentIds: new WeakMap<TextureSource, number>(),
+    _textureContents: new WeakMap<Texture, TextureContent>(),
+
+    /**
+     * Marks the pixels of a source as changed, so the copies made from it are made again when they are next drawn.
+     * Runs when a source is updated. Call it after drawing to a source without updating it.
+     * @param source - The source whose pixels changed.
+     */
+    invalidateSource: (source: TextureSource): void =>
+    {
+        if (canvasUtils._sourceContentIds.has(source))
+        {
+            canvasUtils._sourceContentIds.set(source, uid('resource'));
+        }
+    },
+
+    /**
+     * Gets an id for the pixels in a source. Unlike `_resourceId`, it also changes when the source is updated in place.
+     * @param source - The source to get the id of.
+     */
+    _getSourceContentId: (source: TextureSource): number =>
+    {
+        let contentId = canvasUtils._sourceContentIds.get(source);
+
+        if (contentId === undefined)
+        {
+            contentId = uid('resource');
+            canvasUtils._sourceContentIds.set(source, contentId);
+
+            source.on('update', canvasUtils.invalidateSource);
+            // emitted whenever the _resourceId changes
+            source.on('change', canvasUtils.invalidateSource);
+        }
+
+        return contentId;
+    },
+
+    /**
+     * Gets an id for the pixels a texture shows. It changes with the pixels of the source and with the frame.
+     * @param texture - The texture to get the id of.
+     */
+    _getTextureContentId: (texture: Texture): number =>
+    {
+        const { source, frame, rotate } = texture;
+        const sourceId = canvasUtils._getSourceContentId(source);
+        const resolution = source._resolution;
+        let content = canvasUtils._textureContents.get(texture);
+
+        if (content
+            && content.sourceId === sourceId
+            && content.rotate === rotate
+            && content.resolution === resolution
+            && content.frame.x === frame.x
+            && content.frame.y === frame.y
+            && content.frame.width === frame.width
+            && content.frame.height === frame.height)
+        {
+            return content.id;
+        }
+
+        if (!content)
+        {
+            content = { id: 0, sourceId, frame: new Rectangle(), rotate, resolution };
+            canvasUtils._textureContents.set(texture, content);
+        }
+
+        content.id = uid('resource');
+        content.sourceId = sourceId;
+        content.frame.copyFrom(frame);
+        content.rotate = rotate;
+        content.resolution = resolution;
+
+        return content.id;
+    },
+
     getCanvasSource: (texture: Texture): CanvasImageSource | null =>
     {
         const source = texture.source;
@@ -75,7 +159,7 @@ export const canvasUtils = {
 
             const cached = canvasUtils._unpremultipliedCache.get(source);
 
-            if (cached?.resourceId === source._resourceId)
+            if (cached?.contentId === canvasUtils._getSourceContentId(source))
             {
                 return cached.canvas as unknown as CanvasImageSource;
             }
@@ -93,7 +177,7 @@ export const canvasUtils = {
         {
             const cached = canvasUtils._canvasSourceCache.get(source);
 
-            if (cached?.resourceId === source._resourceId)
+            if (cached?.contentId === canvasUtils._getSourceContentId(source))
             {
                 return cached.canvas as unknown as CanvasImageSource;
             }
@@ -124,7 +208,7 @@ export const canvasUtils = {
 
             context.putImageData(imageData, 0, 0);
 
-            canvasUtils._canvasSourceCache.set(source, { canvas, resourceId: source._resourceId });
+            canvasUtils._canvasSourceCache.set(source, { canvas, contentId: canvasUtils._getSourceContentId(source) });
 
             return canvas as unknown as CanvasImageSource;
         }
@@ -158,7 +242,7 @@ export const canvasUtils = {
 
             context.putImageData(imageData, 0, 0);
 
-            canvasUtils._unpremultipliedCache.set(source, { canvas, resourceId: source._resourceId });
+            canvasUtils._unpremultipliedCache.set(source, { canvas, contentId: canvasUtils._getSourceContentId(source) });
 
             return canvas as unknown as CanvasImageSource;
         }
@@ -167,7 +251,7 @@ export const canvasUtils = {
         {
             const cached = canvasUtils._canvasSourceCache.get(source);
 
-            if (cached?.resourceId === source._resourceId)
+            if (cached?.contentId === canvasUtils._getSourceContentId(source))
             {
                 return cached.canvas as unknown as CanvasImageSource;
             }
@@ -180,7 +264,7 @@ export const canvasUtils = {
 
             context.drawImage(resource as CanvasImageSource, 0, 0);
 
-            canvasUtils._canvasSourceCache.set(source, { canvas, resourceId: source._resourceId });
+            canvasUtils._canvasSourceCache.set(source, { canvas, contentId: canvasUtils._getSourceContentId(source) });
 
             return canvas as unknown as CanvasImageSource;
         }
@@ -195,9 +279,9 @@ export const canvasUtils = {
         const cache = (texture as any).tintCache as TintCache || ((texture as any).tintCache = {});
 
         const cachedCanvas = cache[stringColor];
-        const resourceId = texture.source._resourceId;
+        const contentId = canvasUtils._getTextureContentId(texture);
 
-        if (cachedCanvas?.tintId === resourceId)
+        if (cachedCanvas?.tintId === contentId)
         {
             return cachedCanvas;
         }
@@ -208,14 +292,14 @@ export const canvasUtils = {
 
         canvasUtils.tintMethod(texture, color, canvas);
 
-        (canvas as any).tintId = resourceId;
+        (canvas as any).tintId = contentId;
 
         if (canvasUtils.convertTintToImage && canvas.toDataURL !== undefined)
         {
             const tintImage = DOMAdapter.get().createImage();
 
             tintImage.src = canvas.toDataURL();
-            (tintImage as any).tintId = resourceId;
+            (tintImage as any).tintId = contentId;
 
             cache[stringColor] = tintImage as any;
         }
@@ -232,11 +316,11 @@ export const canvasUtils = {
         const stringColor = Color.shared.setValue(color).toHex();
         const cache = (texture as any).patternCache as Record<string, CanvasPattern & { tintId?: number }>
             || ((texture as any).patternCache = {});
-        const resourceId = texture.source._resourceId;
+        const contentId = canvasUtils._getTextureContentId(texture);
 
         let pattern = cache[stringColor];
 
-        if (pattern?.tintId === resourceId)
+        if (pattern?.tintId === contentId)
         {
             return pattern;
         }
@@ -253,7 +337,7 @@ export const canvasUtils = {
 
         pattern = context.createPattern(canvasUtils.canvas, 'repeat');
 
-        pattern.tintId = resourceId;
+        pattern.tintId = contentId;
         cache[stringColor] = pattern;
 
         return pattern;

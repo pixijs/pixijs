@@ -2,6 +2,7 @@ import { Color } from '../../../../color/Color';
 import { DOMAdapter } from '../../../../environment/adapter';
 import { warn } from '../../../../utils/logging/warn';
 import { CanvasSource } from '../../shared/texture/sources/CanvasSource';
+import { canvasUtils } from '../utils/canvasUtils';
 
 import type { ICanvas } from '../../../../environment/canvas/ICanvas';
 import type { ICanvasRenderingContext2D } from '../../../../environment/canvas/ICanvasRenderingContext2D';
@@ -102,6 +103,9 @@ export class CanvasRenderTargetAdaptor implements RenderTargetAdaptor<CanvasRend
         this._renderer.canvasContext.activeContext = gpuRenderTarget.context as any;
         this._renderer.canvasContext.activeResolution = renderTarget.resolution;
 
+        // the pass draws straight to the resource, which does not update the source
+        canvasUtils.invalidateSource(renderTarget.colorTexture);
+
         if (clear)
         {
             this.clear(renderTarget, clear, clearColor, viewport);
@@ -126,6 +130,9 @@ export class CanvasRenderTargetAdaptor implements RenderTargetAdaptor<CanvasRend
         const gpuRenderTarget = this._renderTargetSystem.getGpuRenderTarget(renderTarget);
         const context = gpuRenderTarget.context as ICanvasRenderingContext2D;
         const bounds = viewport || { x: 0, y: 0, width: renderTarget.pixelWidth, height: renderTarget.pixelHeight };
+
+        // a target can also be cleared outside of a render pass
+        canvasUtils.invalidateSource(renderTarget.colorTexture);
 
         context.setTransform(1, 0, 0, 1, 0, 0);
         context.clearRect(bounds.x, bounds.y, bounds.width, bounds.height);
