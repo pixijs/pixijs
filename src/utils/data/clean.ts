@@ -30,7 +30,8 @@ export function cleanHash<T>(hash: Record<string, T>): Record<string, T>
     {
         const value = hash[i];
 
-        if (value)
+        // eslint-disable-next-line eqeqeq
+        if (value != undefined)
         {
             cleanHash[i] = value;
         }
