@@ -381,6 +381,27 @@ describe('Container Hierarchy', () =>
 
             expect(child.worldTransform.tx).toEqual(-100);
         });
+
+        it('should move a child that is already in the container to the top', () =>
+        {
+            const parent = new Container();
+            const child1 = new Container();
+            const child2 = new Container();
+            const child3 = new Container();
+
+            parent.addChild(child1, child2);
+            child1.position.x = 100;
+
+            expect(parent.reparentChild(child1)).toBe(child1);
+            expect(parent.children).toEqual([child2, child1]);
+            expect(child1.position.x).toEqual(100);
+
+            parent.reparentChild(child1);
+            expect(parent.children).toEqual([child2, child1]);
+
+            parent.reparentChild(child2, child3);
+            expect(parent.children).toEqual([child1, child2, child3]);
+        });
     });
 
     it('should reparent if container does not have a parent', async () =>
