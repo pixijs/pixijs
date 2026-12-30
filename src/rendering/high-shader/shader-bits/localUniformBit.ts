@@ -19,7 +19,9 @@ export const localUniformBit = {
         end: /* wgsl */`
             if(localUniforms.uRound == 1)
             {
-                vPosition = vec4(roundPixels(vPosition.xy, globalUniforms.uResolution), vPosition.zw);
+                let worldPosition = (worldTransformMatrix * (modelMatrix * vec3<f32>(position, 1.0))).xy;
+                vPosition = vec4(roundPixels(worldPosition,
+                    globalUniforms.uProjectionMatrix, globalUniforms.uResolution), vPosition.zw);
             }
         `
     },
@@ -53,7 +55,8 @@ export const localUniformBitGl = {
         end: /* glsl */`
             if(uRound == 1.)
             {
-                gl_Position.xy = roundPixels(gl_Position.xy, uResolution);
+                vec2 worldPosition = (worldTransformMatrix * (modelMatrix * vec3(position, 1.0))).xy;
+                gl_Position.xy = roundPixels(worldPosition, uProjectionMatrix, uResolution);
             }
         `
     },
