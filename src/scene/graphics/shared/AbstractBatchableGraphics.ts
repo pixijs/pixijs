@@ -76,6 +76,7 @@ export abstract class AbstractBatchableGraphics
         this.applyTransform = true;
         this.renderable = null;
         this.topology = 'triangle-list';
+        this.roundPixels = 0;
     }
 
     public destroy()
