@@ -1,6 +1,8 @@
 import { TextStyle } from '../../text/TextStyle';
 import { BitmapFont } from '../BitmapFont';
 import { BitmapFontManager } from '../BitmapFontManager';
+import { DynamicBitmapFont } from '../DynamicBitmapFont';
+import { getBitmapTextLayout } from '../utils/getBitmapTextLayout';
 import { Cache } from '~/assets';
 import { Rectangle } from '~/maths';
 import { groupD8 } from '~/maths/matrix/groupD8';
@@ -188,6 +190,84 @@ describe('BitmapFont', () =>
             // This must be the original size of the sprite texture
             expect(font.chars.a.texture.orig.width).toBe(21);
             expect(font.chars.a.texture.orig.height).toBe(22);
+        });
+    });
+
+    describe('dynamic kerning', () =>
+    {
+        // every pair is as wide as its two characters, except for the given ones
+        const mockKerning = (kerning: Record<string, number>) =>
+        {
+            const measureText = CanvasRenderingContext2D.prototype.measureText;
+
+            jest.spyOn(CanvasRenderingContext2D.prototype, 'measureText')
+                .mockImplementation(function measure(this: CanvasRenderingContext2D, text: string)
+                {
+                    if (text.length !== 2) return measureText.call(this, text);
+
+                    const width = measureText.call(this, text[0]).width + measureText.call(this, text[1]).width;
+
+                    return { width: width + (kerning[text] ?? 0) } as TextMetrics;
+                });
+        };
+
+        const createFont = (skipKerning = false) => new DynamicBitmapFont({
+            style: new TextStyle({ fontFamily: 'Arial', fontSize: 100 }),
+            skipKerning,
+        });
+
+        afterEach(() => jest.restoreAllMocks());
+
+        it.each(['LT', 'TL'])('should only kern a pair in the order it was measured when adding "%s"', (chars) =>
+        {
+            mockKerning({ LT: -10 });
+
+            const font = createFont();
+
+            font.ensureCharacters(chars);
+
+            // "LT" is kerned, "TL" is not
+            expect(font.chars.T.kerning.L).toBeCloseTo(-10);
+            expect(font.chars.L.kerning.T ?? 0).toBeCloseTo(0);
+
+            font.destroy();
+        });
+
+        it.each(['LT', 'TL'])('should keep both orders of a pair apart when adding "%s" one at a time', (chars) =>
+        {
+            mockKerning({ LT: -10, TL: 4 });
+
+            const font = createFont();
+
+            font.ensureCharacters(chars[0]);
+            font.ensureCharacters(chars[1]);
+
+            expect(font.chars.T.kerning.L).toBeCloseTo(-10);
+            expect(font.chars.L.kerning.T).toBeCloseTo(4);
+
+            font.destroy();
+        });
+
+        it('should not pull unkerned characters together in the layout', () =>
+        {
+            mockKerning({ LT: -10 });
+
+            const style = new TextStyle({ fontFamily: 'Arial', fontSize: 100 });
+            const getWidth = (text: string, skipKerning: boolean) =>
+            {
+                const font = createFont(skipKerning);
+
+                font.ensureCharacters(text);
+
+                const { width } = getBitmapTextLayout([...text], style, font, true);
+
+                font.destroy();
+
+                return width;
+            };
+
+            expect(getWidth('TL', false)).toBeCloseTo(getWidth('TL', true));
+            expect(getWidth('LT', false)).toBeCloseTo(getWidth('LT', true) - 10);
         });
     });
 });
