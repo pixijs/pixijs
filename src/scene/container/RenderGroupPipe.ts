@@ -114,7 +114,20 @@ export class RenderGroupPipe implements InstructionPipe<RenderGroup>
                 offset: { x: 0, y: 0 },
             });
 
-            executeInstructions(renderGroup, this._renderer.renderPipes);
+            const root = renderGroup.root;
+            const groupBlendMode = root.groupBlendMode;
+
+            // some pipes read the blend mode when they draw
+            root.groupBlendMode = renderGroup._rootBlendMode;
+
+            try
+            {
+                executeInstructions(renderGroup, this._renderer.renderPipes);
+            }
+            finally
+            {
+                root.groupBlendMode = groupBlendMode;
+            }
 
             this._renderer.renderTarget.finishRenderPass();
 

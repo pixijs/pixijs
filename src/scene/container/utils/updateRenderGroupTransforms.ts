@@ -89,6 +89,10 @@ export function updateRenderGroupTransform(renderGroup: RenderGroup)
         renderGroup.worldTransform.copyFrom(root.localTransform);
         renderGroup.worldColor = root.localColor;
         worldAlpha = root.localAlpha;
+
+        // a root that is also part of a scene keeps the blend mode it inherits there
+        if (root.localBlendMode !== 'inherit') root.groupBlendMode = root.localBlendMode;
+        else if (!root.parentRenderGroup) root.groupBlendMode = 'normal';
     }
 
     // eslint-disable-next-line no-nested-ternary
@@ -97,6 +101,23 @@ export function updateRenderGroupTransform(renderGroup: RenderGroup)
 
     renderGroup.worldColorAlpha = renderGroup.worldColor
             + (((worldAlpha * 255) | 0) << 24);
+
+    updateRootBlendMode(renderGroup);
+}
+
+function updateRootBlendMode(renderGroup: RenderGroup): void
+{
+    const root = renderGroup.root as ViewContainer;
+
+    // if the group is drawn as a cached texture, it is that texture that gets blended
+    const blendMode = renderGroup.isCachedAsTexture && renderGroup.renderGroupParent ? 'normal' : root.groupBlendMode;
+
+    if (renderGroup._rootBlendMode === blendMode) return;
+
+    renderGroup._rootBlendMode = blendMode;
+
+    // a root that is a view is drawn by the instructions of its own group
+    if (root.renderPipeId) renderGroup.structureDidChange = true;
 }
 
 /**

@@ -5,6 +5,7 @@ import { TexturePool } from '../../rendering/renderers/shared/texture/TexturePoo
 import { type Renderer } from '../../rendering/renderers/types';
 
 import type { Instruction } from '../../rendering/renderers/shared/instructions/Instruction';
+import type { BLEND_MODES } from '../../rendering/renderers/shared/state/const';
 import type { Texture } from '../../rendering/renderers/shared/texture/Texture';
 import type { BatchableSprite } from '../sprite/BatchableSprite';
 import type { ViewContainer } from '../view/ViewContainer';
@@ -76,6 +77,13 @@ export class RenderGroup implements Instruction
     public structureDidChange = true;
 
     public instructionSet: InstructionSet = new InstructionSet();
+
+    /**
+     * The blend mode the root is drawn with in the instruction set.
+     * This is 'normal' if the group is drawn as a cached texture, as the blend mode is used to draw that texture.
+     * @ignore
+     */
+    public _rootBlendMode: BLEND_MODES = 'normal';
 
     private readonly _onRenderContainers: Container[] = [];
 
@@ -201,6 +209,7 @@ export class RenderGroup implements Instruction
         this.root = null;
         this.updateTick = 0;
         this.structureDidChange = true;
+        this._rootBlendMode = 'normal';
 
         this._onRenderContainers.length = 0;
         this.renderGroupParent = null;

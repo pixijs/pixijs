@@ -266,11 +266,23 @@ export class RenderGroupSystem implements System
             root.sortChildren();
         }
 
-        root.collectRenderablesWithEffects(instructionSet, renderer, null);
+        const groupBlendMode = root.groupBlendMode;
 
-        // TODO add some events / runners for build end
-        renderPipes.batch.buildEnd(instructionSet);
-        renderPipes.blendMode.buildEnd(instructionSet);
+        // this is where the pipes read the blend mode from
+        root.groupBlendMode = renderGroup._rootBlendMode;
+
+        try
+        {
+            root.collectRenderablesWithEffects(instructionSet, renderer, null);
+
+            // TODO add some events / runners for build end
+            renderPipes.batch.buildEnd(instructionSet);
+            renderPipes.blendMode.buildEnd(instructionSet);
+        }
+        finally
+        {
+            root.groupBlendMode = groupBlendMode;
+        }
     }
 }
 
