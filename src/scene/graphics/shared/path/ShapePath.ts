@@ -421,6 +421,7 @@ export class ShapePath
      * @param corner - The radius of the rounding of the corners.
      * @param rotation - The rotation angle of the polygon, in radians. Zero by default.
      * @param smoothness - Optional parameter to adjust the smoothness of the rounding.
+     * @param transform - An optional `Matrix` object to apply a transformation to the shape.
      * @returns The instance of the current object for chaining.
      */
     public roundPoly(
@@ -429,13 +430,14 @@ export class ShapePath
         sides: number, corner: number,
         rotation = 0,
         smoothness?: number,
+        transform?: Matrix,
     ): this
     {
         sides = Math.max((sides | 0), 3);
 
         if (corner <= 0)
         {
-            return this.regularPoly(x, y, radius, sides, rotation);
+            return this.regularPoly(x, y, radius, sides, rotation, transform);
         }
 
         const sideLength = (radius * Math.sin(Math.PI / sides)) - 0.001;
@@ -469,7 +471,7 @@ export class ShapePath
             this.quadraticCurveTo(x0, y0, x3, y3, smoothness);
         }
 
-        return this.closePath();
+        return this._closeShape(transform);
     }
 
     /**
@@ -483,9 +485,12 @@ export class ShapePath
      *  method instead of an arc method. Defaults to false.
      * @param smoothness - Specifies the smoothness of the curve when `useQuadratic` is true.
      * Higher values make the curve smoother.
+     * @param transform - An optional `Matrix` object to apply a transformation to the shape.
      * @returns The instance of the current object for chaining.
      */
-    public roundShape(points: RoundedPoint[], radius: number, useQuadratic = false, smoothness?: number): this
+    public roundShape(
+        points: RoundedPoint[], radius: number, useQuadratic = false, smoothness?: number, transform?: Matrix
+    ): this
     {
         if (points.length < 3)
         {
@@ -501,7 +506,7 @@ export class ShapePath
             roundedShapeArc(this, points, radius);
         }
 
-        return this.closePath();
+        return this._closeShape(transform);
     }
 
     /**
@@ -512,12 +517,13 @@ export class ShapePath
      * @param width - Width of rect
      * @param height - Height of rect
      * @param fillet - accept negative or positive values
+     * @param transform - An optional `Matrix` object to apply a transformation to the shape.
      */
-    public filletRect(x: number, y: number, width: number, height: number, fillet: number): this
+    public filletRect(x: number, y: number, width: number, height: number, fillet: number, transform?: Matrix): this
     {
         if (fillet === 0)
         {
-            return this.rect(x, y, width, height);
+            return this.rect(x, y, width, height, transform);
         }
 
         const maxFillet = Math.min(width, height) / 2;
@@ -536,7 +542,7 @@ export class ShapePath
             .arcTo(right - dir, bottom - dir, x + width - size, bottom, size)
             .lineTo(x + size, bottom)
             .arcTo(x + dir, bottom - dir, x, bottom - size, size)
-            .closePath();
+            ._closeShape(transform);
     }
 
     /**
@@ -552,7 +558,7 @@ export class ShapePath
     {
         if (chamfer <= 0)
         {
-            return this.rect(x, y, width, height);
+            return this.rect(x, y, width, height, transform);
         }
 
         const inset = Math.min(chamfer, Math.min(width, height) / 2);
@@ -682,6 +688,24 @@ export class ShapePath
         }
 
         this._currentPoly = null;
+
+        return this;
+    }
+
+    /**
+     * Closes the current polygon and applies the transform to the shape it was drawn for.
+     * @param transform - The transform to apply to the shape.
+     */
+    private _closeShape(transform?: Matrix): this
+    {
+        const index = this.shapePrimitives.length;
+
+        this.closePath();
+
+        if (transform && this.shapePrimitives.length > index)
+        {
+            this.shapePrimitives[index].transform = transform;
+        }
 
         return this;
     }
