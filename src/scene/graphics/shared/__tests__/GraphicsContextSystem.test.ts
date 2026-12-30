@@ -3,6 +3,7 @@ import { Graphics } from '../Graphics';
 import { GraphicsContext } from '../GraphicsContext';
 import { GraphicsContextSystem } from '../GraphicsContextSystem';
 import { getWebGLRenderer } from '@test-utils';
+import { Rectangle } from '~/maths';
 import { Texture } from '~/rendering';
 
 describe('GraphicsContextSystem', () =>
@@ -58,6 +59,41 @@ describe('GraphicsContextSystem', () =>
         {
             if (!texture.destroyed) texture.destroy(true);
         });
+    });
+
+    it('should not round a graphics that reuses the batches of a rounded one', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const getPixels = () =>
+        {
+            const graphics = new Graphics()
+                .ellipse(50.3, 25.3, 40.4, 20.4)
+                .fill('white')
+                .ellipse(50.3, 75.3, 40.4, 20.4)
+                .fill('white');
+
+            graphics.context.batchMode = 'no-batch';
+
+            const { pixels } = renderer.extract.pixels({ target: graphics, frame: new Rectangle(0, 0, 100, 100) });
+
+            graphics.destroy();
+
+            return pixels;
+        };
+
+        const expected = getPixels();
+        const rounded = new Graphics({ roundPixels: true }).rect(0, 0, 10, 10).fill('white');
+
+        renderer.render(rounded);
+        // Returns two batches to the pool: the rounded one, then the one built for its context.
+        // The next graphics needs two, so it reuses both.
+        rounded.destroy();
+
+        const actual = getPixels();
+
+        expect(actual.filter((value, i) => value !== expected[i]).length).toBe(0);
+
+        renderer.destroy();
     });
 
     describe('ShapeBuildCommand', () =>
