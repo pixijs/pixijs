@@ -135,6 +135,24 @@ describe('parseTaggedText', () =>
             expect(runs[0].text).toBe('<unknown>Hello</unknown>');
         });
 
+        it('should treat tags named after Object.prototype members as literal text', () =>
+        {
+            const style = new TextStyle({
+                fontSize: 24,
+                tagStyles: {
+                    red: { fill: 'red' }
+                }
+            });
+
+            for (const name of ['toString', 'constructor', 'hasOwnProperty', 'valueOf', '__proto__'])
+            {
+                const runs = parseTaggedText(`<${name}>Hello</${name}>`, style);
+
+                expect(runs.length).toBe(1);
+                expect(runs[0].text).toBe(`<${name}>Hello</${name}>`);
+            }
+        });
+
         it('should handle unclosed tags', () =>
         {
             const style = new TextStyle({

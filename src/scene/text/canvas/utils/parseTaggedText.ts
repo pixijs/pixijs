@@ -145,8 +145,9 @@ export function parseTaggedText(text: string, style: TextStyle): TextStyleRun[]
                 // Opening tag
                 const tagName = tagContent.trim();
 
-                // Check if this tag is in tagStyles
-                if (tagStyles[tagName])
+                // Check if this tag is in tagStyles. Own properties only, so names inherited
+                // from Object.prototype (toString, constructor, ...) stay literal text.
+                if (Object.prototype.hasOwnProperty.call(tagStyles, tagName) && tagStyles[tagName])
                 {
                     // Flush current text with current style
                     if (currentText.length > 0)
