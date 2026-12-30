@@ -196,6 +196,33 @@ describe('AccessibilitySystem', () =>
         renderer.destroy();
     });
 
+    it('should show a debug title containing markup as text, not parsed HTML', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const system = new AccessibilitySystem(renderer);
+
+        system.init({
+            accessibilityOptions: {
+                enabledByDefault: true,
+                debug: true
+            }
+        });
+
+        const container = new Container();
+
+        container.accessibleType = 'button';
+        container.accessibleTitle = '<b>bold</b>';
+        container.interactive = true;
+        container.tabIndex = 2;
+
+        system['_addChild'](container);
+
+        expect(container._accessibleDiv.querySelector('b')).toBeNull();
+        expect(container._accessibleDiv.textContent).toContain('title : <b>bold</b>');
+
+        renderer.destroy();
+    });
+
     it('should apply the correct accessibility properties to the debug div', async () =>
     {
         const renderer = await getWebGLRenderer();
