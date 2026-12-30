@@ -2,9 +2,9 @@ import { Container } from '../Container';
 import '../../text/init';
 import { describeLocalOnly, getWebGLRenderer, getWebGPURenderer } from '@test-utils';
 import { RenderTexture, Texture } from '~/rendering';
-import { Sprite, Text } from '~/scene';
+import { Graphics, RenderContainer, Sprite, Text } from '~/scene';
 
-import type { Renderer } from '~/rendering';
+import type { BLEND_MODES, Renderer } from '~/rendering';
 
 function describeCachedContainerMove(createRenderer: () => Promise<Renderer>): void
 {
@@ -121,6 +121,110 @@ describe('RenderGroupSystem', () =>
         renderer.render(container);
 
         expect(container.renderGroup.texture._source.scaleMode).toEqual('nearest');
+    });
+
+    it('should use the blend mode of the container it renders', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const target = RenderTexture.create({ width: 8, height: 8 });
+        const brush = new Graphics().rect(0, 0, 8, 8).fill(0xff0000);
+
+        const draw = (blendMode: BLEND_MODES) =>
+        {
+            brush.blendMode = blendMode;
+            renderer.render({ container: brush, target, clear: false });
+
+            return Array.from(renderer.extract.pixels(target).pixels.slice(0, 4));
+        };
+
+        expect(draw('normal')).toEqual([255, 0, 0, 255]);
+        expect(draw('erase')).toEqual([0, 0, 0, 0]);
+        expect(draw('normal')).toEqual([255, 0, 0, 255]);
+
+        brush.destroy();
+        target.destroy(true);
+        renderer.destroy();
+    });
+
+    it('should keep the blend mode a container inherits in its scene after rendering it by itself', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const target = RenderTexture.create({ width: 8, height: 8 });
+        const brush = new Graphics().rect(0, 0, 8, 8).fill(0xff0000);
+        const layer = new Container({ blendMode: 'erase', children: [brush] });
+        const stage = new Container({ children: [new Graphics().rect(0, 0, 8, 8).fill(0x0000ff), layer] });
+
+        const draw = (container: Container) =>
+        {
+            renderer.render({ container, target, clear: true });
+
+            return Array.from(renderer.extract.pixels(target).pixels.slice(0, 4));
+        };
+
+        expect(draw(stage)).toEqual([0, 0, 0, 0]);
+
+        renderer.render({ container: brush, target });
+
+        expect(draw(stage)).toEqual([0, 0, 0, 0]);
+
+        stage.destroy({ children: true });
+        target.destroy(true);
+        renderer.destroy();
+    });
+
+    it.each(['batch', 'no-batch'] as const)('should not blend the content of a cached view (%s)', async (batchMode) =>
+    {
+        const renderer = await getWebGLRenderer();
+        const target = RenderTexture.create({ width: 8, height: 8 });
+        const background = new Graphics().rect(0, 0, 8, 8).fill(0x0000ff);
+        const brush = new Graphics({ blendMode: 'erase' }).rect(0, 0, 8, 8).fill(0xff0000);
+        const stage = new Container({ children: [background, brush] });
+
+        brush.context.batchMode = batchMode;
+        brush.cacheAsTexture(true);
+
+        const draw = (container: Container, clear: boolean) =>
+        {
+            brush.updateCacheTexture();
+            renderer.render({ container, target, clear });
+
+            return Array.from(renderer.extract.pixels(target).pixels.slice(0, 4));
+        };
+
+        expect(draw(stage, true)).toEqual([0, 0, 0, 0]);
+
+        // the container that is rendered is drawn directly, not as its cached texture
+        expect(draw(background, true)).toEqual([0, 0, 255, 255]);
+        expect(draw(brush, false)).toEqual([0, 0, 0, 0]);
+
+        brush.blendMode = 'normal';
+
+        expect(draw(stage, true)).toEqual([255, 0, 0, 255]);
+
+        stage.destroy({ children: true });
+        target.destroy(true);
+        renderer.destroy();
+    });
+
+    it.each(['build', 'draw'] as const)('should keep the blend mode of a cached view if its %s throws', async (step) =>
+    {
+        const renderer = await getWebGLRenderer();
+        const brush = new Graphics({ blendMode: 'erase' }).rect(0, 0, 8, 8).fill(0xff0000);
+        const child = new RenderContainer({});
+        const stage = new Container({ children: [brush] });
+        const fail = () => { throw new Error('test'); };
+
+        brush.addChild(child);
+        brush.cacheAsTexture(true);
+
+        if (step === 'build') jest.spyOn(renderer.renderPipes.customRender, 'addRenderable').mockImplementationOnce(fail);
+        else jest.spyOn(child, 'render').mockImplementationOnce(fail);
+
+        expect(() => renderer.render(stage)).toThrow('test');
+        expect(brush.groupBlendMode).toEqual('erase');
+
+        stage.destroy({ children: true });
+        renderer.destroy();
     });
 });
 
