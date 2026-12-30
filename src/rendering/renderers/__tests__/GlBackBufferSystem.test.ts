@@ -1,4 +1,7 @@
+import { GlBackBufferSystem } from '../gl/GlBackBufferSystem';
 import { RenderTexture } from '../shared/texture/RenderTexture';
+import { Texture } from '../shared/texture/Texture';
+import { createIdFromString, releaseIdFromString } from '../shared/utils/createIdFromString';
 import { getWebGLRenderer } from '@test-utils';
 import { Container } from '~/scene';
 
@@ -60,5 +63,31 @@ describe('GlBackBufferSystem', () =>
 
         expect(renderer.gl.getContextAttributes().antialias).toEqual(false);
         expect(options.target.source.antialias).toEqual(true);
+    });
+
+    it('should destroy the big triangle shader and remove its listener from Texture.WHITE.source', () =>
+    {
+        const initialListeners = Texture.WHITE.source.listenerCount('change');
+        const backBuffer = new GlBackBufferSystem({
+            context: { supports: { msaa: true } },
+        } as WebGLRenderer);
+
+        backBuffer.init();
+
+        const shader = backBuffer['_bigTriangleShader'];
+        const program = shader.glProgram;
+        const sourceKey = `${program.vertex}:${program.fragment}`;
+        const initialProgramKey = program._key;
+
+        expect(Texture.WHITE.source.listenerCount('change')).toEqual(initialListeners + 1);
+
+        backBuffer.destroy();
+
+        expect(backBuffer['_bigTriangleShader']).toBeNull();
+        expect(shader._destroyed).toEqual(true);
+        expect(Texture.WHITE.source.destroyed).toEqual(false);
+        expect(Texture.WHITE.source.listenerCount('change')).toEqual(initialListeners);
+        expect(createIdFromString(sourceKey, 'gl-program')).not.toEqual(initialProgramKey);
+        releaseIdFromString(sourceKey);
     });
 });

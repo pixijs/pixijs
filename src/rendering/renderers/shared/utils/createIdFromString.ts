@@ -22,3 +22,13 @@ export function createIdFromString(value: string, groupId: string): number
 
     return id;
 }
+
+/**
+ * Releases a cached string key from the id map so its string can be garbage collected.
+ * @param value
+ * @internal
+ */
+export function releaseIdFromString(value: string): void
+{
+    delete idHash[value];
+}
