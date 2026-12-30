@@ -307,6 +307,26 @@ describe('BitmapText', () =>
         expect(bmpText.height).toBe(refText.height);
     });
 
+    it('should only kern bitmap glyphs that stay on the same line', async () =>
+    {
+        const url = `${basePath}fonts/desyrel.xml`;
+        const bitmapFont = await loader.load<BitmapFont>(url);
+        const style = new TextStyle({ fontSize: 70, wordWrap: true, breakWords: true, wordWrapWidth: 60 });
+
+        const wrapped = getBitmapTextLayout(['T', 'o', 'o'], style, bitmapFont, true);
+
+        style.wordWrapWidth = 64;
+        const together = getBitmapTextLayout(['T', 'o'], style, bitmapFont, true);
+
+        await loader.unload(url);
+
+        expect(wrapped.lines[1].charPositions).toEqual([0]);
+        expect(wrapped.lines[1].width).toBe(39);
+        expect(wrapped.lines[2].chars).toEqual(['o']);
+        expect(together.lines[0].charPositions).toEqual([0, 25]);
+        expect(together.lines[0].width).toBe(64);
+    });
+
     it('should not crash when text contains characters missing from the font', () =>
     {
         // Font that only has 'A' and 'B', no space character
