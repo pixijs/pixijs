@@ -384,4 +384,42 @@ describe('BitmapText', () =>
         // trailing 'D' must sit beyond 'C', not snap back to x=0
         expect(positions[3]).toBeGreaterThan(positions[2]);
     });
+
+    it.each([
+        ['a trailing space', 'AB ', ['AB']],
+        ['several trailing spaces', 'AB   ', ['AB']],
+        ['a trailing space on a wrapped line', 'AB CD ', ['AB', 'CD']],
+        ['a trailing hyphen', 'ABC-', ['ABC-']],
+        ['repeated spaces between words', 'AB  CD', ['AB', 'CD']],
+        ['a space before a newline', 'AB \nCD', ['AB', 'CD']],
+        ['a space before a blank line', 'AB \n\nCD', ['AB', '', 'CD']],
+    ])('should not start a new line for %s past wordWrapWidth', (_name, text, expectedLines) =>
+    {
+        const mockFont = {
+            chars: {
+                A: { id: 65, xOffset: 0, yOffset: 0, xAdvance: 20, kerning: {} },
+                B: { id: 66, xOffset: 0, yOffset: 0, xAdvance: 20, kerning: {} },
+                C: { id: 67, xOffset: 0, yOffset: 0, xAdvance: 20, kerning: {} },
+                D: { id: 68, xOffset: 0, yOffset: 0, xAdvance: 20, kerning: {} },
+                '-': { id: 45, xOffset: 0, yOffset: 0, xAdvance: 10, kerning: {} },
+                ' ': { id: 32, xOffset: 0, yOffset: 0, xAdvance: 10, kerning: {} },
+            },
+            baseMeasurementFontSize: 32,
+            baseLineOffset: 0,
+            lineHeight: 40,
+        };
+
+        const layout = getBitmapTextLayout(
+            text.split(''),
+            new TextStyle({ fontSize: 32, wordWrap: true, wordWrapWidth: 45 }),
+            mockFont as any,
+            true,
+        );
+
+        // the layout always ends with one extra empty line
+        const lines = layout.lines.slice(0, -1).map((line) => line.chars.join('').trimEnd());
+
+        expect(lines).toEqual(expectedLines);
+        expect(layout.height).toBe(expectedLines.length * mockFont.lineHeight);
+    });
 });

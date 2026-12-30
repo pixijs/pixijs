@@ -219,7 +219,9 @@ export function getBitmapTextLayout(
 
         if (isWordBreak)
         {
-            const addWordToNextLine = !firstWord && style.wordWrap && checkIsOverflow(currentLine.width + currentWord.width);
+            // an empty word has nothing to move, breaking here would leave an empty line
+            const addWordToNextLine = !firstWord && style.wordWrap && currentWord.index > 0
+                && checkIsOverflow(currentLine.width + currentWord.width);
 
             if (addWordToNextLine)
             {
