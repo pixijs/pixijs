@@ -2,6 +2,7 @@ import earcut from 'earcut';
 import { isMobile } from '../browser/isMobile';
 import { isWebGLSupported } from '../browser/isWebGLSupported';
 import { EventEmitter } from '../const';
+import { cleanHash } from '../data/clean';
 import { removeItems } from '../data/removeItems';
 import { uid } from '../data/uid';
 import { getResolutionOfUrl } from '../network/getResolutionOfUrl';
@@ -83,6 +84,30 @@ describe('utils', () =>
 
             removeItems(arr, 7, 10);
             expect(arr).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        });
+
+        it('should return if the start index or remove count is negative', () =>
+        {
+            const arr = [1, 2, 3];
+
+            removeItems(arr, -1, 1);
+            expect(arr).toEqual([1, 2, 3]);
+
+            removeItems(arr, 1, -1);
+            expect(arr).toEqual([1, 2, 3]);
+        });
+    });
+
+    describe('cleanHash', () =>
+    {
+        it('should remove only null and undefined values', () =>
+        {
+            expect(cleanHash({ a: 1, b: null, c: undefined, d: 2 })).toEqual({ a: 1, d: 2 });
+        });
+
+        it('should keep falsy values that are not null or undefined', () =>
+        {
+            expect(cleanHash({ a: 0, b: false, c: '', d: null })).toEqual({ a: 0, b: false, c: '' });
         });
     });
 

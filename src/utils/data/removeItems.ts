@@ -12,7 +12,7 @@ export function removeItems(arr: any[], startIdx: number, removeCount: number): 
     const length = arr.length;
     let i;
 
-    if (startIdx >= length || removeCount === 0)
+    if (startIdx < 0 || startIdx >= length || removeCount <= 0)
     {
         return;
     }
