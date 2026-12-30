@@ -1,18 +1,27 @@
-import { useCallback, useEffect, useMemo } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import { BuildStatusIndicator } from '../build-status/BuildStatusIndicator';
 import { useSceneTree } from '../hooks/useSceneTree';
 import { useUrlState } from '../hooks/useUrlState';
+import { getInitialLocale, storeLocale } from '../i18n';
 import { MiniBar } from '../panels/MiniBar';
 import { Panel } from '../panels/Panel';
 import { TreeView } from '../panels/TreeView';
 import { discoverScenes } from '../scenes/sceneDiscovery';
 import { Viewer } from '../viewer/Viewer';
 
+import type { Locale } from '../i18n';
 import type { RenderType, SceneEntry } from '../types';
 
 export function App()
 {
     const [state, update] = useUrlState();
+    const [locale, setLocale] = useState<Locale>(getInitialLocale);
+
+    useEffect(() =>
+    {
+        document.documentElement.lang = locale;
+        storeLocale(locale);
+    }, [locale]);
     const allScenes = useMemo(() => discoverScenes(), []);
     const tree = useSceneTree(allScenes, state.tab, state.search);
 
@@ -50,6 +59,8 @@ export function App()
         <>
             {/* All UI is position:fixed, floating above whatever the page renders */}
             <MiniBar
+                locale={locale}
+                onLocaleChange={setLocale}
                 sceneName={selectedEntry?.name ?? null}
                 sceneType={selectedEntry?.type ?? null}
                 renderer={state.renderer}
@@ -65,6 +76,7 @@ export function App()
 
             <Panel expanded={state.expanded}>
                 <TreeView
+                    locale={locale}
                     nodes={tree}
                     selectedId={state.scene}
                     tab={state.tab}
@@ -77,13 +89,14 @@ export function App()
 
             {/* Visual test viewer portals into #viewer (page-level, under UI) */}
             <Viewer
+                locale={locale}
                 entry={selectedEntry}
                 renderer={state.renderer}
                 renderer2={state.renderer2}
                 view={state.view}
             />
 
-            <BuildStatusIndicator />
+            <BuildStatusIndicator locale={locale} />
 
             <style>{`
                 @keyframes spin {

@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'preact/hooks';
+import { t } from '../i18n';
+
+import type { Locale } from '../i18n';
 
 import type { RenderType } from '../types';
 
 interface SnapshotViewProps
 {
+    locale?: Locale;
     sceneId: string;
     renderer: RenderType;
 }
 
-export function SnapshotView({ sceneId, renderer }: SnapshotViewProps)
+export function SnapshotView({ locale = 'en', sceneId, renderer }: SnapshotViewProps)
 {
     const [src, setSrc] = useState<string | null>(null);
     const [error, setError] = useState(false);
@@ -33,7 +37,7 @@ export function SnapshotView({ sceneId, renderer }: SnapshotViewProps)
                 fontFamily: 'system-ui, sans-serif',
                 padding: '20px',
             }}>
-                No snapshot found
+                {t(locale, 'noSnapshotFound')}
             </div>
         );
     }
@@ -47,12 +51,12 @@ export function SnapshotView({ sceneId, renderer }: SnapshotViewProps)
                 textTransform: 'uppercase',
                 letterSpacing: '0.05em',
             }}>
-                Snapshot ({renderer})
+                {t(locale, 'snapshot', { renderer })}
             </span>
             {src && (
                 <img
                     src={src}
-                    alt={`${sceneId} ${renderer} snapshot`}
+                    alt={t(locale, 'snapshotAlt', { sceneId, renderer })}
                     style={{
                         maxWidth: '100%',
                         height: 'auto',

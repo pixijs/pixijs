@@ -1,3 +1,6 @@
+import { t } from '../i18n';
+
+import type { Locale, MessageKey } from '../i18n';
 import type { RenderType, SceneType, ViewMode } from '../types';
 
 const RENDERERS: RenderType[] = ['webgl1', 'webgl2', 'webgpu', 'canvas'];
@@ -16,14 +19,16 @@ function rendererBtnColor(enabled: boolean, active: boolean): string
     return '#707088';
 }
 
-const VIEW_MODES: { value: ViewMode; label: string }[] = [
-    { value: 'single', label: '1' },
-    { value: 'side-by-side', label: '2' },
-    { value: 'diff', label: 'D' },
+const VIEW_MODES: { value: ViewMode; label: string; titleKey: MessageKey }[] = [
+    { value: 'single', label: '1', titleKey: 'viewSingle' },
+    { value: 'side-by-side', label: '2', titleKey: 'viewSideBySide' },
+    { value: 'diff', label: 'D', titleKey: 'viewDiff' },
 ];
 
 interface MiniBarProps
 {
+    locale: Locale;
+    onLocaleChange: (locale: Locale) => void;
     sceneName: string | null;
     sceneType: SceneType | null;
     renderer: RenderType;
@@ -38,6 +43,8 @@ interface MiniBarProps
 }
 
 export function MiniBar({
+    locale,
+    onLocaleChange,
     sceneName,
     sceneType,
     renderer,
@@ -87,6 +94,8 @@ export function MiniBar({
             {/* Toggle panel */}
             <button
                 onClick={onToggleExpanded}
+                title={t(locale, 'togglePanel')}
+                aria-label={t(locale, 'togglePanel')}
                 style={{
                     ...btnBase,
                     background: expanded ? '#222230' : '#16161f',
@@ -111,7 +120,7 @@ export function MiniBar({
                 color: sceneName ? '#dcdce8' : '#505068',
                 maxWidth: '200px',
             }}>
-                {sceneName ?? 'No scene selected'}
+                {sceneName ?? t(locale, 'noSceneSelected')}
             </span>
 
             {/* Renderer / view controls (visual tests only) */}
@@ -152,7 +161,7 @@ export function MiniBar({
                                 justifyContent: 'center',
                                 padding: 0,
                             }}
-                            title={m.value}
+                            title={t(locale, m.titleKey)}
                         >
                             {m.label}
                         </button>
@@ -180,6 +189,21 @@ export function MiniBar({
                     </div>
                 )}
             </>)}
+
+            {/* Language toggle */}
+            <button
+                onClick={() => onLocaleChange(locale === 'id' ? 'en' : 'id')}
+                title={t(locale, 'language')}
+                aria-label={t(locale, 'language')}
+                style={{
+                    ...btnBase,
+                    background: '#16161f',
+                    color: '#dcdce8',
+                    fontWeight: 'bold',
+                }}
+            >
+                {locale === 'id' ? 'EN' : 'ID'}
+            </button>
         </div>
     );
 }
