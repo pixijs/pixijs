@@ -48,6 +48,12 @@ export interface BufferOptions
      * @default true
      */
     shrinkToFit?: boolean;
+    /**
+     * index buffers only: the format a buffer created with a `size` and no `data` is drawn with.
+     * A buffer with data takes its format from the data instead
+     * @default 'uint32'
+     */
+    indexFormat?: 'uint16' | 'uint32';
 }
 
 /** @internal */
@@ -79,6 +85,11 @@ export interface BufferDescriptor
  *
  * Buffers are updated by calling the {@link Buffer.update} method. This immediately updates the buffer on the GPU.
  * Be mindful of calling this more often than you need to. It is recommended to update buffers only when needed.
+ *
+ * A buffer created with only a `size` keeps no CPU copy. Don't call `update()` on it, because on WebGL that
+ * zeroes the whole buffer. Fill it with `renderer.buffer.write()` and copy between buffers with
+ * `renderer.buffer.copy()`, described on {@link GlBufferSystem#write} and {@link GpuBufferSystem#write}. It is
+ * never garbage collected, so destroy it when you no longer need it.
  *
  * In WebGPU, a GPU buffer cannot resized. This limitation is abstracted away, but know that resizing a buffer means
  * creating a brand new one and destroying the old, so it is best to limit this if possible.
@@ -121,8 +132,6 @@ export class Buffer extends EventEmitter<{
     public _gcData?: GCData;
     /** @internal */
     public _gcLastUsed = -1;
-    /** If set to true, the buffer will be garbage collected automatically when it is not used. */
-    public autoGarbageCollect = true;
 
     /** a unique id for this uniform group used through the renderer */
     public readonly uid: number = uid('buffer');
@@ -148,7 +157,10 @@ export class Buffer extends EventEmitter<{
     /** @internal */
     public _updateID = 1;
 
-    /** @internal */
+    /**
+     * the number of bytes the next upload covers, the whole buffer when unset
+     * @internal
+     */
     public _updateSize: number;
 
     /** @internal */
@@ -157,6 +169,10 @@ export class Buffer extends EventEmitter<{
     private _data: TypedArray;
 
     private _dataInt32: Int32Array = null;
+
+    private readonly _indexFormat: 'uint16' | 'uint32';
+
+    private _autoGarbageCollect = true;
 
     /**
      * should the GPU buffer be shrunk when the data becomes smaller?
@@ -181,7 +197,7 @@ export class Buffer extends EventEmitter<{
     constructor(options: BufferOptions)
     {
         let { data, size } = options;
-        const { usage, label, shrinkToFit } = options;
+        const { usage, label, shrinkToFit, indexFormat } = options;
 
         super();
 
@@ -204,6 +220,30 @@ export class Buffer extends EventEmitter<{
         };
 
         this.shrinkToFit = shrinkToFit ?? true;
+        this._indexFormat = indexFormat ?? 'uint32';
+    }
+
+    /**
+     * index buffers only: the format the buffer is drawn with, from its data when it has any,
+     * else the `indexFormat` option. Meaningless for vertex and uniform buffers
+     */
+    get indexFormat(): 'uint16' | 'uint32'
+    {
+        if (this._data) return this._data.BYTES_PER_ELEMENT === 2 ? 'uint16' : 'uint32';
+
+        return this._indexFormat;
+    }
+
+    /**
+     * How many indices an index buffer holds, the draw count when none is given: its data's length,
+     * or for one with no data, its size in indices. Unlike `Geometry.indexCount`, never 0 for "all"
+     * @internal
+     */
+    get _indexLength(): number
+    {
+        if (this._data) return this._data.length;
+
+        return this.descriptor.size / (this._indexFormat === 'uint16' ? 2 : 4);
     }
 
     /** the data in the buffer */
@@ -246,10 +286,26 @@ export class Buffer extends EventEmitter<{
     }
 
     /**
+     * If set to true, the buffer will be garbage collected automatically when it is not used.
+     *
+     * Reads false while the buffer has no `data`: its contents exist only on the GPU, with nothing to restore
+     * them from, so it is never collected and must be destroyed when no longer needed.
+     */
+    get autoGarbageCollect(): boolean
+    {
+        return this._autoGarbageCollect && !!this._data;
+    }
+
+    set autoGarbageCollect(value: boolean)
+    {
+        this._autoGarbageCollect = value;
+    }
+
+    /**
      * Sets the data in the buffer to the given value. This will immediately update the buffer on the GPU.
      * If you only want to update a subset of the buffer, you can pass in the size of the data.
      * @param value - the data to set
-     * @param size - the size of the data in bytes
+     * @param size - the number of elements of `value` to upload
      * @param syncGPU - should the buffer be updated on the GPU immediately?
      */
     public setDataWithSize(value: TypedArray, size: number, syncGPU: boolean)
@@ -298,12 +354,12 @@ export class Buffer extends EventEmitter<{
      * updates the buffer on the GPU to reflect the data in the buffer.
      * By default it will update the entire buffer. If you only want to update a subset of the buffer,
      * you can pass in the size of the buffer to update.
-     * @param sizeInBytes - the new size of the buffer in bytes
-     * @param offsetInBytes - the offset to start updating from
+     * @param sizeInBytes - the number of bytes to upload, the whole buffer when omitted
+     * @param offsetInBytes - the byte offset to start uploading from, defaults to 0
      */
     public update(sizeInBytes?: number, offsetInBytes?: number): void
     {
-        this._updateSize = sizeInBytes ?? this._updateSize;
+        this._updateSize = sizeInBytes;
         this._updateOffset = offsetInBytes || 0;
 
         this._updateID++;

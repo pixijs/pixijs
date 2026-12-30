@@ -1,7 +1,7 @@
 import { deprecation, v8_0_0 } from '../../../utils/logging/deprecation';
 import { ViewContainer, type ViewContainerOptions } from '../../view/ViewContainer';
+import { type GraphicsGpuData } from './AbstractGraphicsPipe';
 import { GraphicsContext } from './GraphicsContext';
-import { type GraphicsGpuData } from './GraphicsPipe';
 import '../init';
 
 import type { ColorSource } from '../../../color/Color';
@@ -10,7 +10,7 @@ import type { PointData } from '../../../maths/point/PointData';
 import type { Instruction } from '../../../rendering/renderers/shared/instructions/Instruction';
 import type { Texture } from '../../../rendering/renderers/shared/texture/Texture';
 import type { Bounds } from '../../container/bounds/Bounds';
-import type { ContextDestroyOptions, DestroyOptions } from '../../container/destroyTypes';
+import type { DestroyOptions } from '../../container/destroyTypes';
 import type { FillInput, FillStyle, StrokeStyle } from './FillTypes';
 import type { GraphicsPath } from './path/GraphicsPath';
 import type { RoundedPoint } from './path/roundShape';
@@ -100,7 +100,7 @@ export class Graphics extends ViewContainer<GraphicsGpuData> implements Instruct
     public batched: boolean;
 
     private _context: GraphicsContext;
-    private readonly _ownedContext: GraphicsContext;
+    protected readonly _ownedContext: GraphicsContext;
 
     /**
      * Creates a new Graphics object.
@@ -245,15 +245,21 @@ export class Graphics extends ViewContainer<GraphicsGpuData> implements Instruct
 
     /**
      * Destroys this graphics renderable and optionally its context.
-     * @param options - Options parameter. A boolean will act as if all options
      *
-     * If the context was created by this graphics and `destroy(false)` or `destroy()` is called
-     * then the context will still be destroyed.
+     * A context created by this graphics is destroyed by default, even if options such as
+     * `{ children: true }` are passed. Pass `{ context: false }` to preserve it.
      *
-     * If you want to explicitly not destroy this context that this graphics created,
-     * then you should pass destroy({ context: false })
+     * When the context is destroyed, `texture: true` also destroys the current fill and
+     * stroke textures, even if `context` is omitted. This applies when those options are
+     * passed down by a parent's `destroy({ children: true, texture: true })`.
+     * A plain `Texture` keeps its source unless `textureSource: true` is also passed.
+     * A `FillGradient` or `FillPattern` is always destroyed together with its source.
+     * Leave `texture` unset to keep shared fills alive.
      *
-     * If the context was passed in as an argument to the constructor then it will not be destroyed
+     * An externally supplied context is only destroyed by `destroy(true)` or
+     * `destroy({ context: true })`.
+     * @param options - Options parameter. `true` acts as if all options have been set to `true`,
+     *  including `texture` and `textureSource`. `false` behaves like `destroy()`
      * @example
      * ```ts
      * // Destroy the graphics and its context
@@ -264,13 +270,15 @@ export class Graphics extends ViewContainer<GraphicsGpuData> implements Instruct
      */
     public override destroy(options?: DestroyOptions): void
     {
-        if (this._ownedContext && !options)
-        {
-            this._ownedContext.destroy(options);
-        }
-        else if (options === true || (options as ContextDestroyOptions)?.context === true)
+        const destroyContext = typeof options === 'object' ? options?.context : undefined;
+
+        if (options === true || destroyContext === true)
         {
             this._context.destroy(options);
+        }
+        else if (destroyContext !== false)
+        {
+            this._ownedContext?.destroy(options);
         }
 
         this._context?.off('update', this.onViewUpdate, this);

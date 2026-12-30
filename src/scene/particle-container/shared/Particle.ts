@@ -1,7 +1,6 @@
 import { Color } from '../../../color/Color';
 import { Texture } from '../../../rendering/renderers/shared/texture/Texture';
 import { bgr2rgb } from '../../container/container-mixins/getGlobalMixin';
-import { assignWithIgnore } from '../../container/utils/assignWithIgnore';
 
 import type { ColorSource } from '../../../color/Color';
 
@@ -146,7 +145,7 @@ export type ParticleOptions = Omit<Partial<IParticle>, 'color'> & {
  *   scaleX: 0.5,
  *   scaleY: 0.5,
  *   rotation: Math.PI / 2,
- *   color: 0xff0000,
+ *   tint: 0xff0000,
  * });
  * ```
  * @category scene
@@ -295,17 +294,20 @@ export class Particle implements IParticle
 
     constructor(options: Texture | ParticleOptions)
     {
-        if (options instanceof Texture)
-        {
-            this.texture = options;
-            assignWithIgnore(this, Particle.defaultOptions, {});
-        }
-        else
-        {
-            const combined = { ...Particle.defaultOptions, ...options };
+        const defaults = Particle.defaultOptions;
+        const isTexture = options instanceof Texture;
+        const opts = isTexture ? defaults : (options ?? defaults);
 
-            assignWithIgnore(this, combined, {});
-        }
+        this.texture = isTexture ? options : (opts.texture ?? defaults.texture);
+        this.anchorX = opts.anchorX ?? defaults.anchorX;
+        this.anchorY = opts.anchorY ?? defaults.anchorY;
+        this.x = opts.x ?? defaults.x;
+        this.y = opts.y ?? defaults.y;
+        this.scaleX = opts.scaleX ?? defaults.scaleX;
+        this.scaleY = opts.scaleY ?? defaults.scaleY;
+        this.rotation = opts.rotation ?? defaults.rotation;
+        this.tint = opts.tint ?? defaults.tint;
+        this.alpha = opts.alpha ?? defaults.alpha;
     }
 
     /**
@@ -391,7 +393,10 @@ export class Particle implements IParticle
 
     set tint(value: ColorSource)
     {
-        this._tint = Color.shared.setValue(value ?? 0xFFFFFF).toBgrNumber();
+        // Same fast path as Container.tint: a plain 0xRRGGBB number skips Color normalisation.
+        this._tint = typeof value === 'number'
+            ? bgr2rgb(value)
+            : Color.shared.setValue(value ?? 0xFFFFFF).toBgrNumber();
 
         this._updateColor();
     }

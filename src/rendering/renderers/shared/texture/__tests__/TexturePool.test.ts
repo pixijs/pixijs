@@ -484,6 +484,19 @@ describe('TexturePool', () =>
             expect(texture.source.height).toBe(360);
         });
 
+        it('should fit a request at another resolution to the screen at that resolution', () =>
+        {
+            pool.setScreenSize(1, 1179, 2556, 3);
+
+            const fullScreen = pool.getOptimalTexture({ width: 393, height: 852 });
+            const partial = pool.getOptimalTexture({ width: 200, height: 852 });
+            const physical = pool.getOptimalTexture({ width: 393, height: 852, resolution: 3 });
+
+            expect([fullScreen.source.pixelWidth, fullScreen.source.pixelHeight]).toEqual([393, 852]);
+            expect([partial.source.pixelWidth, partial.source.pixelHeight]).toEqual([256, 852]);
+            expect([physical.source.pixelWidth, physical.source.pixelHeight]).toEqual([1179, 2556]);
+        });
+
         it('should keep capped and power-of-two requests in separate buckets', () =>
         {
             pool.setScreenSize(1, 1280, 720);
@@ -648,6 +661,82 @@ describe('TexturePool', () =>
         });
     });
 
+    describe('Evict Event', () =>
+    {
+        it('should emit evict before destroying the textures a screen change drops', () =>
+        {
+            pool.setScreenSize(1, 1280, 720);
+
+            const texture = pool.getOptimalTexture({ width: 1280, height: 720 });
+            const destroyedAtEvict: boolean[] = [];
+
+            pool.returnTexture(texture);
+            pool.on('evict', () => destroyedAtEvict.push(texture.destroyed));
+            pool.setScreenSize(1, 800, 600);
+
+            expect(destroyedAtEvict).toEqual([false]);
+            expect(texture.destroyed).toBe(true);
+        });
+
+        it('should emit evict before a clear destroys the idle textures', () =>
+        {
+            const texture = pool.getOptimalTexture({ width: 64, height: 64 });
+            const destroyedAtEvict: boolean[] = [];
+
+            pool.returnTexture(texture);
+            pool.on('evict', () => destroyedAtEvict.push(texture.destroyed));
+            pool.clear();
+
+            expect(destroyedAtEvict).toEqual([false]);
+            expect(texture.destroyed).toBe(true);
+        });
+
+        it('should emit evict before destroying a texture returned to a pruned bucket', () =>
+        {
+            pool.setScreenSize(1, 1280, 720);
+
+            const texture = pool.getOptimalTexture({ width: 1280, height: 720 });
+            const destroyedAtEvict: boolean[] = [];
+
+            pool.setScreenSize(1, 800, 600);
+            pool.on('evict', () => destroyedAtEvict.push(texture.destroyed));
+            pool.returnTexture(texture);
+
+            expect(destroyedAtEvict).toEqual([false]);
+            expect(texture.destroyed).toBe(true);
+        });
+
+        it('should not emit evict for a clear that keeps the textures alive', () =>
+        {
+            const texture = pool.getOptimalTexture({ width: 64, height: 64 });
+            const onEvict = jest.fn();
+
+            pool.returnTexture(texture);
+            pool.on('evict', onEvict);
+            pool.clear(false);
+
+            expect(onEvict).not.toHaveBeenCalled();
+
+            texture.destroy(true);
+        });
+
+        it('should not emit evict when the dropped bucket holds no idle textures', () =>
+        {
+            pool.setScreenSize(1, 1280, 720);
+
+            const inUse = pool.getOptimalTexture({ width: 1280, height: 720 });
+            const onEvict = jest.fn();
+
+            pool.on('evict', onEvict);
+            pool.setScreenSize(1, 800, 600);
+
+            expect(onEvict).not.toHaveBeenCalled();
+            expect(inUse.destroyed).toBe(false);
+
+            inUse.destroy(true);
+        });
+    });
+
     describe('Style Reset', () =>
     {
         it('should put the pool style back when a texture is returned with resetStyle', () =>
@@ -779,6 +868,50 @@ describe('TexturePool', () =>
             pool.enableFullScreen = true;
 
             expect(pool.enableFullScreen).toBe(true);
+        });
+    });
+
+    describe('Aligned Textures', () =>
+    {
+        it('should cover the same area as the other texture at its own resolution', () =>
+        {
+            const input = pool.getOptimalTexture({ width: 100, height: 60 });
+            const aligned = pool.getAlignedTexture(input, 3);
+
+            expect(aligned.source.pixelWidth).toBe(384);
+            expect(aligned.source.pixelHeight).toBe(192);
+            expect(aligned.source.width).toBe(input.source.width);
+            expect(aligned.source.height).toBe(input.source.height);
+            expect(aligned.frame.width).toBe(100);
+            expect(aligned.frame.height).toBe(60);
+        });
+
+        it('should round up a size that does not scale to whole pixels', () =>
+        {
+            pool.setScreenSize(1, 375, 667);
+
+            const input = pool.getOptimalTexture({ width: 375, height: 100 });
+            const aligned = pool.getAlignedTexture(input, 0.5);
+
+            expect(input.source.pixelWidth).toBe(375);
+            expect(aligned.source.pixelWidth).toBe(188);
+            expect(aligned.source.pixelHeight).toBe(64);
+        });
+
+        it('should share a bucket with optimal textures of the same backing size', () =>
+        {
+            const input = pool.getOptimalTexture({ width: 100, height: 60, resolution: 2 });
+            const optimal = pool.getOptimalTexture({ width: 100, height: 60, resolution: 2 });
+
+            pool.returnTexture(optimal);
+
+            const aligned = pool.getAlignedTexture(input, 2);
+
+            expect(aligned).toBe(optimal);
+
+            pool.returnTexture(aligned);
+
+            expect(pool.getAlignedTexture(input, 2)).toBe(aligned);
         });
     });
 

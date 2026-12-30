@@ -11,6 +11,7 @@ import type { Shader } from '../shared/shader/Shader';
 import type { UniformGroup } from '../shared/shader/UniformGroup';
 import type { State } from '../shared/state/State';
 import type { System } from '../shared/system/System';
+import type { GpuBindGroupEntry } from './BindGroupSystem';
 import type { GPU } from './GpuDeviceSystem';
 import type { GpuRenderTarget } from './renderTarget/GpuRenderTarget';
 import type { BindGroup } from './shader/BindGroup';
@@ -21,7 +22,7 @@ interface BoundBindGroupSlot
 {
     bindGroup: BindGroup;
     program: GpuProgram;
-    key: string;
+    entry: GpuBindGroupEntry;
 }
 
 /**
@@ -54,7 +55,7 @@ export class GpuEncoderSystem implements System
 
     private _gpu: GPU;
     /**
-     * Per-slot cache of the last (bindGroup, program, resource-key) bound to that
+     * Per-slot cache of the last (bindGroup, program, cache entry) bound to that
      * group index. All three prongs must match for the encoder to skip rebinding —
      * see {@link setBindGroup}. Slots are allocated once in the constructor and
      * mutated in place to avoid per-call allocation on the hot path.
@@ -87,7 +88,7 @@ export class GpuEncoderSystem implements System
 
         for (let i = 0; i < 16; i++)
         {
-            this._boundBindGroup[i] = { bindGroup: null, program: null, key: null };
+            this._boundBindGroup[i] = { bindGroup: null, program: null, entry: null };
         }
     }
 
@@ -325,9 +326,7 @@ export class GpuEncoderSystem implements System
 
         this._boundIndexBuffer = buffer;
 
-        const indexFormat = buffer.data.BYTES_PER_ELEMENT === 2 ? 'uint16' : 'uint32';
-
-        this.renderPassEncoder.setIndexBuffer(this._renderer.buffer.updateBuffer(buffer), indexFormat);
+        this.renderPassEncoder.setIndexBuffer(this._renderer.buffer.updateBuffer(buffer), buffer.indexFormat);
     }
 
     public resetBindGroup(index: number)
@@ -336,28 +335,31 @@ export class GpuEncoderSystem implements System
 
         slot.bindGroup = null;
         slot.program = null;
-        slot.key = null;
+        slot.entry = null;
     }
 
     public setBindGroup(index: number, bindGroup: BindGroup, program: GpuProgram)
     {
         // The cached GPUBindGroup is only valid when the JS BindGroup, the program
-        // (its layout key), and the BindGroup's resource set (its _key) are all unchanged.
+        // (its layout key), and the BindGroup's resource set are all unchanged.
         // BindGroupSystem interns one GPUBindGroup per (bindGroup, program, groupIndex),
-        // so if any prong differs we must re-resolve and rebind.
+        // so if any prong differs we must re-resolve and rebind. A group drops its entry
+        // whenever a resource in it changes or a binding moves to a resource with a different
+        // id, so the entry stands for the resource set.
         const slot = this._boundBindGroup[index];
 
         if (slot.bindGroup === bindGroup
             && slot.program === program
-            && slot.key === bindGroup._key) return;
+            && slot.entry === bindGroup._gpuEntry) return;
 
         slot.bindGroup = bindGroup;
         slot.program = program;
-        slot.key = bindGroup._key;
 
         bindGroup._touch(this._renderer.gc.now);
 
         const gpuBindGroup = this._renderer.bindGroup.getBindGroup(bindGroup, program, index);
+
+        slot.entry = bindGroup._gpuEntry;
 
         this.renderPassEncoder.setBindGroup(index, gpuBindGroup);
     }
@@ -410,19 +412,14 @@ export class GpuEncoderSystem implements System
     private _syncBindGroup(bindGroup: BindGroup)
     {
         const resources = bindGroup.resources;
-        const keys = bindGroup._resourceKeys;
+        // only the uniform groups need syncing, and most groups (textures, samplers, buffers) hold none
+        const keys = bindGroup._syncKeys;
 
         for (let i = 0; i < keys.length; i++)
         {
-            const resource = resources[keys[i]];
+            const resource = resources[keys[i]] as UniformGroup;
 
-            // a destroyed buffer-like resource leaves a null slot (see BindGroup.onResourceChange)
-            if (!resource) continue;
-
-            if ((resource as UniformGroup).isUniformGroup)
-            {
-                this._renderer.ubo.updateUniformGroup(resource as UniformGroup);
-            }
+            if (resource) this._renderer.ubo.updateUniformGroup(resource);
         }
     }
 
@@ -436,20 +433,28 @@ export class GpuEncoderSystem implements System
         baseVertex?: number;
         instanceCount?: number;
         skipSync?: boolean;
+        /**
+         * If true, leaves the bind groups as they are: the caller has set every group the shader reads
+         * with {@link GpuEncoderSystem#setBindGroup} and uploaded their uniform groups. Lets a run of draws
+         * that share groups bind them once.
+         */
+        skipBindGroups?: boolean;
         firstInstance?: number;
     })
     {
-        const { geometry, shader, state, topology, size, start, baseVertex, instanceCount, skipSync, firstInstance }
-            = options;
+        const {
+            geometry, shader, state, topology, size, start, baseVertex, instanceCount, skipSync, skipBindGroups,
+            firstInstance,
+        } = options;
 
         this.setPipelineFromGeometryProgramAndState(geometry, shader.gpuProgram, state, topology, shader._overrides);
         this.setGeometry(geometry, shader.gpuProgram);
-        this._setShaderBindGroups(shader, skipSync);
+        if (!skipBindGroups) this._setShaderBindGroups(shader, skipSync);
 
         if (geometry.indexBuffer)
         {
             this.renderPassEncoder.drawIndexed(
-                size || geometry.indexCount || geometry.indexBuffer.data.length,
+                size || geometry.indexCount || geometry.indexBuffer._indexLength,
                 instanceCount ?? geometry.instanceCount,
                 start || 0,
                 baseVertex || 0,
@@ -477,6 +482,7 @@ export class GpuEncoderSystem implements System
      * @param options.state - Optional render state (blending, depth, etc.).
      * @param options.topology - Optional primitive topology override.
      * @param options.skipSync - If true, skips syncing uniform groups to their GPU buffers.
+     * @param options.skipBindGroups - If true, leaves the bind groups as they are, as in {@link GpuEncoderSystem#draw}.
      * @param options.indirectBuffer - The GPU buffer containing the indirect draw parameters.
      * @param options.indirectOffset - Byte offset into the indirect buffer.
      */
@@ -486,15 +492,16 @@ export class GpuEncoderSystem implements System
         state?: State;
         topology?: Topology;
         skipSync?: boolean;
+        skipBindGroups?: boolean;
         indirectBuffer: GPUBuffer;
         indirectOffset: number;
     })
     {
-        const { geometry, shader, state, topology, skipSync, indirectBuffer, indirectOffset } = options;
+        const { geometry, shader, state, topology, skipSync, skipBindGroups, indirectBuffer, indirectOffset } = options;
 
         this.setPipelineFromGeometryProgramAndState(geometry, shader.gpuProgram, state, topology, shader._overrides);
         this.setGeometry(geometry, shader.gpuProgram);
-        this._setShaderBindGroups(shader, skipSync);
+        if (!skipBindGroups) this._setShaderBindGroups(shader, skipSync);
 
         if (geometry.indexBuffer)
         {
@@ -535,7 +542,7 @@ export class GpuEncoderSystem implements System
 
             slot.bindGroup = null;
             slot.program = null;
-            slot.key = null;
+            slot.entry = null;
             this._boundVertexBuffer[i] = null;
         }
 

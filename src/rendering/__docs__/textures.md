@@ -93,6 +93,8 @@ PixiJS supports multiple `TextureSource` types depending on the input data:
 
 `HTMLSource` and `ElementImageSource` are experimental and only register when you import `pixi.js/html-source`. See the [HTML Source guide](../../html-source/__docs__/html-source.md).
 
+A 2D `BufferImageSource` defaults to `alphaMode: 'premultiply-alpha-on-upload'` unless its format is an integer one. WebGL then multiplies each texel's red, green and blue by its alpha as it uploads; WebGPU uploads the bytes unchanged. So texels with alpha other than 1 differ: straight color draws brighter on WebGPU, and a data texel such as `[3, 7, 11, 0]` reaches a WebGL shader as zeros. PixiJS accepts this mismatch rather than slow those uploads on WebGPU. Set `alphaMode` to describe your bytes and both renderers match: `'no-premultiply-alpha'` for data, and `'premultiplied-alpha'` for color whose red, green and blue are already multiplied by alpha. Premultiply straight color yourself before you upload it, so scaled and faded objects blend correctly.
+
 ### Updating part of a buffer texture
 
 A `BufferImageSource` holds texels in row-major order, so texel `i` sits at `x = i % width`, `y = floor(i / width)`. After changing the data, call `update(start, end)` with the texel range you changed to upload only that part. `end` is exclusive, like `TypedArray.subarray`. With no arguments, `update()` uploads the whole texture.
@@ -105,7 +107,7 @@ data.fill(1, 100 * 4, 116 * 4); // change texels 100 to 115
 source.update(100, 116); // upload only those 16 texels
 ```
 
-The upload happens during the `update` call on every renderer that already holds the texture. The range applies to that call only, so if you change several parts of the buffer in a frame, track the lowest and highest changed texel yourself and call `update` once with that span. Each call has a fixed cost on top of the bytes it moves, which reaches tens of microseconds on some mobile GPUs. One span usually beats many small calls. Partial uploads assume the buffer holds exactly `width * height` texels. A 3D texture (`depth`) or 2D array (`arrayLayerCount`) always uploads whole, so call `update()` with no range.
+The upload happens during the `update` call on every renderer that already holds the texture. The range applies to that call only, so if you change several parts of the buffer in a frame, track the lowest and highest changed texel yourself and call `update` once with that span. Each call has a fixed cost on top of the bytes it moves, which reaches tens of microseconds on some mobile GPUs. One span usually beats many small calls. Partial uploads assume the buffer holds exactly `width * height * depthOrArrayLayers` texels. In a 3D texture (`depth`) or 2D array (`arrayLayerCount`), the range runs on through the slices or layers, so layer `z` covers texels `z * width * height` to `(z + 1) * width * height`, and `update(z * width * height, (z + 1) * width * height)` uploads only that layer. When the changed layers of a 2D array aren't adjacent, call `update` once for each, because one span also uploads every layer between them. With `autoGenerateMipmaps`, each call rebuilds the mipmaps of every layer, so keep to one span.
 
 ### 3D and array textures (advanced)
 
@@ -200,7 +202,7 @@ const scratch = TexturePool.getOptimalTexture({
 TexturePool.returnTexture(scratch);
 ```
 
-`width` and `height` are the minimum frame size. `resolution`, `antialias`, `autoGenerateMipmaps`, `format`, and `scaleMode` are optional, and each combination keeps its own bucket. Each axis of the backing texture is rounded up to the next power of two or the renderer's screen size, whichever is smaller, so a full-screen request on a 1170x2532 phone gets a 1170x2532 texture instead of 2048x4096. `getOptimalSize(width, height, resolution)` reports the backing size without taking a texture, and `getSameSizeTexture(texture)` matches an existing one.
+`width` and `height` are the minimum frame size. `resolution`, `antialias`, `autoGenerateMipmaps`, `format`, and `scaleMode` are optional, and each combination keeps its own bucket. Each axis of the backing texture is rounded up to the next power of two or the renderer's screen size, whichever is smaller, so a full-screen request on a 1170x2532 phone gets a 1170x2532 texture instead of 2048x4096. A request at a resolution other than the screen's is fitted to the screen at that resolution, so on that phone at 3x a full-screen request at resolution 1 gets 390x844 instead of 512x1024. `getOptimalSize(width, height, resolution)` reports the backing size without taking a texture, and `getSameSizeTexture(texture)` matches an existing one.
 
 The positional `getOptimalTexture(width, height, resolution, antialias)` form and the `enableFullScreen` and `textureStyle` properties are deprecated since 8.21.0.
 

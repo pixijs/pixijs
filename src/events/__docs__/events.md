@@ -29,7 +29,7 @@ The `eventMode` property controls how an object interacts with the event system:
 | Mode | Description |
 | --- | --- |
 | `none` | Ignores all interaction events, including on children. Optimized for non-interactive elements. |
-| `passive` | _(default)_ Does not respond to clicks/taps itself. Interactive children still receive events. |
+| `passive` | _(default)_ Does not emit events itself. Interactive children still receive events. Under an interactive ancestor it can be hit tested and block objects behind it. |
 | `auto` | Becomes clickable only when a parent is interactive. Does not emit events on its own. |
 | `static` | Emits events and is hit tested. Use for stationary interactive elements like buttons. |
 | `dynamic` | Same as `static`, but also checks for pointer overlap every frame (via the ticker), even when the pointer isn't moving. Use for objects that move or animate under a stationary cursor. |
@@ -148,6 +148,7 @@ container.addEventListener('pointerdown', (event) => {
 When an input event fires, PixiJS walks the display tree to find the top-most interactive element under the pointer:
 
 - If `eventMode` is `'none'`, the element and its children are skipped entirely.
+- A passive overlay can block objects behind it under a static or dynamic ancestor. Set the overlay's `eventMode` to `'none'` to let events through. This also disables interaction on its children.
 - If `interactiveChildren` is `false` on a container, its children are skipped.
 - If a `hitArea` is set, it overrides bounds-based hit testing.
 - Objects that are not visible, not renderable, or not measurable are skipped.
@@ -209,6 +210,8 @@ sprite.onclick = (event) => {
     console.log('Clicked!', event.detail);
 };
 ```
+
+A property handler runs once per event, at the target or while the event bubbles through its object, before that object's other listeners in the same phase. It never runs in the capture phase. To handle an event on a parent before its children, add a capture listener, such as `parent.on('pointerdowncapture', fn)`.
 
 ## Checking interactivity
 

@@ -187,6 +187,20 @@ describe('PrepareSystem', () =>
                 expect(prepare.getQueue()).toHaveLength(0);
             });
         });
+
+        it('should finish uploading when a queued graphics is destroyed', async () =>
+        {
+            const container = new Container();
+
+            container.addChild(new Graphics().rect(0, 0, 10, 10).fill('red'));
+
+            const upload = prepare.upload([container, new TextureSource()]);
+
+            container.destroy({ children: true });
+            await upload;
+
+            expect(prepare.getQueue()).toHaveLength(0);
+        });
     });
 
     it('should not throw when destroying prepared but not rendered text', async () =>

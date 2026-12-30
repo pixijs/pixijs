@@ -180,6 +180,12 @@ export class FilterSystem implements System
         this.renderer = renderer;
     }
 
+    /** @internal */
+    public init(): void
+    {
+        TexturePool.on('evict', this._unbindPassTextures, this);
+    }
+
     /**
      * The back texture of the currently active filter. Requires the filter to have `blendRequired` set to true.
      * @readonly
@@ -339,6 +345,10 @@ export class FilterSystem implements System
         // set on our globalUniform Bind Group
         this._applyFiltersToTexture(filterData, true);
 
+        // swap out the caller's input texture now, or the filter group keeps it alive until the next
+        // filter pass or pool evict
+        this._unbindPassTextures();
+
         const outputTexture = filterData.outputRenderSurface as Texture;
 
         outputTexture.source.alphaMode = 'premultiplied-alpha';
@@ -387,13 +397,33 @@ export class FilterSystem implements System
      */
     public getBackTexture(lastRenderSurface: RenderTarget, bounds: Bounds, previousBounds?: Bounds)
     {
-        const backgroundResolution = lastRenderSurface.colorTexture.source._resolution;
-
+        // WebGPU only copies between matching formats, and the surface needn't be in the pool's default
+        const { _resolution: resolution, format } = lastRenderSurface.colorTexture.source;
         const backTexture = TexturePool.getOptimalTexture({
             width: bounds.width,
             height: bounds.height,
-            resolution: backgroundResolution,
+            resolution,
+            format,
         });
+
+        return this._copyBackTexture(lastRenderSurface, backTexture, bounds, previousBounds);
+    }
+
+    /**
+     * Copies an area of a render surface into a texture at the resolution of the surface.
+     * @param lastRenderSurface - The render surface to copy from.
+     * @param backTexture - The texture to copy to.
+     * @param bounds - The bounds of the area to copy.
+     * @param previousBounds - The previous bounds to use for offsetting the copy.
+     */
+    private _copyBackTexture(
+        lastRenderSurface: RenderTarget,
+        backTexture: Texture,
+        bounds: Bounds,
+        previousBounds?: Bounds
+    ): Texture
+    {
+        const backgroundResolution = backTexture.source._resolution;
 
         let x = bounds.minX;
         let y = bounds.minY;
@@ -404,11 +434,15 @@ export class FilterSystem implements System
             y -= previousBounds.minY;
         }
 
-        x = Math.floor(x * backgroundResolution);
-        y = Math.floor(y * backgroundResolution);
+        // bounds snapped to a fractional resolution can scale to a hair under a whole pixel,
+        // which must not start the copy a pixel early
+        x = Math.floor((x * backgroundResolution) + 1e-6);
+        y = Math.floor((y * backgroundResolution) + 1e-6);
 
-        const width = Math.ceil(bounds.width * backgroundResolution);
-        const height = Math.ceil(bounds.height * backgroundResolution);
+        // bounds snapped to a fractional resolution can scale to a hair over a whole pixel,
+        // which must not ask for more than the texture holds
+        const width = Math.min(Math.ceil(bounds.width * backgroundResolution), backTexture.source.pixelWidth);
+        const height = Math.min(Math.ceil(bounds.height * backgroundResolution), backTexture.source.pixelHeight);
 
         this.renderer.renderTarget.copyToTexture(
             lastRenderSurface,
@@ -509,6 +543,23 @@ export class FilterSystem implements System
     {
         this._passthroughFilter?.destroy(true);
         (this._passthroughFilter as null) = null;
+        TexturePool.off('evict', this._unbindPassTextures, this);
+        this._globalFilterBindGroup.destroy();
+    }
+
+    /**
+     * Swaps the last pass's textures in the filter bind group for the empty texture, before the texture pool
+     * destroys idle textures and after `generateFilteredTexture`, whose input is the caller's. The group's
+     * slots are unwatched (see `_setupBindGroupsAndRender`), so nothing would clear a destroyed texture out of
+     * them until the next pass sets them again.
+     */
+    private _unbindPassTextures(): void
+    {
+        const bindGroup = this._globalFilterBindGroup;
+
+        bindGroup.setResourceUnwatched(Texture.EMPTY.source, 1);
+        bindGroup.setResourceUnwatched(Texture.EMPTY.source.style, 2);
+        bindGroup.setResourceUnwatched(Texture.EMPTY.source, 3);
     }
 
     private _getPassthroughFilter(): Filter
@@ -532,18 +583,21 @@ export class FilterSystem implements System
             const batchUniforms = (renderer as WebGPURenderer).renderPipes.uniformBatch
                 .getUboResource(this._filterGlobalUniforms);
 
-            this._globalFilterBindGroup.setResource(batchUniforms, 0);
+            this._globalFilterBindGroup.setResourceUnwatched(batchUniforms, 0);
         }
         else
         {
-            this._globalFilterBindGroup.setResource(this._filterGlobalUniforms, 0);
+            this._globalFilterBindGroup.setResourceUnwatched(this._filterGlobalUniforms, 0);
         }
 
         // now lets update the output texture...
 
         // set bind group..
-        this._globalFilterBindGroup.setResource(input.source, 1);
-        this._globalFilterBindGroup.setResource(input.source.style, 2);
+        // Every slot of this group is set again before each pass draws with it (3, the back texture,
+        // in _applyFiltersToTexture), and the pass textures are swapped out before the pool destroys
+        // them, so no slot needs a change listener: adding and removing one on every pass is garbage.
+        this._globalFilterBindGroup.setResourceUnwatched(input.source, 1);
+        this._globalFilterBindGroup.setResourceUnwatched(input.source.style, 2);
 
         filter.groups[0] = this._globalFilterBindGroup;
 
@@ -602,7 +656,22 @@ export class FilterSystem implements System
             // if we don't do this, we won't be able to copy pixels for the background
             const renderTarget = renderer.renderTarget.getRenderTarget(filterData.outputRenderSurface);
 
-            filterData.backTexture = this.getBackTexture(renderTarget, bounds, previousFilterData?.bounds);
+            // the copy is at the resolution of the surface, not the filter, so its texture is sized to cover
+            // the same area as the input, and a shader can sample both with the same coordinates.
+            // It's in the surface's format too, as WebGPU only copies between matching formats
+            const surfaceSource = renderTarget.colorTexture.source;
+            const backTexture = TexturePool.getAlignedTexture(
+                filterData.inputTexture,
+                surfaceSource._resolution,
+                surfaceSource.format,
+            );
+
+            filterData.backTexture = this._copyBackTexture(
+                renderTarget,
+                backTexture,
+                bounds,
+                previousFilterData?.bounds
+            );
         }
 
         renderer.renderTarget.bind({ target: filterData.inputTexture, clear: true });
@@ -787,8 +856,8 @@ export class FilterSystem implements System
         // this will batch the shader uniform data and give us a buffer resource we can
         // set on our globalUniform Bind Group
         // update the resources on the bind group...
-        this._globalFilterBindGroup.setResource(inputTexture.source.style, 2);
-        this._globalFilterBindGroup.setResource(filterData.backTexture.source, 3);
+        this._globalFilterBindGroup.setResourceUnwatched(inputTexture.source.style, 2);
+        this._globalFilterBindGroup.setResourceUnwatched(filterData.backTexture.source, 3);
 
         if (firstEnabled === lastEnabled)
         {

@@ -1,7 +1,10 @@
 import { EventBoundary } from '../EventBoundary';
 import { FederatedPointerEvent } from '../FederatedPointerEvent';
 import { getApp } from '@test-utils';
+import { Rectangle } from '~/maths';
 import { Container, Graphics } from '~/scene';
+
+import type { Point } from '~/maths';
 
 function graphicsWithRect(x: number, y: number, width: number, height: number)
 {
@@ -366,6 +369,90 @@ describe('EventBoundary', () =>
         expect(toOverSpy).toHaveBeenCalledOnce();
     });
 
+    it('should notify each interactive ancestor of the hit target once per global move event', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const container = stage.addChild(new Container());
+        const target = container.addChild(graphicsWithRect(0, 0, 100, 100));
+        const other = stage.addChild(graphicsWithRect(200, 0, 100, 100));
+
+        stage.eventMode = 'static';
+        container.eventMode = 'static';
+        target.eventMode = 'static';
+        other.eventMode = 'static';
+
+        const calls: string[] = [];
+        const objects = { stage, container, target, other };
+
+        for (const [name, obj] of Object.entries(objects))
+        {
+            obj.addEventListener('globalpointermove', () => calls.push(`${name}:globalpointermove`));
+            obj.onglobalmousemove = () => calls.push(`${name}.on:globalmousemove`);
+        }
+
+        const move = new FederatedPointerEvent(boundary);
+
+        move.pointerId = 1;
+        move.pointerType = 'mouse';
+        move.type = 'pointermove';
+        move.global.set(50, 50);
+
+        boundary.mapEvent(move);
+
+        expect(calls.filter((c) => c.startsWith('container'))).toEqual([
+            'container:globalpointermove',
+            'container.on:globalmousemove',
+        ]);
+        expect(calls.filter((c) => c.startsWith('stage'))).toEqual([
+            'stage:globalpointermove',
+            'stage.on:globalmousemove',
+        ]);
+        expect(calls.filter((c) => c.startsWith('target'))).toEqual([
+            'target:globalpointermove',
+            'target.on:globalmousemove',
+        ]);
+        expect(calls.filter((c) => c.startsWith('other'))).toEqual([
+            'other:globalpointermove',
+            'other.on:globalmousemove',
+        ]);
+        expect(calls).toHaveLength(8);
+    });
+
+    it('should prune a parent once per move hit test, not once per child', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const a = stage.addChild(graphicsWithRect(0, 0, 100, 100));
+        const b = stage.addChild(graphicsWithRect(0, 0, 100, 100));
+        const c = stage.addChild(graphicsWithRect(0, 0, 100, 100));
+
+        stage.eventMode = 'static';
+        stage.hitArea = new Rectangle(0, 0, 10, 10);
+        a.eventMode = 'static';
+        b.eventMode = 'static';
+        c.eventMode = 'static';
+
+        const pruneFn = boundary['hitPruneFn'];
+        let stagePruneCalls = 0;
+
+        boundary['hitPruneFn'] = (container: Container, location: Point) =>
+        {
+            if (container === stage) stagePruneCalls++;
+
+            return pruneFn(container, location);
+        };
+
+        boundary['_isPointerMoveEvent'] = true;
+
+        // the point is over every child but outside the stage's hitArea, so nothing is hit
+        expect(boundary.hitTest(50, 50)).toBeFalsy();
+        // children are still collected for global move events, each once
+        expect(boundary['_allInteractiveElements']).toEqual([c, b, a, stage]);
+        // once for the children, once for the stage's own hit test
+        expect(stagePruneCalls).toBe(2);
+    });
+
     it('should only call listener once when using .once() to register listener', () =>
     {
         const stage = new Container();
@@ -448,6 +535,117 @@ describe('EventBoundary', () =>
         expect(eventSpy2).toHaveBeenCalledOnce();
         expect(eventSpy3).toHaveBeenCalledOnce();
         expect(eventSpy4).toHaveBeenCalledOnce();
+    });
+
+    it('should call a property handler once per event, after the handlers of its descendants', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const parent = stage.addChild(new Container());
+        const child = parent.addChild(graphicsWithRect(0, 0, 100, 100));
+        const calls: string[] = [];
+
+        parent.eventMode = 'static';
+        child.eventMode = 'static';
+
+        parent.onpointerdown = () => { calls.push('parent'); };
+        child.onpointerdown = () => { calls.push('child'); };
+
+        const event = new FederatedPointerEvent(boundary);
+
+        event.target = child;
+        event.global.set(50, 50);
+        event.type = 'pointerdown';
+
+        boundary.dispatchEvent(event);
+
+        expect(calls).toEqual(['child', 'parent']);
+    });
+
+    it('should not call an ancestor property handler after a descendant stops propagation', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const child = stage.addChild(graphicsWithRect(0, 0, 100, 100));
+        const stageHandler = jest.fn();
+
+        stage.eventMode = 'static';
+        child.eventMode = 'static';
+
+        stage.onpointerdown = stageHandler;
+        child.onpointerdown = (e) => { e.stopPropagation(); };
+
+        const event = new FederatedPointerEvent(boundary);
+
+        event.target = child;
+        event.global.set(50, 50);
+        event.type = 'pointerdown';
+
+        boundary.dispatchEvent(event);
+
+        expect(stageHandler).not.toHaveBeenCalled();
+    });
+
+    it('should notify the capture phase through notifyTarget', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const child = stage.addChild(graphicsWithRect(0, 0, 100, 100));
+        const phases: number[] = [];
+
+        boundary['notifyTarget'] = (e) =>
+        {
+            phases.push(e.eventPhase);
+        };
+
+        stage.eventMode = 'static';
+        child.eventMode = 'static';
+
+        const event = new FederatedPointerEvent(boundary);
+
+        event.target = child;
+        event.global.set(50, 50);
+        event.type = 'pointerdown';
+
+        boundary.dispatchEvent(event);
+
+        expect(phases).toEqual([event.CAPTURING_PHASE, event.AT_TARGET, event.BUBBLING_PHASE]);
+    });
+
+    it('should call a pointerupoutside property handler after a capture listener stops the pointerup', () =>
+    {
+        const stage = new Container();
+        const boundary = new EventBoundary(stage);
+        const container = stage.addChild(new Container());
+        const pressed = container.addChild(graphicsWithRect(0, 0, 100, 100));
+        const released = stage.addChild(graphicsWithRect(100, 0, 100, 100));
+        const handlerSpy = jest.fn();
+
+        stage.eventMode = 'static';
+        container.eventMode = 'static';
+        pressed.eventMode = 'static';
+        released.eventMode = 'static';
+
+        stage.addEventListener('pointerup', (e) => e.stopPropagation(), true);
+        container.onpointerupoutside = handlerSpy;
+
+        const on = new FederatedPointerEvent(boundary);
+        const off = new FederatedPointerEvent(boundary);
+
+        on.pointerId = 1;
+        on.button = 1;
+        on.type = 'pointerdown';
+        on.global.set(50, 50);
+
+        off.pointerId = 1;
+        off.button = 1;
+        off.type = 'pointerup';
+        off.global.set(150, 50);
+
+        boundary.mapEvent(on);
+        boundary.mapEvent(off);
+
+        expect(handlerSpy).toHaveBeenCalledOnce();
     });
 
     it('should not call any event listeners if root is not interactive', () =>

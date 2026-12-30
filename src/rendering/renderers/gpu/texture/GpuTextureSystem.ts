@@ -4,7 +4,9 @@ import { type GPUData } from '../../../../scene/view/ViewContainer';
 import { GCManagedHash } from '../../../../utils/data/GCManagedHash';
 import { UniformGroup } from '../../shared/shader/UniformGroup';
 import { CanvasPool } from '../../shared/texture/CanvasPool';
+import { canvasAllowedFormats } from '../renderTarget/GpuRenderTargetAdaptor';
 import { BindGroup } from '../shader/BindGroup';
+import { GpuMsaaTexture } from './GpuMsaaTexture';
 import { gpuUploadBufferImageResource } from './uploaders/gpuUploadBufferImageResource';
 import { blockDataMap, gpuUploadCompressedTextureResource } from './uploaders/gpuUploadCompressedTextureResource';
 import { createGpuUploadCubeTextureResource } from './uploaders/gpuUploadCubeTextureResource';
@@ -32,6 +34,8 @@ export class GPUTextureGpuData implements GPUData
     public gpuTexture: GPUTexture;
     public textureView: GPUTextureView = null;
     public textureViews: Record<string, GPUTextureView> = Object.create(null);
+    /** The samples of an antialiased texture, made on first render into it (see {@link GpuTextureSystem.getMsaaTexture}). */
+    public msaa: GpuMsaaTexture | null = null;
 
     constructor(gpuTexture: GPUTexture)
     {
@@ -42,9 +46,11 @@ export class GPUTextureGpuData implements GPUData
     public destroy(): void
     {
         this.gpuTexture.destroy();
+        this.msaa?.destroy();
         this.textureView = null;
         this.textureViews = null;
         this.gpuTexture = null;
+        this.msaa = null;
     }
 }
 
@@ -181,16 +187,23 @@ export class GpuTextureSystem implements System, CanvasGenerator
 
         if (source.sampleCount > 1)
         {
-            // MSAA textures are only rendered into and resolved — never sampled, uploaded, or
-            // copied — so they need RENDER_ATTACHMENT alone.
+            // MSAA textures are rendered into and resolved — never uploaded or copied — so they need
+            // RENDER_ATTACHMENT, and only stored depth is ever sampled.
             usage = GPUTextureUsage.RENDER_ATTACHMENT;
 
-            // TRANSIENT_ATTACHMENT goes on top when the source is marked transient AND the browser
-            // exposes the bit. The render target adaptor never loads or stores a transient MSAA colour
-            // buffer (a reopened pass restores it from the resolved texture instead).
-            if (source.transient && this._renderer.device.extensions.transientAttachment)
+            if (source.transient)
             {
-                usage |= (GPUTextureUsage as { TRANSIENT_ATTACHMENT: number }).TRANSIENT_ATTACHMENT;
+                // TRANSIENT_ATTACHMENT goes on top when the browser exposes the bit. The render target adaptor
+                // never loads or stores a transient MSAA buffer.
+                if (this._renderer.device.extensions.transientAttachment)
+                {
+                    usage |= GPUTextureUsage.TRANSIENT_ATTACHMENT;
+                }
+            }
+            else if (source.format.includes('depth'))
+            {
+                // copyDepthTexture resolves stored multisampled depth with a shader that reads its samples
+                usage |= GPUTextureUsage.TEXTURE_BINDING;
             }
         }
         else
@@ -324,6 +337,24 @@ export class GpuTextureSystem implements System, CanvasGenerator
     }
 
     /**
+     * The multisampled texture an antialiased texture is drawn into, made on first use. It belongs to the
+     * texture, so every render target over the texture shares its samples, and it goes with the texture's GPU
+     * texture: when the texture is destroyed, unloaded or resized.
+     * @param source - the antialiased texture
+     * @returns its multisampled texture
+     */
+    public getMsaaTexture(source: TextureSource): GpuMsaaTexture
+    {
+        this.getGpuSource(source);
+
+        const gpuData = source._gpuData[this._renderer.uid] as GPUTextureGpuData;
+
+        gpuData.msaa ??= new GpuMsaaTexture(this._renderer, source);
+
+        return gpuData.msaa;
+    }
+
+    /**
      * this returns s bind group for a specific texture, the bind group contains
      * - the texture source
      * - the texture style
@@ -433,11 +464,18 @@ export class GpuTextureSystem implements System, CanvasGenerator
 
         const context = canvas.getContext('webgpu') as unknown as GPUCanvasContext;
 
+        // the copy below needs the canvas in the source's format (an -srgb suffix aside), which needn't be
+        // the preferred one: Android prefers rgba8unorm while render textures default to bgra8unorm
+        const sourceFormat = texture.source.format.replace('-srgb', '');
+        const format = canvasAllowedFormats[sourceFormat]
+            ? sourceFormat as GPUTextureFormat
+            : DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat();
+
         context.configure({
             device: renderer.gpu.device,
 
             usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
-            format: DOMAdapter.get().getNavigator().gpu.getPreferredCanvasFormat(),
+            format,
             alphaMode: 'premultiplied',
         });
 

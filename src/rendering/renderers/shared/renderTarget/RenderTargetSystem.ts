@@ -10,6 +10,7 @@ import { CanvasSource } from '../texture/sources/CanvasSource';
 import { TextureSource } from '../texture/sources/TextureSource';
 import { Texture } from '../texture/Texture';
 import { getCanvasTexture } from '../texture/utils/getCanvasTexture';
+import { isIntegerFormat } from '../texture/utils/isIntegerFormat';
 import { isRenderingToScreen } from './isRenderingToScreen';
 import { RenderTarget } from './RenderTarget';
 
@@ -309,9 +310,9 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
     /** the pushed bindings; each entry is a replayable BindOptions that pop() re-binds */
     private readonly _renderTargetStack: BindOptions[] = [];
     /**
-     * the state of the current binding, written on every bind — backs the `renderSurface`,
-     * `mipLevel` and `layer` getters and `getBindState`. Its `frame` aliases `_bindFrame`
-     * and must never be handed out by reference.
+     * the state of the current binding, written by every bind that succeeds — backs the
+     * `renderSurface`, `mipLevel` and `layer` getters and `getBindState`. Its `frame` aliases
+     * `_bindFrame` and must never be handed out by reference.
      */
     private readonly _bindState: BindState = {
         target: null,
@@ -459,7 +460,8 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         }
 
         // the options object is caller-owned and read-only: read everything into locals here
-        // and never write back into it (the frame fallback below reassigns the local)
+        // and never write back into it (the frame fallback below reassigns the local, so the bind
+        // state re-reads `options.frame`)
         const renderSurface = options.target;
 
         clear = options.clear ?? true;
@@ -473,10 +475,9 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
 
         // a rebind counts as a change when the winding it resolves to changes, not only when the
         // target does: WebGL applies the front-face inversion from this signal, so rebinding the
-        // same target with the other `flipY` must re-emit or the GL winding goes stale
-        const didChange = this.renderTarget !== renderTarget || !!renderTarget.flipY !== !!flipY;
-
-        this.renderTarget = renderTarget;
+        // same target with the other `flipY` must re-emit or the GL winding goes stale. The published
+        // `flipY` is compared because a rejected bind can overwrite `renderTarget.flipY`
+        const didChange = this.renderTarget !== renderTarget || !!this._bindState.flipY !== !!flipY;
 
         const gpuRenderTarget = this.getGpuRenderTarget(renderTarget);
 
@@ -498,16 +499,6 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         {
             throw new Error(`[RenderTargetSystem] layer ${layer} is out of bounds (layer count=${layerCount}).`);
         }
-
-        // retain the as-passed bind state for the getters and getBindState; the frame is
-        // copied, not referenced — callers reuse their rects
-        const bindState = this._bindState;
-
-        bindState.target = renderSurface;
-        bindState.frame = frame ? this._bindFrame.copyFrom(frame) : undefined;
-        bindState.mipLevel = mipLevel;
-        bindState.layer = layer;
-        bindState.flipY = flipY;
 
         const pixelWidth = Math.max(source.pixelWidth >> mipLevel, 1);
         const pixelHeight = Math.max(source.pixelHeight >> mipLevel, 1);
@@ -593,6 +584,19 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
         );
 
         this.adaptor.startRenderPass(renderTarget, clear, clearColor, viewport, mipLevel, layer);
+
+        // Publish the binding only after the pass starts. A rejected bind must not make the
+        // next successful bind skip the target-change notification (stencil depends on it).
+        this.renderTarget = renderTarget;
+
+        const bindState = this._bindState;
+
+        bindState.target = renderSurface;
+        // the frame is copied, not referenced, because callers reuse their rects
+        bindState.frame = options.frame ? this._bindFrame.copyFrom(options.frame) : undefined;
+        bindState.mipLevel = mipLevel;
+        bindState.layer = layer;
+        bindState.flipY = flipY;
 
         if (didChange)
         {
@@ -941,6 +945,10 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
      * **Important Note:** When using the copied depth buffer in a subsequent render pass,
      * you must ensure you do not clear the depth buffer again. If you need to clear the color
      * buffer of the destination render target, use `clear: CLEAR.COLOR` to preserve the copied depth data.
+     *
+     * Copying from an antialiased target resolves its multisampled depth, keeping sample 0 of each pixel,
+     * and copies depth only. So does copying part of a texture on WebGPU, which only copies depth/stencil
+     * textures whole.
      * @example
      * ```js
      * renderer.renderTarget.copyDepthTexture(
@@ -1163,7 +1171,7 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
     }
 
     /**
-     * Frees the backend objects (framebuffers, renderbuffers, MSAA textures) cached for a render target.
+     * Frees the backend objects (framebuffers, own renderbuffers, a canvas's MSAA textures) cached for a render target.
      * @param renderTarget - the render target whose backend counterpart is no longer needed
      */
     private _releaseGpuRenderTarget(renderTarget: RenderTarget): void
@@ -1180,7 +1188,31 @@ export class RenderTargetSystem<RENDER_TARGET extends RendererRenderTarget> impl
     public getGpuRenderTarget(renderTarget: RenderTarget)
     {
         return this._gpuRenderTargetHash[renderTarget.uid]
-        || (this._gpuRenderTargetHash[renderTarget.uid] = this.adaptor.initGpuRenderTarget(renderTarget));
+        || (this._gpuRenderTargetHash[renderTarget.uid] = this._initGpuRenderTarget(renderTarget));
+    }
+
+    private _initGpuRenderTarget(renderTarget: RenderTarget): RENDER_TARGET
+    {
+        const attachments = renderTarget.colorAttachments;
+
+        // an antialiased target resolves every attachment, and neither backend can resolve an
+        // integer format (WebGPU can't even multisample r32uint, nor WebGL R32UI), so fail here
+        // with the culprit named rather than later with a backend error
+        if (attachments.some((attachment) => attachment.texture.antialias))
+        {
+            const index = attachments.findIndex((attachment) => isIntegerFormat(attachment.texture.format));
+
+            if (index !== -1)
+            {
+                throw new Error(
+                    `[RenderTargetSystem] color attachment ${index} is ${attachments[index].texture.format}, `
+                    + 'an integer format, and integer formats can\'t be antialiased. '
+                    + 'Create the render target\'s textures without antialias.'
+                );
+            }
+        }
+
+        return this.adaptor.initGpuRenderTarget(renderTarget);
     }
 
     public resetState(): void

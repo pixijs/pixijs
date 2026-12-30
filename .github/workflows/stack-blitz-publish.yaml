@@ -1,6 +1,12 @@
 name: Stackblitz Publish
 
-on: [push, pull_request]
+# pkg.pr.new rejects a second publish of a commit, so each commit publishes from
+# one event. A push to a PR branch would race the PR run (which posts the preview
+# comment), and a merge queue branch would publish the commit that dev lands on.
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
 
 concurrency:
   group: ${{github.workflow}} - ${{github.ref}}
@@ -10,7 +16,7 @@ jobs:
   build:
     if: github.repository == 'pixijs/pixijs'
 
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-8-16
 
     steps:
       - name: Checkout code

@@ -30,16 +30,16 @@ const assets = await Assets.load(['bunny.png', 'spritesheet.json', 'font.ttf']);
 
 ## Supported file types
 
-| Type                | Extensions                                                       | Loaders                                                               |
-| ------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Textures            | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`        | {@link loadTextures}, {@link loadSvg}                                 |
-| Video Textures      | `.mp4`, `.m4v`, `.webm`, `.ogg`, `.ogv`, `.h264`, `.avi`, `.mov` | {@link loadVideoTextures}                                             |
-| Sprite Sheets       | `.json`                                                          | {@link spritesheetAsset}                                              |
-| Bitmap Fonts        | `.fnt`, `.xml`                                                   | {@link loadBitmapFont}                                                |
-| Web Fonts           | `.ttf`, `.otf`, `.woff`, `.woff2`                                | {@link loadWebFont}                                                   |
-| JSON                | `.json`                                                          | {@link loadJson}                                                      |
-| Text                | `.txt`                                                           | {@link loadTxt}                                                       |
-| Compressed Textures | `.basis`, `.dds`, `.ktx`, `.ktx2`                                | {@link loadBasis}, {@link loadDDS}, {@link loadKTX}, {@link loadKTX2} |
+| Type                | Extensions                                                       | Loaders                                                                                 |
+| ------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Textures            | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`        | {@link loadTextures}, {@link loadSvg}                                                   |
+| Video Textures      | `.mp4`, `.m4v`, `.webm`, `.ogg`, `.ogv`, `.h264`, `.avi`, `.mov` | {@link loadVideoTextures}                                                               |
+| Sprite Sheets       | `.json`                                                          | {@link spritesheetAsset}                                                                |
+| Bitmap Fonts        | `.fnt`, `.xml`                                                   | {@link loadBitmapFont}                                                                  |
+| Web Fonts           | `.ttf`, `.otf`, `.woff`, `.woff2`                                | {@link loadWebFont}                                                                     |
+| JSON                | `.json`                                                          | {@link loadJson}                                                                        |
+| Text                | `.txt`                                                           | {@link loadTxt}                                                                         |
+| Compressed Textures | `.astc`, `.basis`, `.dds`, `.ktx`, `.ktx2`                       | {@link loadASTC}, {@link loadBasis}, {@link loadDDS}, {@link loadKTX}, {@link loadKTX2} |
 
 You can add custom parsers for additional formats via {@link LoaderParser}.
 
@@ -211,7 +211,7 @@ await Assets.init({
 | Option                | Type                          | Description                                                |
 | --------------------- | ----------------------------- | ---------------------------------------------------------- |
 | `basePath`            | `string`                      | Prefix applied to all relative asset paths (e.g. for CDNs) |
-| `defaultSearchParams` | `string \| Record<string, any>` | Default URL parameters to append to all asset requests   |
+| `defaultSearchParams` | `string \| Record<string, any>` | Default URL parameters to append to all asset requests, except `data:` and `blob:` URLs |
 | `skipDetections`      | `boolean`                     | Skip environment detection parsers for assets              |
 | `manifest`            | `AssetsManifest`              | A descriptor of named asset bundles and their contents     |
 | `preferences`         | `AssetsPreferences`           | Format and resolution preferences for loading              |
