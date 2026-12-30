@@ -1,12 +1,10 @@
 import { useState } from 'preact/hooks';
-import { t } from '../i18n';
+import { useLocale } from '../LocaleContext';
 
-import type { Locale } from '../i18n';
 import type { SceneEntry, TreeFolder, TreeNode } from '../types';
 
 interface TreeViewProps
 {
-    locale: Locale;
     nodes: TreeNode[];
     selectedId: string | null;
     tab: 'playground' | 'examples' | 'tests';
@@ -16,8 +14,10 @@ interface TreeViewProps
     onSearchChange: (search: string) => void;
 }
 
-export function TreeView({ locale, nodes, selectedId, tab, search, onSelect, onTabChange, onSearchChange }: TreeViewProps)
+export function TreeView({ nodes, selectedId, tab, search, onSelect, onTabChange, onSearchChange }: TreeViewProps)
 {
+    const { t } = useLocale();
+
     return (
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
             {/* Tab toggle */}
@@ -29,19 +29,19 @@ export function TreeView({ locale, nodes, selectedId, tab, search, onSelect, onT
                     active={tab === 'playground'}
                     onClick={() => onTabChange('playground')}
                 >
-                    {t(locale, 'tabPlayground')}
+                    {t('tabPlayground')}
                 </TabButton>
                 <TabButton
                     active={tab === 'examples'}
                     onClick={() => onTabChange('examples')}
                 >
-                    {t(locale, 'tabExamples')}
+                    {t('tabExamples')}
                 </TabButton>
                 <TabButton
                     active={tab === 'tests'}
                     onClick={() => onTabChange('tests')}
                 >
-                    {t(locale, 'tabVisualTests')}
+                    {t('tabVisualTests')}
                 </TabButton>
             </div>
 
@@ -51,7 +51,7 @@ export function TreeView({ locale, nodes, selectedId, tab, search, onSelect, onT
                     type="text"
                     value={search}
                     onInput={(e) => onSearchChange((e.target as HTMLInputElement).value)}
-                    placeholder={t(locale, 'searchScenes')}
+                    placeholder={t('searchScenes')}
                     style={{
                         width: '100%',
                         padding: '6px 8px',
@@ -90,7 +90,7 @@ export function TreeView({ locale, nodes, selectedId, tab, search, onSelect, onT
             >
                 {nodes.length === 0 ? (
                     <div style={{ color: '#505068', fontSize: '12px', padding: '8px', textAlign: 'center' }}>
-                        {t(locale, 'noScenesFound')}
+                        {t('noScenesFound')}
                     </div>
                 ) : (
                     <TreeNodes nodes={nodes} selectedId={selectedId} onSelect={onSelect} depth={0} />

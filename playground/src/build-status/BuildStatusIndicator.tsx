@@ -1,8 +1,8 @@
 import { useBuildStatus } from '../hooks/useBuildStatus';
-import { t } from '../i18n';
+import { useLocale } from '../LocaleContext';
 
 import type { BuildStatus } from '../hooks/useBuildStatus';
-import type { Locale, MessageKey } from '../i18n';
+import type { MessageKey } from '../i18n';
 
 interface StatusStyle { bg: string; color: string; border: string; icon: string; textKey: MessageKey; spin: boolean }
 
@@ -21,8 +21,9 @@ const STATUS_CONFIG: Record<BuildStatus, StatusStyle> = {
     },
 };
 
-export function BuildStatusIndicator({ locale }: { locale: Locale })
+export function BuildStatusIndicator()
 {
+    const { t } = useLocale();
     const status = useBuildStatus();
     const config = STATUS_CONFIG[status];
 
@@ -50,7 +51,7 @@ export function BuildStatusIndicator({ locale }: { locale: Locale })
             <span style={config.spin ? { display: 'inline-block', animation: 'spin 1s linear infinite' } : undefined}>
                 {config.icon}
             </span>
-            {t(locale, config.textKey)}
+            {t(config.textKey)}
         </div>
     );
 }

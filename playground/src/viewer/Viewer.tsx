@@ -1,15 +1,13 @@
 import { createPortal } from 'preact/compat';
 import { useIframeScene } from '../hooks/useIframeScene';
-import { t } from '../i18n';
+import { useLocale } from '../LocaleContext';
 import { CanvasView } from './CanvasView';
 import { DiffView } from './DiffView';
 
-import type { Locale } from '../i18n';
 import type { RenderType, SceneEntry, ViewMode } from '../types';
 
 interface ViewerProps
 {
-    locale: Locale;
     entry: SceneEntry | null;
     renderer: RenderType;
     renderer2: RenderType;
@@ -28,7 +26,7 @@ const errorStyle: Record<string, string> = {
     overflow: 'auto',
 };
 
-export function Viewer({ locale, entry, renderer, renderer2, view }: ViewerProps)
+export function Viewer({ entry, renderer, renderer2, view }: ViewerProps)
 {
     const result1 = useIframeScene(entry, renderer);
     const result2 = useIframeScene(
@@ -50,7 +48,7 @@ export function Viewer({ locale, entry, renderer, renderer2, view }: ViewerProps
         }}>
             {/* Primary renderer */}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                {result1.loading && <Spinner locale={locale} />}
+                {result1.loading && <Spinner />}
                 {result1.error && <div style={errorStyle}>{result1.error}</div>}
                 {result1.canvas && <CanvasView canvas={result1.canvas} label={renderer} />}
             </div>
@@ -58,7 +56,7 @@ export function Viewer({ locale, entry, renderer, renderer2, view }: ViewerProps
             {/* Second renderer (side-by-side or diff) */}
             {view !== 'single' && (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                    {result2.loading && <Spinner locale={locale} />}
+                    {result2.loading && <Spinner />}
                     {result2.error && <div style={errorStyle}>{result2.error}</div>}
                     {result2.canvas && <CanvasView canvas={result2.canvas} label={renderer2} />}
                 </div>
@@ -67,7 +65,6 @@ export function Viewer({ locale, entry, renderer, renderer2, view }: ViewerProps
             {/* Diff canvas */}
             {view === 'diff' && result1.canvas && result2.canvas && (
                 <DiffView
-                    locale={locale}
                     canvasA={result1.canvas}
                     canvasB={result2.canvas}
                     labelA={renderer}
@@ -80,8 +77,10 @@ export function Viewer({ locale, entry, renderer, renderer2, view }: ViewerProps
     return createPortal(content, viewerRoot);
 }
 
-function Spinner({ locale }: { locale: Locale })
+function Spinner()
 {
+    const { t } = useLocale();
+
     return (
         <div style={{
             color: '#707088',
@@ -89,7 +88,7 @@ function Spinner({ locale }: { locale: Locale })
             fontSize: '12px',
             padding: '8px',
         }}>
-            {t(locale, 'loading')}
+            {t('loading')}
         </div>
     );
 }
