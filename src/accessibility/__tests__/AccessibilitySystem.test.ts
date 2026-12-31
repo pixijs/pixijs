@@ -422,4 +422,35 @@ describe('AccessibilitySystem', () =>
 
         app.destroy();
     });
+
+    it('should create accessible elements when enabledByDefault is used with a canvas already in the document', async () =>
+    {
+        const canvas = document.createElement('canvas');
+
+        document.body.appendChild(canvas);
+
+        const app = new Application();
+
+        await app.init({
+            canvas,
+            width: 100,
+            height: 100,
+            autoStart: false,
+            accessibilityOptions: {
+                enabledByDefault: true,
+                deactivateOnMouseMove: false,
+            },
+        });
+
+        const button = new Container();
+
+        button.accessible = true;
+        app.stage.addChild(button);
+        app.render();
+
+        expect(button._accessibleDiv).toBeTruthy();
+        expect(document.body.contains(button._accessibleDiv)).toBe(true);
+
+        app.destroy({ removeView: true });
+    });
 });
