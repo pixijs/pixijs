@@ -376,9 +376,10 @@ export class CanvasTextMetrics
 
         const width = CanvasTextMetrics._adjustWidthForStyle(maxLineWidth, style);
 
-        // Calculate height
+        // Calculate height, every line has half of the leading above it and half below, the last line too
         const baseHeight = Math.max(lineHeight, fontProperties.fontSize + strokeWidth)
-            + ((lines.length - 1) * (lineHeight + style.leading));
+            + ((lines.length - 1) * (lineHeight + style.leading))
+            + Math.max(style.leading, 0);
         const height = CanvasTextMetrics._adjustHeightForStyle(baseHeight, style);
 
         const measurements = new CanvasTextMetrics(
