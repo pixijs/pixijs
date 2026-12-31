@@ -15,6 +15,8 @@ describe('asset url utils', () =>
         {
             expect(copySearchParams('image.png?x=1', 'sheet.json?v=1')).toBe('image.png?x=1&v=1');
             expect(copySearchParams('image.png?', 'sheet.json?v=1')).toBe('image.png?v=1');
+            expect(copySearchParams('image.png?x=1&', 'sheet.json?v=1')).toBe('image.png?x=1&v=1');
+            expect(copySearchParams('image&', 'sheet.json?v=1')).toBe('image&?v=1');
         });
 
         it('should keep fragments after the copied search params', () =>
@@ -28,6 +30,7 @@ describe('asset url utils', () =>
         {
             expect(copySearchParams('image.png', 'sheet.json')).toBe('image.png');
             expect(copySearchParams('image.png', 'sheet.json?')).toBe('image.png');
+            expect(copySearchParams('image.png', 'sheet.json#preview?v=1')).toBe('image.png');
         });
     });
 
