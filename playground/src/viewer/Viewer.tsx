@@ -1,5 +1,6 @@
 import { createPortal } from 'preact/compat';
 import { useIframeScene } from '../hooks/useIframeScene';
+import { useLocale } from '../LocaleContext';
 import { CanvasView } from './CanvasView';
 import { DiffView } from './DiffView';
 
@@ -78,6 +79,8 @@ export function Viewer({ entry, renderer, renderer2, view }: ViewerProps)
 
 function Spinner()
 {
+    const { t } = useLocale();
+
     return (
         <div style={{
             color: '#707088',
@@ -85,7 +88,7 @@ function Spinner()
             fontSize: '12px',
             padding: '8px',
         }}>
-            Loading...
+            {t('loading')}
         </div>
     );
 }

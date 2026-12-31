@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo } from 'preact/hooks';
 import { BuildStatusIndicator } from '../build-status/BuildStatusIndicator';
 import { useSceneTree } from '../hooks/useSceneTree';
 import { useUrlState } from '../hooks/useUrlState';
+import { LocaleProvider } from '../LocaleContext';
 import { MiniBar } from '../panels/MiniBar';
 import { Panel } from '../panels/Panel';
 import { TreeView } from '../panels/TreeView';
@@ -47,7 +48,7 @@ export function App()
     );
 
     return (
-        <>
+        <LocaleProvider>
             {/* All UI is position:fixed, floating above whatever the page renders */}
             <MiniBar
                 sceneName={selectedEntry?.name ?? null}
@@ -112,6 +113,6 @@ export function App()
                     background: #3a3a50;
                 }
             `}</style>
-        </>
+        </LocaleProvider>
     );
 }
