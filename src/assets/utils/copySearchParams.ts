@@ -7,12 +7,33 @@
  */
 export const copySearchParams = (targetUrl: string, sourceUrl: string) =>
 {
-    const searchParams = sourceUrl.split('?')[1];
+    const sourceBaseUrl = sourceUrl.split('#')[0];
+    const searchIndex = sourceBaseUrl.indexOf('?');
 
-    if (searchParams)
+    if (searchIndex === -1)
     {
-        targetUrl += `?${searchParams}`;
+        return targetUrl;
     }
 
-    return targetUrl;
+    const searchParams = sourceBaseUrl.slice(searchIndex + 1);
+
+    if (!searchParams)
+    {
+        return targetUrl;
+    }
+
+    const targetFragmentIndex = targetUrl.indexOf('#');
+    let baseUrl = targetFragmentIndex === -1 ? targetUrl : targetUrl.slice(0, targetFragmentIndex);
+    const fragment = targetFragmentIndex === -1 ? '' : targetUrl.slice(targetFragmentIndex);
+
+    if (baseUrl.endsWith('?') || (baseUrl.endsWith('&') && baseUrl.includes('?')))
+    {
+        baseUrl += searchParams;
+    }
+    else
+    {
+        baseUrl += `${baseUrl.includes('?') ? '&' : '?'}${searchParams}`;
+    }
+
+    return `${baseUrl}${fragment}`;
 };

@@ -8,11 +8,11 @@ function processX(base: string, ids: string[][], depth: number, result: string[]
 
         if (depth < ids.length - 1)
         {
-            processX(base.replace(result[depth], value), ids, depth + 1, result, tags);
+            processX(base.replace(result[depth], () => value), ids, depth + 1, result, tags);
         }
         else
         {
-            tags.push(base.replace(result[depth], value));
+            tags.push(base.replace(result[depth], () => value));
         }
     }
 }
