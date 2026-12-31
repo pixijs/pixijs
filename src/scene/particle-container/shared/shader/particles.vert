@@ -9,13 +9,18 @@ uniform mat3 uTranslationMatrix;
 uniform float uRound;
 uniform vec2 uResolution;
 uniform vec4 uColor;
+uniform mat3 uProjectionMatrix;
 
 varying vec2 vUV;
 varying vec4 vColor;
 
-vec2 roundPixels(vec2 position, vec2 targetSize)
-{       
-    return (floor(((position * 0.5 + 0.5) * targetSize) + 0.5) / targetSize) * 2.0 - 1.0;
+vec2 roundPixels(vec2 position, mat3 projection, vec2 targetSize)
+{
+    // Leave room for float error at half a device pixel with fractional resolution.
+    vec2 resolution = abs(vec2(projection[0][0], projection[1][1])) * targetSize * 0.5;
+    vec2 snapped = floor(position * resolution + 0.502) / resolution;
+
+    return (projection * vec3(snapped, 1.0)).xy;
 }
 
 void main(void){
@@ -31,7 +36,12 @@ void main(void){
 
     if(uRound == 1.0)
     {
-        gl_Position.xy = roundPixels(gl_Position.xy, uResolution);
+        vec2 worldPosition = vec2(
+            (gl_Position.x - uProjectionMatrix[2][0]) / uProjectionMatrix[0][0],
+            (gl_Position.y - uProjectionMatrix[2][1]) / uProjectionMatrix[1][1]
+        );
+
+        gl_Position.xy = roundPixels(worldPosition, uProjectionMatrix, uResolution);
     }
 
     vUV = aUV;

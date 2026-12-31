@@ -4,11 +4,16 @@ struct ParticleUniforms {
   uColor:vec4<f32>,
   uRound:f32,
   uResolution:vec2<f32>,
+  uProjectionMatrix:mat3x3<f32>,
 };
 
-fn roundPixels(position: vec2<f32>, targetSize: vec2<f32>) -> vec2<f32>
+fn roundPixels(position: vec2<f32>, projection: mat3x3<f32>, targetSize: vec2<f32>) -> vec2<f32>
 {
-  return (floor(((position * 0.5 + 0.5) * targetSize) + 0.5) / targetSize) * 2.0 - 1.0;
+  // Leave room for float error at half a device pixel with fractional resolution.
+  let resolution = abs(vec2<f32>(projection[0][0], projection[1][1])) * targetSize * 0.5;
+  let snapped = floor(position * resolution + 0.502) / resolution;
+
+  return (projection * vec3<f32>(snapped, 1.0)).xy;
 }
 
 @group(0) @binding(0) var<uniform> uniforms: ParticleUniforms;
@@ -38,7 +43,12 @@ fn mainVertex(
    var position = vec4((uniforms.uTranslationMatrix * vec3(v, 1.0)).xy, 0.0, 1.0);
 
    if(uniforms.uRound == 1.0) {
-       position = vec4(roundPixels(position.xy, uniforms.uResolution), position.zw);
+       let worldPosition = vec2<f32>(
+           (position.x - uniforms.uProjectionMatrix[2][0]) / uniforms.uProjectionMatrix[0][0],
+           (position.y - uniforms.uProjectionMatrix[2][1]) / uniforms.uProjectionMatrix[1][1]
+       );
+
+       position = vec4<f32>(roundPixels(worldPosition, uniforms.uProjectionMatrix, uniforms.uResolution), position.zw);
    }
 
     let vColor = vec4(aColor.rgb * aColor.a, aColor.a) * uniforms.uColor;

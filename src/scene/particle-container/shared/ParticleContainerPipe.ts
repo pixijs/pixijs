@@ -47,12 +47,14 @@ export class ParticleContainerPipe implements RenderPipe<ParticleContainer>
     public readonly renderer: Renderer;
     private readonly _managedContainers: GCManagedHash<ParticleContainer>;
 
+    // uProjectionMatrix stays last so the group fills, but does not exceed, the 128-byte WebGPU uniform slot.
     /** Local uniforms that are used for rendering particles. */
     public readonly localUniforms = new UniformGroup({
         uTranslationMatrix: { value: new Matrix(), type: 'mat3x3<f32>' },
         uColor: { value: new Float32Array(4), type: 'vec4<f32>' },
         uRound: { value: 1, type: 'f32' },
         uResolution: { value: [0, 0], type: 'vec2<f32>' },
+        uProjectionMatrix: { value: new Matrix(), type: 'mat3x3<f32>' },
     });
 
     /**
@@ -143,6 +145,7 @@ export class ParticleContainerPipe implements RenderPipe<ParticleContainer>
 
         uniforms.uResolution = globalUniformData.resolution;
         uniforms.uRound = renderer._roundPixels | container._roundPixels;
+        uniforms.uProjectionMatrix.copyFrom(globalUniformData.projectionMatrix);
 
         // The particle shader has no uWorldColorAlpha, so the render group's world
         // color/alpha has to be composed into uColor here. Without this, particles
