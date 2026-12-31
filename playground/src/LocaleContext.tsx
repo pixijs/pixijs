@@ -1,5 +1,5 @@
 import { createContext } from 'preact';
-import { useContext, useEffect, useMemo, useState } from 'preact/hooks';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'preact/hooks';
 import { getInitialLocale, storeLocale, t as translate } from './i18n';
 
 import type { ComponentChildren } from 'preact';
@@ -20,12 +20,19 @@ const LocaleContext = createContext<LocaleContextValue>({
 
 export function LocaleProvider({ children }: { children: ComponentChildren })
 {
-    const [locale, setLocale] = useState<Locale>(getInitialLocale);
+    const [locale, setLocaleState] = useState<Locale>(getInitialLocale);
+
+    // Persist only an explicit choice. Storing the auto-detected locale on
+    // mount would freeze it and ignore later browser language changes.
+    const setLocale = useCallback((next: Locale) =>
+    {
+        storeLocale(next);
+        setLocaleState(next);
+    }, []);
 
     useEffect(() =>
     {
         document.documentElement.lang = locale;
-        storeLocale(locale);
     }, [locale]);
 
     const value = useMemo<LocaleContextValue>(() => ({

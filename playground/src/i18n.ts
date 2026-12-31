@@ -51,16 +51,31 @@ const STORAGE_KEY = 'pixijs-playground-locale';
 
 export function getInitialLocale(): Locale
 {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    try
+    {
+        const stored = localStorage.getItem(STORAGE_KEY);
 
-    if (stored === 'en' || stored === 'id') return stored;
+        if (stored === 'en' || stored === 'id') return stored;
+    }
+    catch
+    {
+        // Storage can be unavailable (privacy mode, blocked cookies).
+        // Fall through to browser language detection.
+    }
 
     return navigator.language.toLowerCase().startsWith('id') ? 'id' : 'en';
 }
 
 export function storeLocale(locale: Locale): void
 {
-    localStorage.setItem(STORAGE_KEY, locale);
+    try
+    {
+        localStorage.setItem(STORAGE_KEY, locale);
+    }
+    catch
+    {
+        // Ignore: the toggle still works for this session.
+    }
 }
 
 export function t(locale: Locale, key: MessageKey, params?: Record<string, string>): string
