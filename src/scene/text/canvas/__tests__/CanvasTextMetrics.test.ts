@@ -216,6 +216,21 @@ describe('CanvasTextMetrics', () =>
 
             expect(leadingMetrics.height).toBeGreaterThan(baseMetrics.height);
         });
+
+        it.each([
+            ['Hello', 10, 10],
+            ['Hello', -10, 0],
+            ['Hello\njumpy', 10, 20],
+            ['Hello\njumpy', -10, -10],
+        ])('should make room for the leading of the last line (%j, leading %i)', (text, leading, difference) =>
+        {
+            const style = new TextStyle({ fontSize: 24, fontFamily: 'Arial' });
+            const { height } = CanvasTextMetrics.measureText(text, style);
+
+            style.leading = leading;
+
+            expect(CanvasTextMetrics.measureText(text, style).height).toBeCloseTo(height + difference);
+        });
     });
 
     describe('measureText with wordWrap', () =>
