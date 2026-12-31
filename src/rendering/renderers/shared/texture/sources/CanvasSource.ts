@@ -50,24 +50,17 @@ export class CanvasSource extends TextureSource<ICanvas>
             options.resource = DOMAdapter.get().createCanvas();
         }
 
+        // without autoDensity a missing size is left undefined, also over TextureSource.defaultOptions, so TextureSource
+        // takes the canvas pixel size as is, as dividing by a fractional resolution and multiplying back can be off by
+        // one pixel and clear the canvas
         if (!options.width)
         {
-            options.width = options.resource.width;
-
-            if (!options.autoDensity)
-            {
-                options.width /= options.resolution;
-            }
+            options.width = options.autoDensity ? options.resource.width : undefined;
         }
 
         if (!options.height)
         {
-            options.height = options.resource.height;
-
-            if (!options.autoDensity)
-            {
-                options.height /= options.resolution;
-            }
+            options.height = options.autoDensity ? options.resource.height : undefined;
         }
 
         super(options);
