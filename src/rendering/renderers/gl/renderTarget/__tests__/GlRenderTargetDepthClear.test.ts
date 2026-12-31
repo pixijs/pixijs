@@ -5,7 +5,7 @@ import { State } from '../../../shared/state/State';
 import { TextureSource } from '../../../shared/texture/sources/TextureSource';
 import { Texture } from '../../../shared/texture/Texture';
 import { getWebGLRenderer } from '@test-utils';
-import { Graphics, Mesh } from '~/scene';
+import { Container, Graphics, Mesh, Sprite } from '~/scene';
 
 import type { WebGLRenderer } from '../../WebGLRenderer';
 
@@ -171,6 +171,65 @@ describe('GlRenderTargetAdaptor MSAA depth-stencil texture', () =>
         );
 
         expect(gl.getError()).toBe(gl.NO_ERROR);
+
+        renderer.destroy();
+    });
+});
+
+describe('GlRenderTargetAdaptor depth texture feedback', () =>
+{
+    // WebGL drops a draw when one of the program's texture units holds a texture being drawn to. A depth texture
+    // only counts with nearest filtering, as a linear one can't be sampled
+
+    function redSprite(): Sprite
+    {
+        const sprite = new Sprite({ texture: Texture.WHITE, tint: 0xff0000 });
+
+        sprite.setSize(128);
+
+        return sprite;
+    }
+
+    it('should draw to a target after its depth texture has been sampled', async () =>
+    {
+        const renderer = (await getWebGLRenderer({ width: 128, height: 128 })) as WebGLRenderer;
+        const renderTarget = new RenderTarget({
+            width: 128,
+            height: 128,
+            depthStencilTexture: new TextureSource({
+                width: 128, height: 128, format: 'depth24plus-stencil8', scaleMode: 'nearest',
+            }),
+        });
+
+        renderer.render({ target: renderTarget, container: new Container() });
+
+        // where a shader reading color and depth, such as fog, leaves the depth texture
+        renderer.texture.bind(renderTarget.depthStencilTexture, 1);
+
+        renderer.render({ target: renderTarget, container: redSprite() });
+
+        expect(renderer.gl.getError()).toBe(renderer.gl.NO_ERROR);
+        expect(pixelAt(renderer, new Texture({ source: renderTarget.colorTexture }), 64, 64)).toEqual([255, 0, 0, 255]);
+
+        renderer.destroy();
+    });
+
+    it('should draw to a target that gains a depth texture after it was first drawn to', async () =>
+    {
+        const renderer = (await getWebGLRenderer({ width: 128, height: 128 })) as WebGLRenderer;
+        const renderTarget = new RenderTarget({ width: 128, height: 128 });
+
+        renderer.render({ target: renderTarget, container: new Container() });
+
+        // the next texture is created on the active unit, and a sprite only replaces what is on unit 0
+        renderer.texture.bind(Texture.WHITE, 5);
+        renderTarget.ensureDepthStencilTexture();
+        renderTarget.depthStencilTexture.scaleMode = 'nearest';
+
+        renderer.render({ target: renderTarget, container: redSprite() });
+
+        expect(renderer.gl.getError()).toBe(renderer.gl.NO_ERROR);
+        expect(pixelAt(renderer, new Texture({ source: renderTarget.colorTexture }), 64, 64)).toEqual([255, 0, 0, 255]);
 
         renderer.destroy();
     });

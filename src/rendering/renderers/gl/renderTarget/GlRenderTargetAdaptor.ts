@@ -958,6 +958,11 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
                 mipLevel
             );
         }
+
+        // creating or sampling the texture leaves it bound to a texture unit, and WebGL drops draws that could
+        // sample a texture they also draw to. The color textures are unbound as the pass starts, but this one may
+        // only have been created just above
+        renderer.texture.unbind(source);
     }
 
     /**
