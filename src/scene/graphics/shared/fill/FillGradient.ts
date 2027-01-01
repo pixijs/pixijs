@@ -561,7 +561,7 @@ function addColorStops(gradient: CanvasGradient, colorStops: { offset: number, c
 function getCanvas(width: number, height: number): CanvasAndContext
 {
     const canvas = DOMAdapter.get().createCanvas(width, height);
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
 
     return { canvas, context };
 }

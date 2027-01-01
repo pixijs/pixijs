@@ -21,7 +21,7 @@ export const gpuUploadImageResource = {
         if (globalThis.HTMLImageElement && resource instanceof HTMLImageElement)
         {
             const canvas = DOMAdapter.get().createCanvas(resource.width, resource.height);
-            const context = canvas.getContext('2d');
+            const context = canvas.getContext('2d', { willReadFrequently: true });
 
             context.drawImage(resource, 0, 0, resource.width, resource.height);
 
