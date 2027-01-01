@@ -462,6 +462,56 @@ describe('Ticker', () =>
             ticker.start();
         }));
 
+    it('should keep calling new listeners after a once listener removes itself', () =>
+    {
+        const ticker = new Ticker();
+        let time = performance.now();
+        const frame = () => ticker.update(time += 16);
+        const once = jest.fn(() => ticker.remove(once));
+        const neighbour = jest.fn();
+
+        ticker.addOnce(once);
+        ticker.add(neighbour);
+        frame();
+        ticker.remove(neighbour);
+
+        const listener = jest.fn();
+
+        ticker.add(listener);
+        for (let i = 0; i < 10; i++) frame();
+
+        expect(listener).toHaveBeenCalledTimes(10);
+        ticker.destroy();
+    });
+
+    it('should keep calling new listeners after a pending once listener is removed during a tick', () =>
+    {
+        const ticker = new Ticker();
+        let time = performance.now();
+        const frame = () => ticker.update(time += 16);
+        const once = jest.fn();
+        const neighbour = jest.fn();
+        const self = jest.fn(() =>
+        {
+            ticker.remove(self);
+            ticker.remove(once);
+        });
+
+        ticker.add(self);
+        ticker.addOnce(once);
+        ticker.add(neighbour);
+        frame();
+        ticker.remove(neighbour);
+
+        const listener = jest.fn();
+
+        ticker.add(listener);
+        for (let i = 0; i < 10; i++) frame();
+
+        expect(listener).toHaveBeenCalledTimes(10);
+        ticker.destroy();
+    });
+
     describe('minFPS / maxFPS', () =>
     {
         it('should set minFPS independently when maxFPS is unlimited (0)', () =>
