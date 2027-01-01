@@ -109,6 +109,23 @@ export class TickerListener<T = any>
      */
     public destroy(hard = false): TickerListener
     {
+        // Already destroyed (e.g. removed during emit, then hard-destroyed
+        // by emit because this is a once listener): the neighbours were
+        // unlinked by the first call, so leave them alone. Touching them
+        // again would null out a live neighbour's `previous` pointer and
+        // corrupt the list for listeners added afterwards.
+        if (this._destroyed)
+        {
+            const redirect = this.next;
+
+            if (hard)
+            {
+                this.next = null;
+            }
+
+            return redirect;
+        }
+
         this._destroyed = true;
         this._fn = null;
         this._context = null;
