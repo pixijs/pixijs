@@ -171,6 +171,12 @@ export interface BatchableElement
     _attributeStart: number;
 
     /**
+     * The batcher build that assigned the current buffer offsets.
+     * @private
+     */
+    _batcherBuildId?: number;
+
+    /**
      * The starting position in the index buffer.
      * @type {number}
      * @private
@@ -333,6 +339,7 @@ export abstract class Batcher
     public batches: Batch[] = [];
 
     private _elements: BatchableElement[] = [];
+    private _buildId = 0;
 
     private _batchIndexStart: number;
     private _batchIndexSize: number;
@@ -409,6 +416,7 @@ export abstract class Batcher
 
     public begin()
     {
+        this._buildId++;
         this.elementSize = 0;
         this.elementStart = 0;
         this.indexSize = 0;
@@ -434,6 +442,7 @@ export abstract class Batcher
         batchableObject._indexStart = this.indexSize;
         batchableObject._attributeStart = this.attributeSize;
         batchableObject._batcher = this;
+        batchableObject._batcherBuildId = this._buildId;
 
         this.indexSize += batchableObject.indexSize;
         this.attributeSize += ((batchableObject.attributeSize) * this.vertexSize);
@@ -455,6 +464,9 @@ export abstract class Batcher
 
     public updateElement(batchableObject: BatchableElement)
     {
+        // A visible mask can be left out of a rebuild when its masked object is hidden.
+        if (batchableObject._batcherBuildId !== this._buildId) return;
+
         this.dirty = true;
 
         const attributeBuffer = this.attributeBuffer;

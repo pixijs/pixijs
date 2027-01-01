@@ -103,6 +103,36 @@ function stencilMaskSuite(
         expect(renderer.renderTarget.getGpuRenderTarget(targetA)).toBe(gpuTargetA);
     });
 
+    it('should leave other sprites in place when the masked object is hidden', () =>
+    {
+        const [content, mask] = scene.children as [Sprite, Graphics];
+        const parent = new Container();
+        const sprite = new Sprite(Texture.WHITE);
+
+        parent.addChild(content, mask);
+        scene.addChild(parent, sprite);
+        sprite.position.set(24, 0);
+        sprite.setSize(8, 32);
+        sprite.tint = 0x00ff00;
+
+        const render = () => renderer.render({ container: scene, target: textureA });
+
+        render();
+        content.visible = false;
+        render();
+        parent.tint = 0x999999;
+        render();
+        expect(pixelAt(renderer, textureA, 28, 16)).toEqual([0, 255, 0, 255]);
+
+        mask.clear().rect(16, 0, 16, 32).fill(0xffffff);
+        render();
+        content.visible = true;
+        render();
+        expect(pixelAt(renderer, textureA, 8, 16)[0]).toBe(0);
+        expect(pixelAt(renderer, textureA, 20, 16)[0]).toBe(153);
+        expect(pixelAt(renderer, textureA, 28, 16)).toEqual([0, 255, 0, 255]);
+    });
+
     it('should restore each render target\'s own stencil state when switching between them', () =>
     {
         const plain = new Sprite(Texture.WHITE);
