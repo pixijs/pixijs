@@ -94,6 +94,17 @@ describe('Circle', () =>
         expect(circle.strokeContains(10 + 5 + 0.1, 10, 2, 1)).toBe(false);
     });
 
+    it('should include the center once the stroke fills the circle', () =>
+    {
+        const circle = new Circle(10, 20, 5);
+
+        expect(circle.strokeContains(10, 20, 9)).toBe(false);
+        expect(circle.strokeContains(10, 20, 10)).toBe(true);
+        expect(circle.strokeContains(10, 20, 11)).toBe(true);
+        expect(circle.strokeContains(10, 20, 5, 1)).toBe(true);
+        expect(circle.strokeContains(16, 20, 5, 1)).toBe(false);
+    });
+
     it('should return framing rectangle', () =>
     {
         const circ1 = new Circle(10, 10, 5);

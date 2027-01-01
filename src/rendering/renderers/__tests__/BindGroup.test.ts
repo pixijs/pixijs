@@ -343,6 +343,28 @@ describe('BindGroup', () =>
         expect(keyOf(bindGroup)).toBe(keyOf(new BindGroup({ 0: texture })));
     });
 
+    it('should re-key an unwatched resource whose id moved when it is set again', () =>
+    {
+        const texture = new TextureSource();
+        const bindGroup = new BindGroup();
+        const entry = {} as BindGroup['_gpuEntry'];
+
+        bindGroup.setResourceUnwatched(texture, 0);
+        bindGroup._gpuEntry = entry;
+
+        // the same resource with the same id changes nothing
+        bindGroup.setResourceUnwatched(texture, 0);
+        expect(bindGroup._gpuEntry).toBe(entry);
+
+        // a resize or an unload moves the id while nothing listens; setting it again catches the key up
+        texture.unload();
+        bindGroup.setResourceUnwatched(texture, 0);
+
+        expect(texture.listenerCount('change')).toBe(0);
+        expect(bindGroup._gpuEntry).toBeNull();
+        expect(keyOf(bindGroup)).toBe(keyOf(new BindGroup({ 0: texture })));
+    });
+
     it('should give every distinct set of resources its own key', () =>
     {
         // dense ascending ids, as uid('resource') hands them out, in the two shapes groups come in
@@ -567,6 +589,28 @@ describe('BindGroup', () =>
         source.destroy();
         other.destroy();
         style.destroy();
+    });
+
+    it('lists the uniform groups a draw syncs, and follows bindings that change type', () =>
+    {
+        const source = new TextureSource({ width: 2, height: 2 });
+        const block = new UniformGroup({ uValue: { value: 1, type: 'f32' } });
+        const other = new UniformGroup({ uValue: { value: 2, type: 'f32' } });
+        const bindGroup = new BindGroup({ 0: source, 1: source.style, 2: block });
+
+        expect(bindGroup._syncKeys).toEqual([2]);
+
+        bindGroup.setResource(other, 0);
+        expect(bindGroup._syncKeys).toEqual([0, 2]);
+
+        bindGroup.setResource(source, 2);
+        expect(bindGroup._syncKeys).toEqual([0]);
+
+        bindGroup.setResource(block, 4);
+        expect(bindGroup._syncKeys).toEqual([0, 4]);
+
+        bindGroup.destroy();
+        source.destroy();
     });
 
     it('keeps its key and cached GPU bind group when a binding moves to a resource with the same id', () =>

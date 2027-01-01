@@ -96,7 +96,7 @@ export interface AssetInitOptions
     basePath?: string;
 
     /**
-     * URL parameters to append to all asset URLs.
+     * URL parameters to append to all asset URLs, except `data:` and `blob:` URLs.
      * Useful for cache-busting or version control.
      * @example
      * ```ts

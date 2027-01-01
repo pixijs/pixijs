@@ -142,18 +142,19 @@ describe('BufferImageSource', () =>
 
 describe('BufferImageSource with depth', () =>
 {
-    function readSliceRed(gl: WebGL2RenderingContext, texture: WebGLTexture, layer: number): number
+    // reads the 2x2 texels of one slice or layer as RGBA bytes
+    function readLayerPixels(gl: WebGL2RenderingContext, texture: WebGLTexture, layer: number): Uint8Array
     {
         const framebuffer = gl.createFramebuffer();
-        const pixel = new Uint8Array(4);
+        const pixels = new Uint8Array(2 * 2 * 4);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
         gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, 0, layer);
         expect(gl.checkFramebufferStatus(gl.FRAMEBUFFER)).toBe(gl.FRAMEBUFFER_COMPLETE);
-        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        gl.readPixels(0, 0, 2, 2, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
         gl.deleteFramebuffer(framebuffer);
 
-        return pixel[0];
+        return pixels;
     }
 
     it.each<TextureShapeOptions & TextureSourceOptions>([{ depth: 3 }, { arrayLayerCount: 3 }])(
@@ -172,14 +173,14 @@ describe('BufferImageSource with depth', () =>
 
             const glTexture = renderer.texture.getGlSource(source).texture;
 
-            expect(readSliceRed(gl, glTexture, 2)).toBe(110);
+            expect(readLayerPixels(gl, glTexture, 2)[0]).toBe(110);
             expect(gl.getError()).toBe(gl.NO_ERROR);
 
             // same size, so this goes through texSubImage3D
             resource.fill(200, 32, 48);
             source.update();
 
-            expect(readSliceRed(gl, glTexture, 2)).toBe(200);
+            expect(readLayerPixels(gl, glTexture, 2)[0]).toBe(200);
             expect(gl.getError()).toBe(gl.NO_ERROR);
 
             renderer.destroy();
@@ -205,11 +206,77 @@ describe('BufferImageSource with depth', () =>
             .toBe('premultiply-alpha-on-upload');
     });
 
-    it('should reject a partial update of a 3D texture', () =>
+    describe('ranged update', () =>
     {
-        const source = new BufferImageSource({ resource: new Uint8Array(2 * 2 * 2 * 4), width: 2, height: 2, depth: 2 });
+        type Shape = TextureShapeOptions & TextureSourceOptions;
 
-        expect(() => source.update(0, 4)).toThrow('uploads whole');
-        expect(() => source.update()).not.toThrow();
+        const shapes: Shape[] = [{ depth: 4 }, { arrayLayerCount: 4 }];
+
+        /**
+         * Uploads zeros to a 2x2 texture with 4 slices or layers, fills the buffer with 255 and updates
+         * texels 1 to 14: a partial row, a row, two whole layers, a row and a partial row.
+         * @param initSource - creates the texture on the renderer under test
+         * @param shape - `depth` for a 3D texture or `arrayLayerCount` for a 2D array
+         */
+        function updateRange(initSource: (source: BufferImageSource) => void, shape: Shape): BufferImageSource
+        {
+            const resource = new Uint8Array(2 * 2 * 4 * 4);
+            const source = new BufferImageSource({ resource, width: 2, height: 2, ...shape, format: 'rgba8unorm' });
+
+            initSource(source);
+            resource.fill(255);
+            source.update(1, 15);
+
+            return source;
+        }
+
+        it.each(shapes)('should upload only the texels in the range of %j on WebGL2', async (shape) =>
+        {
+            const renderer = await getWebGLRenderer({ preferWebGLVersion: 2 });
+            const gl = renderer.gl;
+            const source = updateRange((s) => renderer.texture.initSource(s), shape);
+            const glTexture = renderer.texture.getGlSource(source).texture;
+            const pixels = range(0, 4).flatMap((z) => Array.from(readLayerPixels(gl, glTexture, z)));
+
+            expect(range(0, 16).filter((i) => pixels[i * 4] === 255)).toEqual(range(1, 15));
+            expect(gl.getError()).toBe(gl.NO_ERROR);
+
+            renderer.destroy();
+        });
+
+        describeLocalOnly('WebGPU', () =>
+        {
+            it.each(shapes)('should upload only the texels in the range of %j', async (shape) =>
+            {
+                const renderer = await getWebGPURenderer();
+                const device = renderer.gpu.device;
+                const source = updateRange((s) => renderer.texture.initSource(s), shape);
+                const gpuTexture = renderer.texture.initSource(source);
+
+                const readBuffer = device.createBuffer({
+                    size: 256 * 2 * 4,
+                    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+                });
+                const encoder = device.createCommandEncoder();
+
+                encoder.copyTextureToBuffer(
+                    { texture: gpuTexture },
+                    { buffer: readBuffer, bytesPerRow: 256, rowsPerImage: 2 },
+                    [2, 2, 4]
+                );
+                device.queue.submit([encoder.finish()]);
+
+                await readBuffer.mapAsync(GPUMapMode.READ);
+                const pixels = new Uint8Array(readBuffer.getMappedRange().slice(0));
+
+                readBuffer.destroy();
+                renderer.destroy();
+
+                // each row of 2 texels starts a new 256-byte row, layer after layer
+                const uploaded = range(0, 16).filter((i) => pixels[(Math.floor(i / 2) * 256) + ((i % 2) * 4)] === 255);
+
+                expect(uploaded).toEqual(range(1, 15));
+            });
+        });
     });
 });

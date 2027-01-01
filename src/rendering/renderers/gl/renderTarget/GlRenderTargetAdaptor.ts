@@ -332,7 +332,7 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
 
         if (colorCount > 1 && activeProgram)
         {
-            this.setFragmentOutputs(activeProgram);
+            this.setFragmentOutputs(activeProgram, renderTarget);
         }
     }
 
@@ -345,11 +345,12 @@ export class GlRenderTargetAdaptor implements RenderTargetAdaptor<GlRenderTarget
      * Takes the program rather than its outputs so they're only read (and parsed, on first use)
      * for a target that has several attachments.
      * @param program - the bound program; outputs it couldn't read switch every attachment on
+     * @param renderTarget - the target to switch attachments on; defaults to the bound one, which is
+     * still the previous target while `bind` is opening a pass
      * @internal
      */
-    public setFragmentOutputs(program: GlProgram): void
+    public setFragmentOutputs(program: GlProgram, renderTarget = this._renderTargetSystem.renderTarget): void
     {
-        const renderTarget = this._renderTargetSystem.renderTarget;
         const count = renderTarget?.colorAttachments.length ?? 0;
 
         if (count < 2 || this._renderer.context.webGLVersion === 1) return;

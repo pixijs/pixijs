@@ -236,7 +236,7 @@ export class FillPattern implements CanvasPattern
     /** Destroys the fill pattern, releasing resources. This will also destroy the internal texture. */
     public destroy(): void
     {
-        this.texture.destroy(true);
+        this.texture?.destroy(true);
         this.texture = null;
     }
 }

@@ -82,6 +82,23 @@ describe('VideoSource', () =>
         expect(source.updateFPS).toEqual(20);
     });
 
+    it('should respect the autoUpdate option', async () =>
+    {
+        const { source: defaultSource } = await setup();
+
+        expect(defaultSource.autoUpdate).toBe(true);
+
+        Assets.reset();
+
+        const { source } = await setup({ autoUpdate: false });
+
+        await source.load();
+
+        expect(source.autoUpdate).toBe(false);
+        expect(source['_isConnectedToTicker']).toBe(false);
+        expect(source['_videoFrameRequestCallbackHandle']).toBeNull();
+    });
+
     it('should load data URL', async () =>
     {
         // eslint-disable-next-line max-len

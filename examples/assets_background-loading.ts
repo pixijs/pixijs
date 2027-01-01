@@ -18,7 +18,7 @@ app.init({ background: '#1099bb', resizeTo: window }).then(() => {
 
   // If the background load hasn't loaded this asset yet, calling load forces this asset to load now.
   Assets.load('eggHead').then((texture) => {
-    // Auxiliar flag for toggling the texture
+    // Auxiliary flag for toggling the texture
     let isEggHead = true;
 
     // Create a new Sprite from the resolved loaded texture
