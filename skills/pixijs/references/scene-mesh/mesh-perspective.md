@@ -1,6 +1,6 @@
 # PerspectiveMesh
 
-A textured plane warped to four corner points (tilted card, fake floor). It projects a subdivided vertex grid; UVs stay a regular grid and interpolate linearly per triangle, so density sets the quality. There is no Z axis, depth buffer or camera; real 3D needs a 3D library.
+A textured plane warped to four corner points (tilted card, fake floor). It projects a subdivided vertex grid; UVs stay a regular grid and interpolate linearly per triangle, so density sets the quality. There is no Z axis, depth buffer or camera; for real 3D use `@pixi/3d` and its `pixijs-3d` skill.
 
 ```ts
 const card = new PerspectiveMesh({

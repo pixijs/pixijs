@@ -1,3 +1,5 @@
+import { warn } from '../utils/logging/warn';
+
 import type { Loader } from './loader/Loader';
 import type { ResolvedAsset } from './types';
 
@@ -139,9 +141,18 @@ export class BackgroundLoader
                 toLoad.push(this._assetList.pop());
             }
 
-            await this._loader.load(toLoad);
-
-            this._isLoading = false;
+            try
+            {
+                await this._loader.load(toLoad);
+            }
+            catch (error)
+            {
+                warn('[BackgroundLoader] Failed to load asset in the background:', error);
+            }
+            finally
+            {
+                this._isLoading = false;
+            }
 
             void this._next();
         }

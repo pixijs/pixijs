@@ -204,9 +204,10 @@ export class Circle implements ShapePrimitive
         const dy = (this.y - y);
         const radius = this.radius;
         const outerWidth = (1 - alignment) * width;
+        const innerRadius = radius - (width - outerWidth);
         const distance = Math.sqrt((dx * dx) + (dy * dy));
 
-        return (distance <= radius + outerWidth && distance > radius - (width - outerWidth));
+        return distance <= radius + outerWidth && (innerRadius <= 0 || distance > innerRadius);
     }
 
     /**
