@@ -10,6 +10,16 @@ describe('Color', () =>
         expect(Color.isColorLike(undefined)).toBe(false);
     });
 
+    it('retains the previous color source after an invalid assignment', () =>
+    {
+        const color = new Color('red');
+
+        expect(() => color.setValue('no-such-color')).toThrow();
+        expect(() => color.setValue('no-such-color')).toThrow();
+        expect(color.value).toBe('red');
+        expect(color.toHex()).toBe('#ff0000');
+    });
+
     it.concurrent('should throw error for invalid color values', async () =>
     {
         const invalidColorValues: any[] = [
