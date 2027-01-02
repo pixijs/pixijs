@@ -49,6 +49,8 @@ export interface AccessibilityOptions
     debug?: boolean;
     /** Whether to allow tab key press to activate accessibility features */
     activateOnTab?: boolean;
+    /** Whether to add an off-screen accessibility activation button on phones and tablets */
+    touchHook?: boolean;
     /** Whether to deactivate accessibility when mouse moves */
     deactivateOnMouseMove?: boolean;
 }
@@ -128,6 +130,11 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
          */
         activateOnTab: true,
         /**
+         * Whether to add the accessibility activation button on phones and tablets
+         * @default true
+         */
+        touchHook: true,
+        /**
          * Whether to deactivate accessibility when mouse moves
          * @default true
          */
@@ -156,7 +163,7 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
     private _isMobileAccessibility = false;
 
     /** Button element for handling touch hooks. */
-    private _hookDiv: HTMLElement | null;
+    private _hookDiv: HTMLElement | null = null;
 
     /** This is the dom element that will sit over the PixiJS element. This is where the div overlays will go. */
     private _div: HTMLElement | null = null;
@@ -190,13 +197,6 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
      */
     constructor(renderer: Renderer, private readonly _mobileInfo: isMobileResult = isMobile)
     {
-        this._hookDiv = null;
-
-        if (_mobileInfo.tablet || _mobileInfo.phone)
-        {
-            this._createTouchHook();
-        }
-
         this._renderer = renderer;
     }
 
@@ -465,6 +465,12 @@ export class AccessibilitySystem implements System<AccessibilitySystemOptions>
         this.debug = mergedOptions.accessibilityOptions.debug;
         this._activateOnTab = mergedOptions.accessibilityOptions.activateOnTab;
         this._deactivateOnMouseMove = mergedOptions.accessibilityOptions.deactivateOnMouseMove;
+
+        if (mergedOptions.accessibilityOptions.touchHook !== false
+            && (this._mobileInfo.tablet || this._mobileInfo.phone))
+        {
+            this._createTouchHook();
+        }
 
         if (this._activateOnTab)
         {

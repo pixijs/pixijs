@@ -66,11 +66,16 @@ await app.init({
   accessibilityOptions: {
     enabledByDefault: true,      // Enable on startup instead of waiting for tab
     activateOnTab: true,         // Allow tab key to activate accessibility
+    touchHook: false,            // Skip the off-screen button on phones and tablets
     debug: false,                // Show accessibility divs for debugging
     deactivateOnMouseMove: true, // Disable when mouse is used
   },
 });
 ```
+
+On phones and tablets, PixiJS adds an off-screen button by default. Focusing it activates accessibility.
+If your app provides its own HTML controls, set `touchHook` to `false` to omit this button.
+This leaves Tab and programmatic activation available.
 
 ## Custom tab order
 

@@ -3,6 +3,7 @@ import '../init';
 import { getWebGLRenderer } from '@test-utils';
 import { Application } from '~/app';
 import { Container } from '~/scene';
+import { isMobile } from '~/utils';
 
 describe('AccessibilitySystem', () =>
 {
@@ -33,6 +34,19 @@ describe('AccessibilitySystem', () =>
         expect(document.body.contains(hookDiv)).toBe(true);
         system.destroy();
         expect(document.body.contains(hookDiv)).toBe(false);
+        renderer.destroy();
+    });
+
+    it('should skip the touch hook when disabled on a mobile device', async () =>
+    {
+        const renderer = await getWebGLRenderer();
+        const system = new AccessibilitySystem(renderer, { ...isMobile, phone: true });
+
+        expect(system.hookDiv).toBeNull();
+        system.init({ accessibilityOptions: { touchHook: false } });
+        expect(system.hookDiv).toBeNull();
+
+        system.destroy();
         renderer.destroy();
     });
 
