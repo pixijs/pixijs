@@ -393,8 +393,10 @@ export class Color
         }
         else if (this._value === null || !this._isSourceEqual(this._value, value))
         {
-            this._value = this._cloneSource(value);
-            this._normalize(this._value);
+            const source = this._cloneSource(value);
+
+            this._normalize(source);
+            this._value = source;
         }
     }
     get value(): Exclude<ColorSource, Color> | null
